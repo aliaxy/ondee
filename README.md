@@ -80,6 +80,7 @@ Standard toolchains work directly:
 - [docs/SPEC.md](docs/SPEC.md) — Full product & architecture specification
 - [protocol/PROTOCOL.md](protocol/PROTOCOL.md) — Wire protocol, pairing flow, and UI primitives
 - [docs/LX04.md](docs/LX04.md) — Reference device notes (Xiaomi LX04 / MT8167)
+- [docs/HANDOFF.md](docs/HANDOFF.md) — Phase-by-phase conversation handoff workflow
 
 ## Status
 

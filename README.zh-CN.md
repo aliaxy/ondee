@@ -75,6 +75,7 @@ devenv tasks run server:build:windows
 - [docs/SPEC.md](docs/SPEC.md) — 完整 V1 产品与架构规格（含实现路线图）
 - [protocol/PROTOCOL.md](protocol/PROTOCOL.md) — 通信协议、6 位码配对流程与原生 UI 原语
 - [docs/LX04.md](docs/LX04.md) — 参考低端设备说明（小米小爱触屏音箱 LX04 / MT8167）
+- [docs/HANDOFF.md](docs/HANDOFF.md) — 分阶段跨对话交接流程与模板
 
 ## 当前状态
 
