@@ -1,0 +1,44 @@
+# devenv / direnv
+.devenv/
+.direnv/
+devenv.local.nix
+devenv.local.yaml
+.pre-commit-config.yaml
+.zed/settings.json
+.claude/settings.json
+.mcp.json
+.golangci.yml
+biome.json
+local.properties
+.android/
+
+# Secrets & runtime state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.jks
+*.keystore
+*.pk8
+config.yaml
+.local/
+
+# Build outputs
+bin/
+dist/
+server/ondee
+server/ondee.exe
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+*.apk
+*.aab
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+*.iml

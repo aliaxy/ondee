@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://devenv.sh/devenv.schema.json
+inputs:
+  nixpkgs:
+    url: github:cachix/devenv-nixpkgs/rolling
+  git-hooks:
+    url: github:cachix/git-hooks.nix
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
+  treefmt-nix:
+    url: github:numtide/treefmt-nix
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
+
+imports:
+  - ./devenv/tasks.nix
+  - ./devenv/quality.nix
+  - ./devenv/delivery.nix
+
+# Required for Android SDK & platform-tools inside `--profile android`.
+allow_unfree: true
+allow_unsupported_system: false

@@ -1,0 +1,6 @@
+{ pkgs, lib, ... }:
+{
+  # Copy to gitignored `devenv.local.nix` for machine-specific overrides.
+  # env.ONDEE_LOG_LEVEL = lib.mkForce "debug";
+  # packages = [ pkgs.websocat ];
+}

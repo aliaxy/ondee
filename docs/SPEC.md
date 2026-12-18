@@ -1,0 +1,144 @@
+# ondee — Product & Architecture Specification (V1)
+
+> Finalized through design interview on 2026-12-19. Keep this document in sync with implementation changes.
+
+## 1. Vision & Scope
+
+`ondee` is a general-purpose, ultra-lightweight, open-source desk panel for idle Android 8.0+ devices (phones, tablets,
+and smart displays such as the Xiaomi XiaoAI Touch Screen Speaker LX04).
+
+Primary V1 targets:
+
+- **Host OS**: Windows (primary) and macOS (secondary), with clean `//go:build` boundaries ready for Linux later.
+- **Client OS**: Android 8.0+ (`minSdk 26`, `targetSdk 35`), responsive across `800×480` 4" displays, phones, and
+  tablets (landscape & portrait).
+- **Reference low-end hardware**: Xiaomi LX04 (MT8167 quad-core Cortex-A35 @ 1.5 GHz, PowerVR GE8300, 1 GB RAM,
+  `800×480` @ 240 dpi = `533×320 dp`, Android 8.1 / API 27).
+
+## 2. Core Principles & Performance Budgets
+
+- **Server (Go)**: `< 15 MB` RSS resident, `< 0.5%` active CPU, `0.0%` idle CPU (no connected clients).
+- **Android (Kotlin)**: `< 30 MB` PSS resident, `< 3%` CPU on Cortex-A35, release APK `< 500 KB`, smooth native
+  rendering (no WebView, no Compose, no blur/shadow effects).
+- **Extensible without bloat**:
+  - Server modules are zero-cost when disabled.
+  - Third-party / niche integrations (AI quotas, weather, Home Assistant, 3D printers, custom scripts) stay outside the
+    core binary and push JSON to `POST /api/push/{id}` on `127.0.0.1`.
+  - Android renders a fixed set of optimized native UI primitives (Server-Driven UI), so new cards require no APK update.
+- **Zero bundled kernel drivers**: never bundle `WinRing0` or unsigned drivers.
+- **Clean uninstall**: Windows/macOS uninstall removes only the binary, config directory, and optional autostart entry.
+
+## 3. V1 Functional Requirements
+
+### 3.1 Performance Overview (Page 1)
+
+- **CPU**: total utilization (%) + temperature (°C, hidden gracefully when unavailable).
+- **GPU**: utilization (%) + temperature (°C) + VRAM used/total (GB).
+- **Memory**: used/total (GB) + percentage.
+- **Network**: live download/upload speed (auto-scaled units: KB/s, MB/s).
+- **UX quality bar (exceeding PhoneBox on small screens)**:
+  - High-contrast dark theme readable from arm's length.
+  - Threshold color states: `ok` → `warn` → `crit`.
+  - Crisp progress bars and smooth value updates without frame drops.
+
+### 3.2 App Launcher (Page 2+)
+
+- Grid of large touch-friendly buttons (auto-paginated; `4×2` = 8 buttons/page on `533×320 dp`).
+- Automatic icon extraction & caching (`64×64` PNG with content hash).
+- **Smart launch / focus**: if the target application is already running, bring its window to the foreground instead of
+  spawning a duplicate instance.
+- Instant tactile & visual feedback (press highlight/scale + short haptic vibration if supported) and brief
+  success/error toast.
+
+### 3.3 Standby Clock & Power Behavior
+
+- **Online**: keep screen awake (`FLAG_KEEP_SCREEN_ON`).
+- **All paired hosts offline**: after ~5 seconds, switch to a dim, minimal full-screen clock + offline indicator.
+- **Auto-sleep**: after **10 minutes** of all-hosts-offline inactivity, release wake lock / allow system screen sleep.
+- **Auto-wake**: when any paired host comes back online, wake the screen and reconnect automatically.
+- **Autostart**: launch panel on `BOOT_COMPLETED` (on LX04, keep `MicoLauncher` and `MiVpmService` untouched so voice
+  wake continues working).
+
+### 3.4 Multi-Host Switching
+
+- Top status bar shows current time and a tappable host pill (e.g. `ALIAXY-WIN10 ●`).
+- Tapping the pill opens a lightweight overlay listing all paired hosts with live online/offline dots for instant manual
+  switching.
+- **Auto-failover**: if the active host stays offline for **> 15 seconds** and another paired host is online,
+  automatically switch to it.
+
+## 4. Server Architecture (`server/`)
+
+### 4.1 Language, Runtime & UI
+
+- Single-binary **Go** (`module github.com/aliaxy/ondee/server`), cross-compiled from macOS/Linux to Windows `amd64`.
+- **System tray icon**: lightweight status, open Settings, view paired devices, toggle autostart, quit.
+- **Embedded Web Admin UI** (`server/web/`, zero-build vanilla HTML/CSS/JS via `go:embed`):
+  - Bound strictly to `127.0.0.1` (default port `9090`, configurable).
+  - Decoupled HTTP JSON API so a future native desktop shell can replace the web UI without changing core logic.
+  - Features: scan installed apps (Start Menu `.lnk`/`.exe` on Windows; `/Applications` on macOS),
+    select/remove/drag-reorder launcher items, tweak refresh interval & thresholds, approve/reject pending 6-digit
+    pairing requests, manage/revoke paired devices.
+- **Configuration**: human-editable `config.yaml` with hot reload (saving the file updates connected clients over
+  WebSocket within ~1s).
+
+### 4.2 Performance Optimizations
+
+1. **Zero-poll when idle**: stop all collectors when WebSocket client count drops to 0.
+2. **Page-aware polling**: client reports its active page/visibility; pause metric collectors when no client is viewing
+   metrics (or when sleeping).
+3. **Diff-only push**: only emit frames when rounded values or layout change.
+4. **No per-tick subprocesses**: stream GPU stats or call `nvml.dll` directly instead of `exec`'ing `nvidia-smi` every second.
+
+### 4.3 Platform Adapters (`//go:build`)
+
+- **Windows (`windows`)**:
+  - CPU load / RAM / Network: pure Win32 APIs (`GetSystemTimes`, `GlobalMemoryStatusEx`, IP Helper).
+  - GPU load / temp / VRAM: priority fallback `nvml.dll` (or persistent `nvidia-smi -l`) → LibreHardwareMonitor HTTP →
+    Windows native `D3DKMT` (`gdi32.dll`) + `PDH` (`pdh.dll`).
+  - CPU temp: priority fallback **LibreHardwareMonitor** local HTTP (PawnIO-signed build; provide helper autostart
+    script in `scripts/`) → **MSI Afterburner** shared memory (`MAHMSharedMemory`) → **HWiNFO** shared memory → omit
+    (`null`).
+  - Launcher & icons: scan Start Menu & user shortcuts, extract icon via Win32 (`ExtractIconEx` / `SHGetFileInfo`),
+    focus existing window via `EnumWindows` + `SetForegroundWindow` or spawn via `ShellExecuteW`.
+- **macOS (`darwin`, zero `sudo`)**:
+  - CPU load / RAM / Network: `sysctl` / Mach `host_statistics` / interface counters.
+  - GPU load: `ioreg -c IOAccelerator` (Apple Silicon); temperature omitted (`null`) unless readable without `sudo`.
+  - Launcher & icons: scan `/Applications` and `~/Applications`, extract `.icns` via `sips` to `64×64` PNG,
+    focus/launch via `open -a`.
+- **Linux (`linux`)**: stubbed for post-V1 using the same interface.
+
+### 4.4 Security & Pairing
+
+- Admin HTTP listener: `127.0.0.1:9090` (loopback only).
+- Client TLS listener: `0.0.0.0:9091` (HTTPS + WSS), using auto-generated self-signed ECDSA P-256 certificate persisted
+  in the user config dir.
+- UDP LAN discovery beacon: periodic/on-demand discovery packet on port `9092` advertising host ID, display name, OS,
+  TLS port, and certificate SHA-256 fingerprint.
+- **Pairing flow**: see [protocol/PROTOCOL.md](../protocol/PROTOCOL.md).
+
+## 5. Android Client Architecture (`android/`)
+
+- Standard **Gradle + Kotlin** project, `minSdk = 26`, `targetSdk = 35`.
+- Pure Android Framework `View`/`Canvas` (no WebView, no Jetpack Compose, minimal dependencies).
+- Responsive `dp` breakpoints:
+  - Compact landscape (`< 600 dp` width, e.g. LX04 `533×320 dp`): `2×2` metrics, `4×2` launcher.
+  - Medium (`600–840 dp`): `2×2` or `3×2` metrics, `5×2` launcher.
+  - Large (`> 840 dp` tablets): `4×2` metrics, `6×3` launcher.
+  - Portrait: adaptive vertical stacking.
+- Native primitive renderer: `metric`, `stat_pair`, `action_grid`, `text`, `clock` (post-V1: `sparkline`, `media`).
+- Persistent local store (`SharedPreferences` / JSON file) for paired hosts (host ID, name, last IPs, port, SHA-256
+  fingerprint, bearer token) + cached `64×64` icons on internal storage.
+
+## 6. Implementation Roadmap
+
+1. **Phase 1 — Server Core & macOS Adapter**: config, TLS cert gen, UDP discovery, pairing, WebSocket hub (diff +
+   page-aware), Push API, macOS collector & launcher, embedded web admin UI, tray icon, unit tests.
+2. **Phase 2 — Windows Adapter & Scripts**: Win32 CPU/RAM/net, GPU fallback chain, LHM/Afterburner/HWiNFO CPU temp,
+   Start Menu scanner, icon extraction, smart window focus, cross-compile verification, LHM (PawnIO) autostart script.
+3. **Phase 3 — Android Client**: Gradle + Kotlin scaffold, TLS pinning + WSS client, UDP discovery + 6-digit pairing UI,
+   multi-host switcher + 15s failover, responsive native primitive renderer, launcher page + icon cache, standby clock +
+   sleep/wake, `BOOT_COMPLETED` receiver.
+4. **Phase 4 — On-Device Verification & Cleanup**: test on LX04 (with both Mac and Windows), verify RAM/CPU/FPS against
+   performance budgets and XiaoAI voice coexistence, write release docs, then uninstall PhoneBox (and optionally revert
+   WebView 138 to v61).
