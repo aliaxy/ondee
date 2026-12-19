@@ -102,9 +102,9 @@ func TestWatcherHotReload(t *testing.T) {
 	}
 
 	reloadedCh := make(chan Config, 1)
-	w := NewWatcher(dir, &initial, nil, func(c Config) {
+	w := NewWatcher(dir, &initial, nil, func(c *Config) {
 		select {
-		case reloadedCh <- c:
+		case reloadedCh <- c.Clone():
 		default:
 		}
 	})

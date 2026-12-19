@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ondee — Desk Panel Admin</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="dot" id="status-dot"></span>
+          <h1>ondee</h1>
+          <span class="badge" id="host-os">—</span>
+          <span class="badge muted" id="client-count">0 clients</span>
+        </div>
+        <div class="topbar-actions">
+          <label class="toggle" id="autostart-wrap" hidden>
+            <input type="checkbox" id="autostart-toggle" />
+            <span>Launch at login</span>
+          </label>
+          <span class="toast" id="toast" role="status" aria-live="polite"></span>
+        </div>
+      </header>
+
+      <section class="card status-grid">
+        <div>
+          <div class="meta-label">Host</div>
+          <div class="meta-value" id="meta-host">—</div>
+        </div>
+        <div>
+          <div class="meta-label">Client TLS / UDP</div>
+          <div class="meta-value mono" id="meta-ports">—</div>
+        </div>
+        <div class="fp-block">
+          <div class="meta-label">TLS SHA-256 Fingerprint</div>
+          <div class="fp-row">
+            <code class="mono fp-value" id="meta-fp">—</code>
+            <button type="button" class="btn small" id="copy-fp">Copy</button>
+          </div>
+        </div>
+      </section>
+
+      <main class="grid-2">
+        <section class="card">
+          <div class="card-head">
+            <h2>Pending Pairing Requests</h2>
+            <span class="badge muted" id="pending-count">0</span>
+          </div>
+          <div id="pending-list" class="stack"></div>
+
+          <div class="divider"></div>
+
+          <div class="card-head">
+            <h2>Paired Devices</h2>
+            <span class="badge muted" id="device-count">0</span>
+          </div>
+          <div id="device-list" class="stack"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Telemetry &amp; Settings</h2>
+            <button type="button" class="btn primary small" id="save-settings">Save Settings</button>
+          </div>
+          <form id="settings-form" class="form-grid">
+            <label class="field">
+              <span>Host Display Name</span>
+              <input type="text" id="cfg-hostname" required maxlength="64" />
+            </label>
+            <label class="field">
+              <span>Refresh Interval (ms)</span>
+              <input type="number" id="cfg-interval" min="250" max="10000" step="50" required />
+            </label>
+
+            <div class="threshold-grid">
+              <div class="threshold-row">
+                <span class="th-name">CPU %</span>
+                <label>Warn <input type="number" id="th-cpu-warn" min="1" max="99" /></label>
+                <label>Crit <input type="number" id="th-cpu-crit" min="2" max="100" /></label>
+              </div>
+              <div class="threshold-row">
+                <span class="th-name">GPU %</span>
+                <label>Warn <input type="number" id="th-gpu-warn" min="1" max="99" /></label>
+                <label>Crit <input type="number" id="th-gpu-crit" min="2" max="100" /></label>
+              </div>
+              <div class="threshold-row">
+                <span class="th-name">RAM %</span>
+                <label>Warn <input type="number" id="th-ram-warn" min="1" max="99" /></label>
+                <label>Crit <input type="number" id="th-ram-crit" min="2" max="100" /></label>
+              </div>
+            </div>
+          </form>
+        </section>
+      </main>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>App Launcher</h2>
+            <p class="hint">Drag rows or use arrows to reorder. Changes hot-reload connected panels.</p>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn" id="scan-apps">Scan Installed Apps</button>
+            <button type="button" class="btn primary" id="save-actions">Save Launcher</button>
+          </div>
+        </div>
+
+        <div id="scanner-panel" class="scanner-panel" hidden>
+          <div class="scanner-bar">
+            <input type="search" id="app-search" placeholder="Filter scanned applications..." />
+            <button type="button" class="btn small" id="close-scanner">Close</button>
+          </div>
+          <div id="scanned-list" class="scanned-grid"></div>
+        </div>
+
+        <div id="action-list" class="stack"></div>
+      </section>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

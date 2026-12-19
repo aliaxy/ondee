@@ -18,14 +18,14 @@ const reloadDebounce = 150 * time.Millisecond
 type Watcher struct {
 	dir      string
 	logger   *slog.Logger
-	onReload func(Config)
+	onReload func(*Config)
 
 	mu   sync.Mutex
 	last Config
 }
 
 // NewWatcher creates a hot-reload watcher for config.yaml in dir.
-func NewWatcher(dir string, initial *Config, logger *slog.Logger, onReload func(Config)) *Watcher {
+func NewWatcher(dir string, initial *Config, logger *slog.Logger, onReload func(*Config)) *Watcher {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -124,6 +124,6 @@ func (w *Watcher) reload() {
 	w.mu.Unlock()
 
 	if !unchanged && w.onReload != nil {
-		w.onReload(cfg)
+		w.onReload(&cfg)
 	}
 }
