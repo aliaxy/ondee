@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -15,13 +16,50 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 )
 
-const procPidPathMaxSize = 4096
+const (
+	procPidPathMaxSize = 4096
+	darwinIconSize     = 64
+)
+
+const jxaBatchIconScript = `ObjC.import("AppKit");
+ObjC.import("Foundation");
+
+function run(argv) {
+  if (!argv || argv.length < 2) return;
+  var manifestPath = argv[0];
+  var outDir = argv[1];
+  var raw = $.NSString.stringWithContentsOfFileEncodingError(manifestPath, $.NSUTF8StringEncoding, null);
+  if (!raw) return;
+  var paths = JSON.parse(ObjC.unwrap(raw));
+  var ws = $.NSWorkspace.sharedWorkspace;
+  for (var i = 0; i < paths.length; i++) {
+    try {
+      var img = ws.iconForFile(paths[i]);
+      if (!img) continue;
+      img.setSize($.NSMakeSize(64, 64));
+      var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+        null, 64, 64, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0
+      );
+      $.NSGraphicsContext.saveGraphicsState;
+      $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
+      img.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, 64, 64), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0);
+      $.NSGraphicsContext.restoreGraphicsState;
+      var pngData = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());
+      if (pngData) {
+        pngData.writeToFileAtomically(outDir + "/" + i + ".png", true);
+      }
+    } catch (e) {}
+  }
+}
+`
 
 // ErrInvalidAppTarget indicates a launcher target is not a valid local .app bundle.
 var ErrInvalidAppTarget = errors.New("invalid macOS application target")
@@ -59,7 +97,14 @@ func (l *darwinLauncher) ScanApps(ctx context.Context) ([]AppInfo, error) {
 func (l *darwinLauncher) scanAppDirs(ctx context.Context, dirs []string) ([]AppInfo, error) {
 	seenPaths := make(map[string]struct{})
 	usedIDs := make(map[string]int)
-	var apps []AppInfo
+
+	type pendingApp struct {
+		app      AppInfo
+		iconFile string
+		modTime  time.Time
+		needWS   bool
+	}
+	var scanned []pendingApp
 
 	for _, dir := range dirs {
 		if err := ctx.Err(); err != nil {
@@ -85,9 +130,19 @@ func (l *darwinLauncher) scanAppDirs(ctx context.Context, dirs []string) ([]AppI
 			}
 
 			var iconHash string
-			if iconFile != "" {
+			needWS := false
+			modTime := bundleIconModTime(appPath, iconFile)
+
+			switch {
+			case iconFile != "" && strings.EqualFold(filepath.Ext(iconFile), ".png"):
 				if h, err := l.extractIconFile(ctx, iconFile); err == nil {
 					iconHash = h
+				}
+			default:
+				if h, ok := l.icons.LookupSource(wsCacheKey(appPath), modTime); ok {
+					iconHash = h
+				} else {
+					needWS = true
 				}
 			}
 
@@ -98,15 +153,51 @@ func (l *darwinLauncher) scanAppDirs(ctx context.Context, dirs []string) ([]AppI
 				id = fmt.Sprintf("%s-%d", baseID, usedIDs[baseID])
 			}
 
-			apps = append(apps, AppInfo{
-				ID:       id,
-				Label:    label,
-				Target:   appPath,
-				IconHash: iconHash,
+			scanned = append(scanned, pendingApp{
+				app: AppInfo{
+					ID:       id,
+					Label:    label,
+					Target:   appPath,
+					IconHash: iconHash,
+				},
+				iconFile: iconFile,
+				modTime:  modTime,
+				needWS:   needWS,
 			})
 		}
 	}
 
+	var batchIndices []int
+	var batchPaths []string
+	for i := range scanned {
+		if scanned[i].needWS {
+			batchIndices = append(batchIndices, i)
+			batchPaths = append(batchPaths, scanned[i].app.Target)
+		}
+	}
+
+	if len(batchPaths) > 0 {
+		rendered := l.renderWorkspaceIcons(ctx, batchPaths)
+		for pos, idx := range batchIndices {
+			if pngBytes, ok := rendered[pos]; ok && len(pngBytes) > 0 {
+				if h, err := l.icons.PutPNG(pngBytes); err == nil {
+					l.icons.RememberSource(wsCacheKey(scanned[idx].app.Target), scanned[idx].modTime, h)
+					scanned[idx].app.IconHash = h
+					continue
+				}
+			}
+			if scanned[idx].iconFile != "" {
+				if h, err := l.extractIconFile(ctx, scanned[idx].iconFile); err == nil {
+					scanned[idx].app.IconHash = h
+				}
+			}
+		}
+	}
+
+	apps := make([]AppInfo, len(scanned))
+	for i := range scanned {
+		apps[i] = scanned[i].app
+	}
 	slices.SortFunc(apps, func(a, b AppInfo) int {
 		return cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
 	})
@@ -119,10 +210,89 @@ func (l *darwinLauncher) ExtractIcon(ctx context.Context, target string) (string
 		return "", err
 	}
 	_, iconFile := l.readAppMetadata(ctx, clean)
+	if iconFile != "" && strings.EqualFold(filepath.Ext(iconFile), ".png") {
+		return l.extractIconFile(ctx, iconFile)
+	}
+
+	modTime := bundleIconModTime(clean, iconFile)
+	if h, ok := l.icons.LookupSource(wsCacheKey(clean), modTime); ok {
+		return h, nil
+	}
+	rendered := l.renderWorkspaceIcons(ctx, []string{clean})
+	if pngBytes, ok := rendered[0]; ok && len(pngBytes) > 0 {
+		if h, putErr := l.icons.PutPNG(pngBytes); putErr == nil {
+			l.icons.RememberSource(wsCacheKey(clean), modTime, h)
+			return h, nil
+		}
+	}
 	if iconFile == "" {
 		return "", ErrIconNotFound
 	}
 	return l.extractIconFile(ctx, iconFile)
+}
+
+func (l *darwinLauncher) renderWorkspaceIcons(ctx context.Context, appPaths []string) map[int][]byte {
+	result := make(map[int][]byte, len(appPaths))
+	if len(appPaths) == 0 {
+		return result
+	}
+
+	tmpDir, err := os.MkdirTemp("", "ondee-ws-icons-*")
+	if err != nil {
+		return result
+	}
+	defer os.RemoveAll(tmpDir)
+
+	manifestBytes, err := json.Marshal(appPaths)
+	if err != nil {
+		return result
+	}
+	scriptPath := filepath.Join(tmpDir, "render.js")
+	manifestPath := filepath.Join(tmpDir, "apps.json")
+	if err := os.WriteFile(scriptPath, []byte(jxaBatchIconScript), 0o600); err != nil {
+		return result
+	}
+	if err := os.WriteFile(manifestPath, manifestBytes, 0o600); err != nil {
+		return result
+	}
+
+	cmd := exec.CommandContext(ctx, "/usr/bin/osascript", "-l", "JavaScript", scriptPath, manifestPath, tmpDir)
+	if out, runErr := cmd.CombinedOutput(); runErr != nil {
+		if l.logger != nil {
+			l.logger.Debug("NSWorkspace icon render failed, falling back to sips", "err", runErr, "out", strings.TrimSpace(string(out)))
+		}
+		return result
+	}
+
+	for i := range appPaths {
+		name := strconv.Itoa(i) + ".png"
+		if raw, readErr := readFileInDirRoot(tmpDir, name); readErr == nil && len(raw) > 0 {
+			result[i] = raw
+		}
+	}
+	return result
+}
+
+func wsCacheKey(appPath string) string {
+	return "nsworkspace:" + appPath
+}
+
+func bundleIconModTime(appPath, iconFile string) time.Time {
+	candidates := []string{
+		appPath,
+		filepath.Join(appPath, "Contents", "Info.plist"),
+		filepath.Join(appPath, "Contents", "Resources", "Assets.car"),
+	}
+	if iconFile != "" {
+		candidates = append(candidates, iconFile)
+	}
+	var latest time.Time
+	for _, p := range candidates {
+		if info, err := os.Stat(p); err == nil && info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+	}
+	return latest
 }
 
 func (l *darwinLauncher) LaunchOrFocus(ctx context.Context, target string) (LaunchMode, error) {

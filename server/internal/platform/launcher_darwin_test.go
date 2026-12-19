@@ -54,3 +54,29 @@ func TestParsePlistAndScanAppDirs(t *testing.T) {
 		t.Fatalf("expected icon cached: %v", err)
 	}
 }
+
+func TestExtractSystemBooksIconViaNSWorkspace(t *testing.T) {
+	const booksApp = "/System/Applications/Books.app"
+	if _, err := os.Stat(booksApp); err != nil {
+		t.Skip("Books.app not present on this host")
+	}
+
+	cache, err := NewIconCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewIconCache: %v", err)
+	}
+	launcher := newDarwinLauncher(cache, slog.Default())
+
+	hash, err := launcher.ExtractIcon(t.Context(), booksApp)
+	if err != nil {
+		t.Fatalf("ExtractIcon(Books.app): %v", err)
+	}
+	pngData, err := cache.GetPNG(hash)
+	if err != nil {
+		t.Fatalf("GetPNG(%s): %v", hash, err)
+	}
+	// Real NSWorkspace-rendered Books icon is ~6 KB (unlike the ~790B blank AppIcon.icns stub).
+	if len(pngData) < 1500 {
+		t.Fatalf("expected non-blank Books icon (>1500 bytes), got %d bytes", len(pngData))
+	}
+}
