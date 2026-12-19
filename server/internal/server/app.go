@@ -104,7 +104,11 @@ func New(opts Options) (*App, error) {
 
 	plat := opts.Platform
 	if plat == nil {
-		plat, err = platform.New(filepath.Join(cfgDir, "cache", "icons"), logger)
+		plat, err = platform.New(
+			filepath.Join(cfgDir, "cache", "icons"),
+			logger,
+			platform.WithLHMURL(cfg.Windows.LHMURL),
+		)
 		if err != nil {
 			return nil, fmt.Errorf("init platform: %w", err)
 		}
@@ -289,14 +293,24 @@ func (a *App) applyReloadedConfig(cfg *config.Config) {
 	a.cfg = cfg.Clone()
 	a.cfgMu.Unlock()
 
+	a.applyPlatformConfig(cfg)
 	a.hub.UpdateConfig(cfg)
 	a.notifyAdminEvent()
 	a.logger.Info("reloaded config.yaml", "host_name", cfg.HostName, "actions", len(cfg.Actions))
 }
 
+func (a *App) applyPlatformConfig(cfg *config.Config) {
+	if a.plat == nil || a.plat.Collector == nil {
+		return
+	}
+	if lc, ok := a.plat.Collector.(platform.LHMConfigurable); ok {
+		lc.SetLHMURL(cfg.Windows.LHMURL)
+	}
+}
+
 func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) {
 	cur := a.getConfig()
-	// Preserve listener addresses & UDP port when omitted by Admin UI form.
+	// Preserve listener addresses, UDP port & OS-specific settings when omitted by Admin UI form.
 	if next.AdminAddr == "" {
 		next.AdminAddr = cur.AdminAddr
 	}
@@ -305,6 +319,9 @@ func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) 
 	}
 	if next.UDPPort == 0 {
 		next.UDPPort = cur.UDPPort
+	}
+	if next.Windows.LHMURL == "" {
+		next.Windows.LHMURL = cur.Windows.LHMURL
 	}
 	next.Normalize()
 	if err := next.Validate(); err != nil {
@@ -321,6 +338,7 @@ func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) 
 	a.cfg = saved.Clone()
 	a.cfgMu.Unlock()
 
+	a.applyPlatformConfig(&saved)
 	a.hub.UpdateConfig(&saved)
 	a.notifyAdminEvent()
 	return saved, nil

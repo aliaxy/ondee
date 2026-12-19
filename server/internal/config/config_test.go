@@ -44,6 +44,33 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 	if err := dup.Validate(); err == nil {
 		t.Fatal("expected duplicate action id to fail validation")
 	}
+
+	// Default config.yaml should omit empty windows block.
+	rawYAML, err := os.ReadFile(filepath.Join(dir, ConfigFileName))
+	if err != nil {
+		t.Fatalf("read config.yaml: %v", err)
+	}
+	if bytes.Contains(rawYAML, []byte("windows:")) {
+		t.Fatalf("expected empty windows block to be omitted:\n%s", rawYAML)
+	}
+
+	// Valid loopback windows.lhm_url and explicit disable values pass.
+	for _, validURL := range []string{"", "off", "disabled", "http://127.0.0.1:8085/data.json", "http://localhost:8085/data.json", "http://[::1]:8085/data.json"} {
+		okCfg := cfg.Clone()
+		okCfg.Windows.LHMURL = validURL
+		if err := okCfg.Validate(); err != nil {
+			t.Fatalf("expected windows.lhm_url %q to pass validation: %v", validURL, err)
+		}
+	}
+
+	// Non-loopback or bad-scheme windows.lhm_url must fail validation.
+	for _, badURL := range []string{"http://192.168.1.50:8085/data.json", "file:///etc/passwd", "http://example.com/data.json"} {
+		badCfg := cfg.Clone()
+		badCfg.Windows.LHMURL = badURL
+		if err := badCfg.Validate(); err == nil {
+			t.Fatalf("expected windows.lhm_url %q to fail validation", badURL)
+		}
+	}
 }
 
 func TestStateStoreAuthAndRevoke(t *testing.T) {

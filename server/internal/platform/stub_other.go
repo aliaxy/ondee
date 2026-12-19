@@ -7,7 +7,7 @@ import (
 	"log/slog"
 )
 
-func newPlatform(icons *IconCache, _ *slog.Logger) (*Provider, error) {
+func newPlatform(icons *IconCache, _ *slog.Logger, _ platformOptions) (*Provider, error) {
 	return &Provider{
 		Collector: stubCollector{},
 		Launcher:  stubLauncher{},

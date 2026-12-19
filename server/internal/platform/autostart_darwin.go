@@ -9,17 +9,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 const (
 	launchAgentLabel    = "dev.ondee.server"
 	launchAgentFileName = launchAgentLabel + ".plist"
 )
-
-// ErrEphemeralExecutable is returned when attempting to register a temporary
-// binary (such as `go run`) as a login autostart item.
-var ErrEphemeralExecutable = errors.New("refusing to enable autostart for temporary go-run executable")
 
 type darwinAutostart struct {
 	agentsDir string
@@ -79,15 +74,6 @@ func (a *darwinAutostart) SetEnabled(enabled bool) error {
 	}
 	content := renderLaunchAgentPlist(launchAgentLabel, exePath)
 	return os.WriteFile(plistPath, content, 0o600)
-}
-
-func isEphemeralBinary(exePath string) bool {
-	clean := filepath.Clean(exePath)
-	tmp := filepath.Clean(os.TempDir())
-	if strings.HasPrefix(clean, tmp+string(filepath.Separator)) {
-		return true
-	}
-	return strings.Contains(clean, string(filepath.Separator)+"go-build")
 }
 
 func renderLaunchAgentPlist(label, exePath string) []byte {

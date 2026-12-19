@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -61,15 +62,21 @@ type Action struct {
 	Color  string `yaml:"color,omitempty" json:"color,omitempty"`
 }
 
+// WindowsConfig holds optional Windows-specific telemetry settings.
+type WindowsConfig struct {
+	LHMURL string `yaml:"lhm_url,omitempty" json:"lhm_url,omitempty"`
+}
+
 // Config is the user-editable server configuration persisted in config.yaml.
 type Config struct {
-	HostName   string     `yaml:"host_name" json:"host_name"`
-	AdminAddr  string     `yaml:"admin_addr" json:"admin_addr"`
-	TLSAddr    string     `yaml:"tls_addr" json:"tls_addr"`
-	UDPPort    int        `yaml:"udp_port" json:"udp_port"`
-	IntervalMS int        `yaml:"interval_ms" json:"interval_ms"`
-	Thresholds Thresholds `yaml:"thresholds" json:"thresholds"`
-	Actions    []Action   `yaml:"actions" json:"actions"`
+	HostName   string        `yaml:"host_name" json:"host_name"`
+	AdminAddr  string        `yaml:"admin_addr" json:"admin_addr"`
+	TLSAddr    string        `yaml:"tls_addr" json:"tls_addr"`
+	UDPPort    int           `yaml:"udp_port" json:"udp_port"`
+	IntervalMS int           `yaml:"interval_ms" json:"interval_ms"`
+	Thresholds Thresholds    `yaml:"thresholds" json:"thresholds"`
+	Actions    []Action      `yaml:"actions" json:"actions"`
+	Windows    WindowsConfig `yaml:"windows,omitempty" json:"windows,omitzero"`
 }
 
 // Default returns a Config populated with safe defaults.
@@ -166,6 +173,9 @@ func (c *Config) Validate() error {
 	}
 	if err := validateThreshold("ram", c.Thresholds.RAM); err != nil {
 		return err
+	}
+	if err := validateLHMURL(c.Windows.LHMURL); err != nil {
+		return fmt.Errorf("%w: windows.lhm_url: %w", ErrInvalidConfig, err)
 	}
 	seenIDs := make(map[string]struct{}, len(c.Actions))
 	for i := range c.Actions {
@@ -270,6 +280,10 @@ func validateLoopbackAddr(addr string) error {
 	if err != nil {
 		return err
 	}
+	return validateLoopbackHost(host)
+}
+
+func validateLoopbackHost(host string) error {
 	if strings.EqualFold(host, "localhost") {
 		return nil
 	}
@@ -278,6 +292,24 @@ func validateLoopbackAddr(addr string) error {
 		return fmt.Errorf("host %q must be loopback (127.0.0.1, ::1, or localhost)", host)
 	}
 	return nil
+}
+
+func validateLHMURL(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.EqualFold(trimmed, "off") || strings.EqualFold(trimmed, "disabled") {
+		return nil
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("scheme %q must be http or https", u.Scheme)
+	}
+	if u.Host == "" {
+		return errors.New("missing host")
+	}
+	return validateLoopbackHost(u.Hostname())
 }
 
 func validateThreshold(name string, t Threshold) error {

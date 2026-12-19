@@ -65,6 +65,27 @@ type Autostart interface {
 	SetEnabled(enabled bool) error
 }
 
+// LHMConfigurable is optionally implemented by collectors that support live
+// updates to the local LibreHardwareMonitor HTTP endpoint URL.
+type LHMConfigurable interface {
+	SetLHMURL(url string)
+}
+
+type platformOptions struct {
+	lhmURL string
+}
+
+// Option customizes platform provider initialization.
+type Option func(*platformOptions)
+
+// WithLHMURL overrides the local LibreHardwareMonitor HTTP endpoint URL on
+// platforms that support it (empty uses default, "off"/"disabled" disables it).
+func WithLHMURL(url string) Option {
+	return func(o *platformOptions) {
+		o.lhmURL = url
+	}
+}
+
 // Provider bundles all OS-specific services for the host.
 type Provider struct {
 	Collector Collector
@@ -74,13 +95,19 @@ type Provider struct {
 }
 
 // New initializes the platform provider with an icon cache rooted at iconCacheDir.
-func New(iconCacheDir string, logger *slog.Logger) (*Provider, error) {
+func New(iconCacheDir string, logger *slog.Logger, opts ...Option) (*Provider, error) {
 	if logger == nil {
 		logger = slog.Default()
+	}
+	var cfg platformOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
 	}
 	icons, err := NewIconCache(iconCacheDir)
 	if err != nil {
 		return nil, err
 	}
-	return newPlatform(icons, logger)
+	return newPlatform(icons, logger, cfg)
 }

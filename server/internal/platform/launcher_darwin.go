@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -335,35 +334,4 @@ func readFileInDirRoot(dir, name string) ([]byte, error) {
 	}
 	defer f.Close()
 	return io.ReadAll(f)
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
-func slugifyAppID(label string) string {
-	var b strings.Builder
-	prevDash := false
-	for _, r := range strings.ToLower(label) {
-		switch {
-		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
-			b.WriteRune(r)
-			prevDash = false
-		case unicode.IsSpace(r) || r == '-' || r == '_' || r == '.':
-			if b.Len() > 0 && !prevDash {
-				b.WriteByte('-')
-				prevDash = true
-			}
-		}
-	}
-	out := strings.Trim(b.String(), "-")
-	if out == "" {
-		return "app"
-	}
-	return out
 }

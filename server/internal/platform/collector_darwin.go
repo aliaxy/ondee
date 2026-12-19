@@ -45,10 +45,9 @@ const (
 
 	cfStringEncodingUTF8 = 0x08000100
 	cfNumberSInt64Type   = 4
-	bytesPerGiB          = 1024 * 1024 * 1024
 )
 
-func newPlatform(icons *IconCache, logger *slog.Logger) (*Provider, error) {
+func newPlatform(icons *IconCache, logger *slog.Logger, _ platformOptions) (*Provider, error) {
 	collector, err := newDarwinCollector(logger)
 	if err != nil {
 		return nil, err
@@ -241,7 +240,7 @@ func (c *darwinCollector) readCPULocked() (float64, error) {
 		return 0, nil
 	}
 	pct := float64(dUser+dSys+dNice) * 100.0 / float64(total)
-	return clampFloat(pct, 0, 100), nil
+	return clampPercent(pct), nil
 }
 
 func (c *darwinCollector) readRAM() (usedGB, totalGB, pct float64, err error) {
@@ -267,7 +266,7 @@ func (c *darwinCollector) readRAM() (usedGB, totalGB, pct float64, err error) {
 	totalGB = float64(c.totalRAMBytes) / bytesPerGiB
 	usedGB = float64(usedBytes) / bytesPerGiB
 	if c.totalRAMBytes > 0 {
-		pct = clampFloat(float64(usedBytes)*100.0/float64(c.totalRAMBytes), 0, 100)
+		pct = clampPercent(float64(usedBytes) * 100.0 / float64(c.totalRAMBytes))
 	}
 	return usedGB, totalGB, pct, nil
 }
@@ -402,7 +401,7 @@ func (c *darwinCollector) readGPU() (utilPct, vramUsedGB float64, ok bool) {
 			if hasMem && memBytes > 0 {
 				used = float64(memBytes) / bytesPerGiB
 			}
-			return clampFloat(float64(val), 0, 100), used, true
+			return clampPercent(float64(val)), used, true
 		}
 	}
 	return 0, 0, false
@@ -441,8 +440,4 @@ func isVirtualInterface(name string) bool {
 		}
 	}
 	return false
-}
-
-func clampFloat(v, lo, hi float64) float64 {
-	return min(max(v, lo), hi)
 }
