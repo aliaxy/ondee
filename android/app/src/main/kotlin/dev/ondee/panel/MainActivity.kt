@@ -1,7 +1,10 @@
 package dev.ondee.panel
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Typeface
 import android.os.Build
@@ -33,6 +36,8 @@ import dev.ondee.panel.protocol.LayoutAction
 import dev.ondee.panel.protocol.PageState
 import dev.ondee.panel.protocol.ServerMessage
 import dev.ondee.panel.protocol.Widget
+import dev.ondee.panel.service.HostWakeService
+import dev.ondee.panel.service.ScreenWakeHelper
 import dev.ondee.panel.state.DisplayMode
 import dev.ondee.panel.state.HostStatus
 import dev.ondee.panel.state.PanelEffect
@@ -101,6 +106,14 @@ class MainActivity : Activity() {
     private var stateTickRunnable: Runnable? = null
     private var toastHideRunnable: Runnable? = null
     private var probeFuture: ScheduledFuture<*>? = null
+    private var wakeReceiverRegistered = false
+
+    private val hostWokeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val hostId = intent?.getStringExtra(HostWakeService.EXTRA_HOST_ID) ?: return
+            handleHostWokeFromSleep(hostId)
+        }
+    }
 
     private val clockTickRunnable = object : Runnable {
         override fun run() {
@@ -156,7 +169,15 @@ class MainActivity : Activity() {
         )
 
         buildRootUi()
+        registerHostWokeReceiver()
         loadInitialState()
+        intent?.getStringExtra(HostWakeService.EXTRA_HOST_ID)?.let(::handleHostWokeFromSleep)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent?.getStringExtra(HostWakeService.EXTRA_HOST_ID)?.let(::handleHostWokeFromSleep)
     }
 
     override fun onResume() {
@@ -164,7 +185,13 @@ class MainActivity : Activity() {
         applyImmersiveMode()
         mainHandler.removeCallbacks(clockTickRunnable)
         mainHandler.post(clockTickRunnable)
-        if (panelState.displayMode == DisplayMode.PANEL) {
+        if (panelState.displayMode == DisplayMode.SLEEPING) {
+            // User manually woke the screen: stop sleep monitor and try active host immediately.
+            HostWakeService.stop(this)
+            hosts.firstOrNull { it.hostId == panelState.activeHostId }?.let { active ->
+                sessionManager.connect(active, initialPage = panelState.desiredClientPage)
+            }
+        } else if (panelState.displayMode == DisplayMode.PANEL) {
             sessionManager.updatePage(panelState.desiredClientPage)
         }
         reconcileFailoverProbe()
@@ -197,6 +224,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        unregisterHostWokeReceiver()
+        HostWakeService.stop(this)
         stopFailoverProbe()
         stateTickRunnable?.let(mainHandler::removeCallbacks)
         toastHideRunnable?.let(mainHandler::removeCallbacks)
@@ -465,7 +494,7 @@ class MainActivity : Activity() {
                     }
                 }
                 PanelEffect.WakeScreen -> {
-                    // Full screen-on pulse wired in M4; restore brightness & keep-on flag here.
+                    ScreenWakeHelper.pulseScreenWake(this)
                     applyWindowKeepOn(true)
                     applyWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
                 }
@@ -473,7 +502,12 @@ class MainActivity : Activity() {
                     applyWindowKeepOn(effect.enabled)
                 }
                 is PanelEffect.SleepProbe -> {
-                    // Background foreground wake monitor wired in M4.
+                    if (effect.active) {
+                        sessionManager.disconnect()
+                        HostWakeService.start(this)
+                    } else {
+                        HostWakeService.stop(this)
+                    }
                 }
                 is PanelEffect.ReportClientState -> {
                     sessionManager.updatePage(effect.page)
@@ -819,6 +853,39 @@ class MainActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             )
+    }
+
+    private fun registerHostWokeReceiver() {
+        if (wakeReceiverRegistered) return
+        val filter = IntentFilter(HostWakeService.ACTION_HOST_WOKE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(hostWokeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(hostWokeReceiver, filter)
+        }
+        wakeReceiverRegistered = true
+    }
+
+    private fun unregisterHostWokeReceiver() {
+        if (!wakeReceiverRegistered) return
+        try {
+            unregisterReceiver(hostWokeReceiver)
+        } catch (_: Exception) {
+        }
+        wakeReceiverRegistered = false
+    }
+
+    private fun handleHostWokeFromSleep(hostId: String) {
+        hosts = hostRepo.getHosts()
+        val wokeHost = hosts.firstOrNull { it.hostId == hostId } ?: return
+        val wasSleeping = panelState.displayMode == DisplayMode.SLEEPING
+        val prevActiveId = panelState.activeHostId
+        applyTransition(stateMachine.onHostStatus(panelState, hostId, HostStatus.ONLINE, nowMs()))
+        // If activeHostId stayed unchanged after sleep disconnect, explicitly reconnect WSS now.
+        if (wasSleeping && panelState.activeHostId == prevActiveId) {
+            sessionManager.connect(wokeHost, initialPage = panelState.desiredClientPage)
+        }
     }
 
     private fun nowMs(): Long = System.currentTimeMillis()
