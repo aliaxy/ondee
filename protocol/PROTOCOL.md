@@ -10,13 +10,14 @@
 
 ## 2. UDP LAN Discovery (Port `9092`)
 
-Clients send a discovery probe (or listen for periodic beacons every 3s while the discovery screen is open):
+The server passively listens on UDP `9092` (zero wakeups when idle). While the client's discovery screen is open, it
+periodically broadcasts a discovery probe (e.g. every 3s):
 
 ```json
 { "type": "ondee.discover", "v": 1 }
 ```
 
-Server replies with a compact UDP JSON datagram:
+Server replies directly to the sender with a compact UDP JSON datagram:
 
 ```json
 {
@@ -60,8 +61,20 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 5. The client displays `code` and polls `GET /api/v1/pair/status?request_id=...`. The user verifies `code` matches the
    prompt on the desktop `127.0.0.1:9090` admin UI and clicks **Approve**.
 
-6. Once approved, `status` returns a single-use `token` (32 random bytes, base64url). The client stores `(host_id, name,
-   addresses, port, fp, token)` and pins `fp` for all future connections.
+6. Once approved, `status` returns `"approved"` along with host metadata and a single-use `token` (32 random bytes,
+   base64url). Subsequent polls for the same `request_id` do not return the token again.
+
+   ```json
+   {
+     "status": "pending" | "approved" | "rejected" | "expired",
+     "host_id": "uuid-v4",
+     "host_name": "ALIAXY-WIN10",
+     "os": "windows",
+     "token": "base64url-32b"
+   }
+   ```
+
+   The client stores `(host_id, name, addresses, port, fp, token)` and pins `fp` for all future connections.
 
 ## 4. Client Endpoints (TLS, `Authorization: Bearer <token>`)
 
@@ -109,6 +122,7 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
   ```json
   {
     "type": "frame",
+    "rev": 12,
     "ts": 1734567890,
     "widgets": [
       {
