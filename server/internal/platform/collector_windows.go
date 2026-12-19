@@ -96,8 +96,8 @@ var (
 func newPlatform(icons *IconCache, logger *slog.Logger, opts platformOptions) (*Provider, error) {
 	return &Provider{
 		Collector: newWindowsCollector(opts.lhmURL, logger),
-		Launcher:  stubLauncher{},
-		Autostart: stubAutostart{},
+		Launcher:  newWindowsLauncher(icons, logger),
+		Autostart: newWindowsAutostart(),
 		Icons:     icons,
 	}, nil
 }
