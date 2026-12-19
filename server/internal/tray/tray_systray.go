@@ -1,13 +1,9 @@
-//go:build darwin && cgo
+//go:build (darwin && cgo) || windows
 
 package tray
 
 import (
-	"bytes"
 	"context"
-	"image"
-	"image/color"
-	"image/png"
 	"sync"
 
 	"fyne.io/systray"
@@ -32,8 +28,7 @@ func runPlatform(ctx context.Context, hooks *Hooks) error {
 	}
 
 	onReady := func() {
-		icon := buildTemplateIconPNG()
-		systray.SetTemplateIcon(icon, icon)
+		applyPlatformIcon()
 		systray.SetTooltip("ondee desk panel server")
 
 		if hooks.OnStart != nil {
@@ -98,47 +93,4 @@ func runPlatform(ctx context.Context, hooks *Hooks) error {
 	systray.Run(onReady, stop)
 	stop()
 	return startErr
-}
-
-// buildTemplateIconPNG renders a crisp 22x22 monochrome desk-panel template glyph.
-func buildTemplateIconPNG() []byte {
-	const size = 22
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	ink := color.NRGBA{R: 0, G: 0, B: 0, A: 255}
-
-	// Outer display bezel (x: 2..19, y: 4..15)
-	for x := 2; x <= 19; x++ {
-		img.SetNRGBA(x, 4, ink)
-		img.SetNRGBA(x, 5, ink)
-		img.SetNRGBA(x, 14, ink)
-		img.SetNRGBA(x, 15, ink)
-	}
-	for y := 4; y <= 15; y++ {
-		img.SetNRGBA(2, y, ink)
-		img.SetNRGBA(3, y, ink)
-		img.SetNRGBA(18, y, ink)
-		img.SetNRGBA(19, y, ink)
-	}
-	// Two small metric bars inside display
-	for x := 6; x <= 12; x++ {
-		img.SetNRGBA(x, 8, ink)
-		img.SetNRGBA(x, 9, ink)
-	}
-	for x := 6; x <= 15; x++ {
-		img.SetNRGBA(x, 11, ink)
-		img.SetNRGBA(x, 12, ink)
-	}
-	// Stand base
-	for x := 7; x <= 14; x++ {
-		img.SetNRGBA(x, 18, ink)
-		img.SetNRGBA(x, 19, ink)
-	}
-	img.SetNRGBA(10, 16, ink)
-	img.SetNRGBA(11, 16, ink)
-	img.SetNRGBA(10, 17, ink)
-	img.SetNRGBA(11, 17, ink)
-
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
 }
