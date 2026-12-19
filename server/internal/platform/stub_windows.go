@@ -2,24 +2,7 @@
 
 package platform
 
-import (
-	"context"
-	"log/slog"
-)
-
-func newPlatform(icons *IconCache, _ *slog.Logger, _ platformOptions) (*Provider, error) {
-	return &Provider{
-		Collector: stubCollector{},
-		Launcher:  stubLauncher{},
-		Autostart: stubAutostart{},
-		Icons:     icons,
-	}, nil
-}
-
-type stubCollector struct{}
-
-func (stubCollector) Collect(context.Context) (Snapshot, error) { return Snapshot{}, ErrUnsupported }
-func (stubCollector) Reset()                                    {}
+import "context"
 
 type stubLauncher struct{}
 
