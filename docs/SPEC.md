@@ -73,14 +73,22 @@ Primary V1 targets:
 
 - Single-binary **Go** (`module github.com/aliaxy/ondee/server`), cross-compiled from macOS/Linux to Windows `amd64`.
 - **System tray icon**: lightweight status, open Settings, view paired devices, toggle autostart, quit.
+  - On macOS, native `NSStatusBar` is gated behind `//go:build darwin && cgo` (`fyne.io/systray`); default
+    `CGO_ENABLED=0` builds run in headless CLI mode (also selectable via `--no-tray`). Note: initializing macOS AppKit
+    adds ~9–13 MB OS framework footprint (~15–19 MB total `phys_footprint`), while the Go server core itself stays at
+    ~6–8 MB.
 - **Embedded Web Admin UI** (`server/web/`, zero-build vanilla HTML/CSS/JS via `go:embed`):
   - Bound strictly to `127.0.0.1` (default port `9090`, configurable).
-  - Decoupled HTTP JSON API so a future native desktop shell can replace the web UI without changing core logic.
+  - Decoupled HTTP JSON API (`/api/admin/*` + SSE `/api/admin/events`) so a future native desktop shell can replace the
+    web UI without changing core logic.
   - Features: scan installed apps (Start Menu `.lnk`/`.exe` on Windows; `/Applications` on macOS),
     select/remove/drag-reorder launcher items, tweak refresh interval & thresholds, approve/reject pending 6-digit
     pairing requests, manage/revoke paired devices.
-- **Configuration**: human-editable `config.yaml` with hot reload (saving the file updates connected clients over
-  WebSocket within ~1s).
+- **Configuration & runtime state** (`os.UserConfigDir()/ondee`, overrideable via `--config-dir` / `ONDEE_CONFIG_DIR`):
+  - `config.yaml`: human-editable configuration with event-driven `fsnotify` hot reload (updates connected clients over
+    WebSocket within ~1s).
+  - `state.json` (`0600`): machine-managed `host_id` and paired devices (storing SHA-256 hashes of bearer tokens),
+    separated from `config.yaml` along with `tls/` and `cache/icons/`.
 
 ### 4.2 Performance Optimizations
 
@@ -101,11 +109,14 @@ Primary V1 targets:
     (`null`).
   - Launcher & icons: scan Start Menu & user shortcuts, extract icon via Win32 (`ExtractIconEx` / `SHGetFileInfo`),
     focus existing window via `EnumWindows` + `SetForegroundWindow` or spawn via `ShellExecuteW`.
-- **macOS (`darwin`, zero `sudo`)**:
-  - CPU load / RAM / Network: `sysctl` / Mach `host_statistics` / interface counters.
-  - GPU load: `ioreg -c IOAccelerator` (Apple Silicon); temperature omitted (`null`) unless readable without `sudo`.
-  - Launcher & icons: scan `/Applications` and `~/Applications`, extract `.icns` via `sips` to `64×64` PNG,
-    focus/launch via `open -a`.
+- **macOS (`darwin`, zero `sudo`, zero `CGO_ENABLED=0` subprocess polling)**:
+  - CPU load / RAM / Network: in-process `purego` bindings to Mach `host_statistics` / `host_statistics64` + BSD
+    `sysctl` (`hw.memsize`, `NET_RT_IFLIST2` physical NIC counters).
+  - GPU load & memory: in-process `purego` IOKit single-key `PerformanceStatistics` lookup on `IOAccelerator` (Apple
+    Silicon); temperature omitted (`null`) unless readable without `sudo`.
+  - Launcher, icons & autostart: scan `/Applications`, `/System/Applications`, and `~/Applications`, extract `.icns`
+    via `sips` to `64×64` PNG on cache miss only, focus/launch via `/usr/bin/open -a` with `proc_pidpath` running
+    detection, login autostart via `~/Library/LaunchAgents/dev.ondee.server.plist`.
 - **Linux (`linux`)**: stubbed for post-V1 using the same interface.
 
 ### 4.4 Security & Pairing
