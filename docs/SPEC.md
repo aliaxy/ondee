@@ -73,6 +73,7 @@ Primary V1 targets:
 
 - Single-binary **Go** (`module github.com/aliaxy/ondee/server`), cross-compiled from macOS/Linux to Windows `amd64`.
 - **System tray icon**: lightweight status, open Settings, view paired devices, toggle autostart, quit.
+  - On Windows, `fyne.io/systray` runs in pure Go (`CGO_ENABLED=0`) with a programmatic `32×32` `.ico` icon.
   - On macOS, native `NSStatusBar` is gated behind `//go:build darwin && cgo` (`fyne.io/systray`); default
     `CGO_ENABLED=0` builds run in headless CLI mode (also selectable via `--no-tray`). Note: initializing macOS AppKit
     adds ~9–13 MB OS framework footprint (~15–19 MB total `phys_footprint`), while the Go server core itself stays at
@@ -100,15 +101,20 @@ Primary V1 targets:
 
 ### 4.3 Platform Adapters (`//go:build`)
 
-- **Windows (`windows`)**:
-  - CPU load / RAM / Network: pure Win32 APIs (`GetSystemTimes`, `GlobalMemoryStatusEx`, IP Helper).
-  - GPU load / temp / VRAM: priority fallback `nvml.dll` (or persistent `nvidia-smi -l`) → LibreHardwareMonitor HTTP →
-    Windows native `D3DKMT` (`gdi32.dll`) + `PDH` (`pdh.dll`).
-  - CPU temp: priority fallback **LibreHardwareMonitor** local HTTP (PawnIO-signed build; provide helper autostart
-    script in `scripts/`) → **MSI Afterburner** shared memory (`MAHMSharedMemory`) → **HWiNFO** shared memory → omit
-    (`null`).
-  - Launcher & icons: scan Start Menu & user shortcuts, extract icon via Win32 (`ExtractIconEx` / `SHGetFileInfo`),
-    focus existing window via `EnumWindows` + `SetForegroundWindow` or spawn via `ShellExecuteW`.
+- **Windows (`windows`, pure Go `CGO_ENABLED=0`)**:
+  - CPU load / RAM / Network: pure Win32 APIs (`GetSystemTimes`, `GlobalMemoryStatusEx`, IP Helper `GetIfTable2`
+    filtering loopback, tunnel, filter miniports, and virtual adapters).
+  - GPU load / temp / VRAM: priority fallback `nvml.dll` → LibreHardwareMonitor local HTTP (shared single fetch per
+    tick) → lazy Windows native `PDH` (`PdhAddEnglishCounterW`) + `D3DKMT` (`gdi32.dll`).
+  - CPU temp: priority fallback **LibreHardwareMonitor** local HTTP (PawnIO-signed build; optional loopback-only
+    `windows.lhm_url` in `config.yaml`, default `http://127.0.0.1:8085/data.json`, exponential backoff when absent,
+    helper scripts in `scripts/windows/`) → **MSI Afterburner** shared memory (`MAHMSharedMemory`) → **HWiNFO** shared
+    memory (`Global\HWiNFO_SENS_SM2`) → omit (`null`).
+  - Launcher, icons & autostart: scan Start Menu via `KnownFolderPath` (`FOLDERID_CommonPrograms` / `FOLDERID_Programs`)
+    with a pure-Go MS-SHLLINK `.lnk` parser, extract icons via `PrivateExtractIconsW` / `ExtractIconExW` /
+    `SHGetFileInfoW` scaled to `64×64` PNG in `IconCache`, focus existing window via `EnumWindows` +
+    `QueryFullProcessImageName` + `SetForegroundWindow` or spawn via `ShellExecuteW`, login autostart via
+    `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 - **macOS (`darwin`, zero `sudo`, zero `CGO_ENABLED=0` subprocess polling)**:
   - CPU load / RAM / Network: in-process `purego` bindings to Mach `host_statistics` / `host_statistics64` + BSD
     `sysctl` (`hw.memsize`, `NET_RT_IFLIST2` physical NIC counters).
