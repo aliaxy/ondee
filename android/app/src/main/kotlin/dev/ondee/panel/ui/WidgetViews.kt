@@ -1,0 +1,678 @@
+package dev.ondee.panel.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.MetricLevel
+import dev.ondee.panel.protocol.Widget
+import dev.ondee.panel.protocol.WidgetKind
+
+/**
+ * Zero-allocation Canvas horizontal rounded progress bar.
+ */
+class MetricProgressBar(context: Context) : View(context) {
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = OndeeTheme.TRACK
+        style = Paint.Style.FILL
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = OndeeTheme.LEVEL_OK
+        style = Paint.Style.FILL
+    }
+    private val rect = RectF()
+    private var progress = 0f
+
+    fun setProgress(value: Float, color: Int) {
+        val clamped = value.coerceIn(0f, 1f)
+        if (progress == clamped && fillPaint.color == color) return
+        progress = clamped
+        fillPaint.color = color
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val r = h / 2f
+        rect.set(0f, 0f, w, h)
+        canvas.drawRoundRect(rect, r, r, trackPaint)
+        if (progress > 0f) {
+            val fillW = (w * progress).coerceAtLeast(h.coerceAtMost(w))
+            rect.set(0f, 0f, fillW, h)
+            canvas.drawRoundRect(rect, r, r, fillPaint)
+        }
+    }
+}
+
+interface WidgetBindable {
+    fun bind(widget: Widget)
+}
+
+/**
+ * Native 'metric' primitive card: label + sub on top, large tabular value + unit in middle,
+ * crisp horizontal rounded progress bar on bottom.
+ */
+class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context), WidgetBindable {
+    private val labelView: TextView
+    private val subView: TextView
+    private val valueView: TextView
+    private val unitView: TextView
+    private val progressBar: MetricProgressBar
+
+    init {
+        orientation = VERTICAL
+        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        val padH = OndeeTheme.dp(context, if (compact) 11f else 14f)
+        val padV = OndeeTheme.dp(context, if (compact) 8f else 11f)
+        setPadding(padH, padV, padH, padV)
+
+        // Header row: label (left) + sub (right)
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        labelView = TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        subView = TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11.5f else 13f)
+            fontFeatureSettings = "tnum"
+            gravity = Gravity.END
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        header.addView(labelView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        header.addView(
+            subView,
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = OndeeTheme.dp(context, 6f)
+            },
+        )
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        // Middle value row (takes remaining vertical space, baseline aligned)
+        val valueRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+        valueView = TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 36f else 42f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        unitView = TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            maxLines = 1
+        }
+        valueRow.addView(valueView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        valueRow.addView(
+            unitView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = OndeeTheme.dp(context, 4f)
+                bottomMargin = OndeeTheme.dp(context, 3f)
+            },
+        )
+        addView(valueRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // Bottom horizontal rounded progress bar
+        progressBar = MetricProgressBar(context)
+        addView(
+            progressBar,
+            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, if (compact) 6f else 7f)).apply {
+                topMargin = OndeeTheme.dp(context, if (compact) 6f else 8f)
+            },
+        )
+    }
+
+    override fun bind(widget: Widget) {
+        if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        if (subView.text.toString() != widget.sub) subView.text = widget.sub
+        if (valueView.text.toString() != widget.value) valueView.text = widget.value
+        if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
+        unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
+
+        val valueColor = when (widget.level) {
+            MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
+            MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
+            MetricLevel.OK -> OndeeTheme.TEXT_PRIMARY
+        }
+        if (valueView.currentTextColor != valueColor) {
+            valueView.setTextColor(valueColor)
+        }
+
+        val p = widget.progress
+        if (p != null) {
+            progressBar.visibility = VISIBLE
+            progressBar.setProgress(p, OndeeTheme.levelColor(widget.level))
+        } else {
+            progressBar.visibility = GONE
+        }
+    }
+}
+
+/**
+ * Native 'stat_pair' primitive card (e.g. NET live download/upload).
+ */
+class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(context), WidgetBindable {
+    private val labelView: TextView
+    private val aLabelView: TextView
+    private val aValueView: TextView
+    private val bLabelView: TextView
+    private val bValueView: TextView
+
+    init {
+        orientation = VERTICAL
+        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        val padH = OndeeTheme.dp(context, if (compact) 11f else 14f)
+        val padV = OndeeTheme.dp(context, if (compact) 8f else 11f)
+        setPadding(padH, padV, padH, padV)
+
+        labelView = TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+        }
+        addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val pairContainer = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val rowA = buildStatRow(context, compact, OndeeTheme.ACCENT_SKY)
+        aLabelView = rowA.first
+        aValueView = rowA.second
+        pairContainer.addView(
+            rowA.third,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = OndeeTheme.dp(context, if (compact) 4f else 6f)
+            },
+        )
+
+        val rowB = buildStatRow(context, compact, OndeeTheme.ACCENT_RAIN)
+        bLabelView = rowB.first
+        bValueView = rowB.second
+        pairContainer.addView(rowB.third, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        addView(pairContainer, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
+    private fun buildStatRow(
+        context: Context,
+        compact: Boolean,
+        arrowColor: Int,
+    ): Triple<TextView, TextView, LinearLayout> {
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val tag = TextView(context).apply {
+            setTextColor(arrowColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 18f else 21f)
+            typeface = Typeface.DEFAULT_BOLD
+            minWidth = OndeeTheme.dp(context, 20f)
+        }
+        val value = TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 19f else 22f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        row.addView(tag, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        row.addView(
+            value,
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = OndeeTheme.dp(context, 4f)
+            },
+        )
+        return Triple(tag, value, row)
+    }
+
+    override fun bind(widget: Widget) {
+        if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        if (aLabelView.text.toString() != widget.aLabel) aLabelView.text = widget.aLabel
+        if (aValueView.text.toString() != widget.aValue) aValueView.text = widget.aValue
+        if (bLabelView.text.toString() != widget.bLabel) bLabelView.text = widget.bLabel
+        if (bValueView.text.toString() != widget.bValue) bValueView.text = widget.bValue
+    }
+}
+
+/**
+ * Native 'text' primitive card (pushed alerts, notes, weather, quotas).
+ */
+class TextCardView(context: Context, compact: Boolean) : LinearLayout(context), WidgetBindable {
+    private val dotView: View
+    private val labelView: TextView
+    private val bodyView: TextView
+
+    init {
+        orientation = VERTICAL
+        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        val padH = OndeeTheme.dp(context, if (compact) 11f else 14f)
+        val padV = OndeeTheme.dp(context, if (compact) 8f else 11f)
+        setPadding(padH, padV, padH, padV)
+
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dotView = View(context).apply {
+            background = OndeeTheme.circleDrawable(OndeeTheme.LEVEL_OK)
+        }
+        val dotSize = OndeeTheme.dp(context, 7f)
+        header.addView(
+            dotView,
+            LayoutParams(dotSize, dotSize).apply {
+                rightMargin = OndeeTheme.dp(context, 6f)
+            },
+        )
+        labelView = TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        header.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        bodyView = TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        addView(
+            bodyView,
+            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = OndeeTheme.dp(context, 4f)
+            },
+        )
+    }
+
+    override fun bind(widget: Widget) {
+        if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        if (bodyView.text.toString() != widget.body) bodyView.text = widget.body
+        dotView.background = OndeeTheme.circleDrawable(OndeeTheme.levelColor(widget.level))
+    }
+}
+
+/**
+ * Native 'action_grid' primitive card for pushed action widgets inside metric/pushed pages.
+ */
+class ActionGridCardView(
+    context: Context,
+    private val compact: Boolean,
+    private val onActionClick: (LayoutAction) -> Unit,
+) : LinearLayout(context), WidgetBindable {
+    private val labelView: TextView
+    private val buttonsRow: LinearLayout
+
+    init {
+        orientation = VERTICAL
+        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        val padH = OndeeTheme.dp(context, if (compact) 10f else 12f)
+        val padV = OndeeTheme.dp(context, if (compact) 8f else 10f)
+        setPadding(padH, padV, padH, padV)
+
+        labelView = TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        buttonsRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        addView(
+            buttonsRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = OndeeTheme.dp(context, 6f)
+            },
+        )
+    }
+
+    override fun bind(widget: Widget) {
+        if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        buttonsRow.removeAllViews()
+        val items = widget.items.take(4)
+        for ((idx, item) in items.withIndex()) {
+            val btn = TextView(context).apply {
+                text = item.label
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12.5f else 14f)
+                gravity = Gravity.CENTER
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                background = OndeeTheme.roundedCardDrawable(
+                    context = context,
+                    fillColor = OndeeTheme.SURFACE_ELEVATED,
+                    strokeColor = OndeeTheme.parseColorOrDefault(item.color, OndeeTheme.BORDER_ACTIVE),
+                    radiusDp = 7f,
+                )
+                val p = OndeeTheme.dp(context, 6f)
+                setPadding(p, p, p, p)
+                setOnClickListener { onActionClick(item) }
+            }
+            val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                if (idx > 0) leftMargin = OndeeTheme.dp(context, 6f)
+            }
+            buttonsRow.addView(btn, lp)
+        }
+    }
+}
+
+/**
+ * Uniform fixed-grid ViewGroup for metric/pushed widgets with in-place diff updates.
+ */
+class MetricsPageView(
+    context: Context,
+    private val onActionClick: (LayoutAction) -> Unit,
+) : ViewGroup(context) {
+    private var cols = 2
+    private var rows = 2
+    private var compact = true
+    private var gapPx = OndeeTheme.dp(context, 8f)
+    private var padPx = OndeeTheme.dp(context, 8f)
+    private var lastSignature: List<Pair<String, WidgetKind>> = emptyList()
+
+    private val emptyHint = TextView(context).apply {
+        setTextColor(OndeeTheme.TEXT_SECONDARY)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        gravity = Gravity.CENTER
+    }
+
+    fun update(
+        widgets: List<Widget>,
+        cols: Int,
+        rows: Int,
+        compact: Boolean,
+        emptyText: String,
+    ) {
+        val layoutChanged = this.cols != cols || this.rows != rows || this.compact != compact
+        this.cols = cols.coerceAtLeast(1)
+        this.rows = rows.coerceAtLeast(1)
+        this.compact = compact
+        gapPx = OndeeTheme.dp(context, if (compact) 8f else 10f)
+        padPx = OndeeTheme.dp(context, if (compact) 8f else 12f)
+
+        if (widgets.isEmpty()) {
+            if (lastSignature.isNotEmpty() || childCount != 1 || getChildAt(0) !== emptyHint) {
+                removeAllViews()
+                lastSignature = emptyList()
+                addView(emptyHint)
+            }
+            emptyHint.text = emptyText
+            return
+        }
+
+        val signature = widgets.map { it.id to it.kind }
+        if (layoutChanged || signature != lastSignature) {
+            removeAllViews()
+            lastSignature = signature
+            for (w in widgets) {
+                val card: View = when (w.kind) {
+                    WidgetKind.METRIC -> MetricCardView(context, compact)
+                    WidgetKind.STAT_PAIR -> StatPairCardView(context, compact)
+                    WidgetKind.TEXT -> TextCardView(context, compact)
+                    WidgetKind.ACTION_GRID -> ActionGridCardView(context, compact, onActionClick)
+                }
+                (card as WidgetBindable).bind(w)
+                addView(card)
+            }
+            requestLayout()
+        } else {
+            for (i in widgets.indices) {
+                (getChildAt(i) as? WidgetBindable)?.bind(widgets[i])
+            }
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(w, h)
+        if (childCount == 0) return
+        if (childCount == 1 && getChildAt(0) === emptyHint) {
+            emptyHint.measure(
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
+            )
+            return
+        }
+        val availW = (w - padPx * 2 - gapPx * (cols - 1)).coerceAtLeast(1)
+        val availH = (h - padPx * 2 - gapPx * (rows - 1)).coerceAtLeast(1)
+        val cellW = availW / cols
+        val cellH = availH / rows
+        val cwSpec = MeasureSpec.makeMeasureSpec(cellW, MeasureSpec.EXACTLY)
+        val chSpec = MeasureSpec.makeMeasureSpec(cellH, MeasureSpec.EXACTLY)
+        for (i in 0 until childCount) {
+            getChildAt(i).measure(cwSpec, chSpec)
+        }
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l
+        val h = b - t
+        if (childCount == 0) return
+        if (childCount == 1 && getChildAt(0) === emptyHint) {
+            emptyHint.layout(0, 0, w, h)
+            return
+        }
+        val availW = (w - padPx * 2 - gapPx * (cols - 1)).coerceAtLeast(1)
+        val availH = (h - padPx * 2 - gapPx * (rows - 1)).coerceAtLeast(1)
+        val cellW = availW / cols
+        val cellH = availH / rows
+        for (i in 0 until childCount) {
+            val col = i % cols
+            val row = i / cols
+            val cx = padPx + col * (cellW + gapPx)
+            val cy = padPx + row * (cellH + gapPx)
+            getChildAt(i).layout(cx, cy, cx + cellW, cy + cellH)
+        }
+    }
+}
+
+/**
+ * Single touch-friendly launcher button with cached 64x64 icon (or colored monogram fallback)
+ * and instant hardware-accelerated press feedback.
+ */
+class ActionTileView(
+    context: Context,
+    compact: Boolean,
+    private val action: LayoutAction,
+    private val onTap: (LayoutAction) -> Unit,
+) : LinearLayout(context) {
+    private val iconImage: ImageView
+    private val monogramView: TextView
+    private val normalBg = OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 10f)
+    private val pressedBg = OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE_PRESSED, OndeeTheme.ACCENT_MOON, 10f)
+
+    init {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER
+        background = normalBg
+        val pad = OndeeTheme.dp(context, if (compact) 6f else 10f)
+        setPadding(pad, pad, pad, pad)
+        isClickable = true
+
+        val iconBoxSize = OndeeTheme.dp(context, if (compact) 40f else 48f)
+        val iconFrame = FrameLayout(context)
+
+        monogramView = TextView(context).apply {
+            text = action.label.trim().take(2).uppercase()
+            setTextColor(OndeeTheme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = OndeeTheme.roundedCardDrawable(
+                context = context,
+                fillColor = OndeeTheme.parseColorOrDefault(action.color, 0xFF1E3A5F.toInt()),
+                strokeColor = 0,
+                radiusDp = 10f,
+                strokeWidthDp = 0f,
+            )
+        }
+        iconImage = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = GONE
+        }
+        iconFrame.addView(monogramView, FrameLayout.LayoutParams(iconBoxSize, iconBoxSize))
+        iconFrame.addView(iconImage, FrameLayout.LayoutParams(iconBoxSize, iconBoxSize))
+        addView(iconFrame, LayoutParams(iconBoxSize, iconBoxSize))
+
+        val labelView = TextView(context).apply {
+            text = action.label
+            setTextColor(OndeeTheme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        addView(
+            labelView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, if (compact) 5f else 7f)
+            },
+        )
+
+        setOnClickListener { onTap(action) }
+    }
+
+    fun setIconBitmap(bitmap: Bitmap?) {
+        if (bitmap != null) {
+            iconImage.setImageBitmap(bitmap)
+            iconImage.visibility = VISIBLE
+            monogramView.visibility = GONE
+        } else {
+            iconImage.visibility = GONE
+            monogramView.visibility = VISIBLE
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                background = pressedBg
+                scaleX = 0.96f
+                scaleY = 0.96f
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                background = normalBg
+                scaleX = 1f
+                scaleY = 1f
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+}
+
+/**
+ * Uniform fixed-grid ViewGroup for launcher pages (4x2 on LX04, 5x2 medium, 6x3 tablet).
+ */
+class LauncherPageView(
+    context: Context,
+    private val onTapAction: (LayoutAction) -> Unit,
+    private val onRequestIcon: (String, (Bitmap?) -> Unit) -> Unit,
+) : ViewGroup(context) {
+    private var cols = 4
+    private var rows = 2
+    private var gapPx = OndeeTheme.dp(context, 8f)
+    private var padPx = OndeeTheme.dp(context, 8f)
+    private var lastActions: List<LayoutAction> = emptyList()
+    private var lastGridKey: Triple<Int, Int, Boolean>? = null
+
+    fun update(actions: List<LayoutAction>, cols: Int, rows: Int, compact: Boolean) {
+        val gridKey = Triple(cols, rows, compact)
+        if (actions == lastActions && gridKey == lastGridKey) return
+        lastActions = actions
+        lastGridKey = gridKey
+        this.cols = cols.coerceAtLeast(1)
+        this.rows = rows.coerceAtLeast(1)
+        gapPx = OndeeTheme.dp(context, if (compact) 8f else 10f)
+        padPx = OndeeTheme.dp(context, if (compact) 8f else 12f)
+
+        removeAllViews()
+        for (action in actions) {
+            val tile = ActionTileView(context, compact, action, onTapAction)
+            if (action.icon.isNotEmpty()) {
+                val expectedIcon = action.icon
+                onRequestIcon(expectedIcon) { bmp ->
+                    if (action.icon == expectedIcon) {
+                        tile.setIconBitmap(bmp)
+                    }
+                }
+            }
+            addView(tile)
+        }
+        requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(w, h)
+        if (childCount == 0) return
+        val availW = (w - padPx * 2 - gapPx * (cols - 1)).coerceAtLeast(1)
+        val availH = (h - padPx * 2 - gapPx * (rows - 1)).coerceAtLeast(1)
+        val cellW = availW / cols
+        val cellH = availH / rows
+        val cwSpec = MeasureSpec.makeMeasureSpec(cellW, MeasureSpec.EXACTLY)
+        val chSpec = MeasureSpec.makeMeasureSpec(cellH, MeasureSpec.EXACTLY)
+        for (i in 0 until childCount) {
+            getChildAt(i).measure(cwSpec, chSpec)
+        }
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        if (childCount == 0) return
+        val w = r - l
+        val h = b - t
+        val availW = (w - padPx * 2 - gapPx * (cols - 1)).coerceAtLeast(1)
+        val availH = (h - padPx * 2 - gapPx * (rows - 1)).coerceAtLeast(1)
+        val cellW = availW / cols
+        val cellH = availH / rows
+        for (i in 0 until childCount) {
+            val col = i % cols
+            val row = i / cols
+            val cx = padPx + col * (cellW + gapPx)
+            val cy = padPx + row * (cellH + gapPx)
+            getChildAt(i).layout(cx, cy, cx + cellW, cy + cellH)
+        }
+    }
+}
