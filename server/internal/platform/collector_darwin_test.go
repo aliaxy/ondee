@@ -1,0 +1,48 @@
+//go:build darwin
+
+package platform
+
+import (
+	"log/slog"
+	"testing"
+	"time"
+)
+
+func TestDarwinCollectorLiveSample(t *testing.T) {
+	c, err := newDarwinCollector(slog.Default())
+	if err != nil {
+		t.Fatalf("newDarwinCollector: %v", err)
+	}
+
+	s1, err := c.Collect(t.Context())
+	if err != nil {
+		t.Fatalf("Collect(1): %v", err)
+	}
+	if s1.RAMTotalGB <= 0 || s1.RAMUsedGB <= 0 || s1.RAMPercent <= 0 || s1.RAMPercent > 100 {
+		t.Fatalf("unexpected RAM sample: %+v", s1)
+	}
+
+	time.Sleep(100 * time.Millisecond)
+	s2, err := c.Collect(t.Context())
+	if err != nil {
+		t.Fatalf("Collect(2): %v", err)
+	}
+	if s2.CPUPercent < 0 || s2.CPUPercent > 100 {
+		t.Fatalf("CPU percent out of range: %v", s2.CPUPercent)
+	}
+	if s2.NetRxBytesPS < 0 || s2.NetTxBytesPS < 0 {
+		t.Fatalf("negative network speed: rx=%v tx=%v", s2.NetRxBytesPS, s2.NetTxBytesPS)
+	}
+	if s2.GPUPercent != nil && (*s2.GPUPercent < 0 || *s2.GPUPercent > 100) {
+		t.Fatalf("GPU percent out of range: %v", *s2.GPUPercent)
+	}
+
+	c.Reset()
+	s3, err := c.Collect(t.Context())
+	if err != nil {
+		t.Fatalf("Collect after Reset: %v", err)
+	}
+	if s3.CPUPercent != 0 {
+		t.Fatalf("expected baseline CPU=0 right after Reset, got %v", s3.CPUPercent)
+	}
+}
