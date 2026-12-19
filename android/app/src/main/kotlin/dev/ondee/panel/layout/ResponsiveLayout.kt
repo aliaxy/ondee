@@ -1,0 +1,123 @@
+package dev.ondee.panel.layout
+
+import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.PageState
+import dev.ondee.panel.protocol.Widget
+import dev.ondee.panel.state.DisplayMode
+
+data class LayoutSpec(
+    val metricCols: Int,
+    val metricRows: Int,
+    val launcherCols: Int,
+    val launcherRows: Int,
+    val isPortrait: Boolean,
+    val isCompact: Boolean,
+) {
+    val metricsPerPage: Int get() = metricCols * metricRows
+    val launcherPerPage: Int get() = launcherCols * launcherRows
+}
+
+sealed interface PanelPage {
+    data class Metrics(
+        val pageIndex: Int,
+        val widgets: List<Widget>,
+    ) : PanelPage
+
+    data class Launcher(
+        val pageIndex: Int,
+        val actions: List<LayoutAction>,
+    ) : PanelPage
+}
+
+object ResponsiveLayout {
+    /**
+     * Computes responsive grid dimensions matching SPEC.md §5:
+     * - Compact landscape (< 600 dp, e.g. LX04 533x320 dp): 2x2 metrics, 4x2 launcher
+     * - Medium landscape (600..840 dp): 3x2 metrics, 5x2 launcher
+     * - Large landscape (> 840 dp): 4x2 metrics, 6x3 launcher
+     * - Portrait: vertical stacking (1x4 / 2x4 on phones, 2x3 / 4x3 on tablets)
+     */
+    fun computeSpec(widthDp: Int, heightDp: Int): LayoutSpec {
+        val isPortrait = heightDp > widthDp
+        if (isPortrait) {
+            return if (widthDp >= 600) {
+                LayoutSpec(
+                    metricCols = 2,
+                    metricRows = 3,
+                    launcherCols = 4,
+                    launcherRows = 3,
+                    isPortrait = true,
+                    isCompact = false,
+                )
+            } else {
+                LayoutSpec(
+                    metricCols = 1,
+                    metricRows = 4,
+                    launcherCols = 2,
+                    launcherRows = 4,
+                    isPortrait = true,
+                    isCompact = true,
+                )
+            }
+        }
+
+        return when {
+            widthDp < 600 -> LayoutSpec(
+                metricCols = 2,
+                metricRows = 2,
+                launcherCols = 4,
+                launcherRows = 2,
+                isPortrait = false,
+                isCompact = true,
+            )
+            widthDp <= 840 -> LayoutSpec(
+                metricCols = 3,
+                metricRows = 2,
+                launcherCols = 5,
+                launcherRows = 2,
+                isPortrait = false,
+                isCompact = false,
+            )
+            else -> LayoutSpec(
+                metricCols = 4,
+                metricRows = 2,
+                launcherCols = 6,
+                launcherRows = 3,
+                isPortrait = false,
+                isCompact = false,
+            )
+        }
+    }
+
+    fun buildPages(
+        widgets: List<Widget>,
+        actions: List<LayoutAction>,
+        spec: LayoutSpec,
+    ): List<PanelPage> {
+        val pages = ArrayList<PanelPage>()
+        if (widgets.isEmpty()) {
+            pages.add(PanelPage.Metrics(pageIndex = 0, widgets = emptyList()))
+        } else {
+            widgets.chunked(spec.metricsPerPage).forEachIndexed { idx, chunk ->
+                pages.add(PanelPage.Metrics(pageIndex = idx, widgets = chunk))
+            }
+        }
+        if (actions.isNotEmpty()) {
+            actions.chunked(spec.launcherPerPage).forEachIndexed { idx, chunk ->
+                pages.add(PanelPage.Launcher(pageIndex = idx, actions = chunk))
+            }
+        }
+        return pages
+    }
+
+    fun reportablePage(currentPage: PanelPage?, displayMode: DisplayMode): PageState =
+        when (displayMode) {
+            DisplayMode.SLEEPING -> PageState.ASLEEP
+            DisplayMode.STANDBY_CLOCK -> PageState.CLOCK
+            DisplayMode.PAIRING -> PageState.CLOCK
+            DisplayMode.PANEL -> when (currentPage) {
+                is PanelPage.Launcher -> PageState.LAUNCHER
+                is PanelPage.Metrics, null -> PageState.METRICS
+            }
+        }
+}

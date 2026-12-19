@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ondee</string>
+    <string name="status_connecting">连接中…</string>
+    <string name="status_offline">离线</string>
+    <string name="status_no_hosts">未配对主机</string>
+    <string name="pair_title">配对电脑</string>
+    <string name="pair_scanning">正在局域网搜索主机…</string>
+    <string name="pair_manual_button">手动输入 IP:端口</string>
+    <string name="pair_manual_hint">例如 192.168.1.10:9091</string>
+    <string name="pair_connect">连接</string>
+    <string name="pair_cancel">取消</string>
+    <string name="pair_code_hint">请在电脑端管理页 (127.0.0.1:9090) 核对并批准</string>
+    <string name="pair_countdown">剩余 %1$d 秒</string>
+    <string name="pair_rejected">配对已被拒绝</string>
+    <string name="pair_expired">配对请求已过期</string>
+    <string name="pair_failed">配对失败：%1$s</string>
+    <string name="hosts_title">已配对主机</string>
+    <string name="hosts_add">+ 配对新主机</string>
+    <string name="hosts_keep_clock">待机常亮时钟</string>
+    <string name="hosts_remove">移除</string>
+    <string name="action_focused">已切到 %1$s</string>
+    <string name="action_launched">已启动 %1$s</string>
+    <string name="action_failed">执行失败：%1$s</string>
+    <string name="standby_offline">主机均已离线</string>
+    <string name="wake_service_channel">待机主机探活</string>
+    <string name="wake_service_title">ondee 待机监听</string>
+    <string name="wake_service_text">正在等待已配对主机上线</string>
+</resources>

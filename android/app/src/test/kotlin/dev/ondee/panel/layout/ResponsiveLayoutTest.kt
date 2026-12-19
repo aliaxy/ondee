@@ -1,0 +1,84 @@
+package dev.ondee.panel.layout
+
+import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.PageState
+import dev.ondee.panel.protocol.Widget
+import dev.ondee.panel.protocol.WidgetKind
+import dev.ondee.panel.state.DisplayMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ResponsiveLayoutTest {
+    @Test
+    fun computeSpecMatchesBreakpoints() {
+        // LX04: 800x480 @ 240dpi = 533x320 dp
+        val lx04 = ResponsiveLayout.computeSpec(533, 320)
+        assertEquals(2, lx04.metricCols)
+        assertEquals(2, lx04.metricRows)
+        assertEquals(4, lx04.launcherCols)
+        assertEquals(2, lx04.launcherRows)
+        assertFalse(lx04.isPortrait)
+        assertTrue(lx04.isCompact)
+
+        // Medium landscape (600..840 dp)
+        val medium = ResponsiveLayout.computeSpec(720, 400)
+        assertEquals(3, medium.metricCols)
+        assertEquals(2, medium.metricRows)
+        assertEquals(5, medium.launcherCols)
+        assertEquals(2, medium.launcherRows)
+
+        // Large tablet landscape (> 840 dp)
+        val tablet = ResponsiveLayout.computeSpec(1024, 640)
+        assertEquals(4, tablet.metricCols)
+        assertEquals(2, tablet.metricRows)
+        assertEquals(6, tablet.launcherCols)
+        assertEquals(3, tablet.launcherRows)
+
+        // Portrait phone
+        val portrait = ResponsiveLayout.computeSpec(360, 740)
+        assertEquals(1, portrait.metricCols)
+        assertEquals(4, portrait.metricRows)
+        assertEquals(2, portrait.launcherCols)
+        assertEquals(4, portrait.launcherRows)
+        assertTrue(portrait.isPortrait)
+    }
+
+    @Test
+    fun buildPagesPaginatesPushedWidgetsAndLauncherItemsOnLx04() {
+        val spec = ResponsiveLayout.computeSpec(533, 320)
+        val widgets = (1..6).map { i ->
+            Widget(id = "w$i", kind = WidgetKind.METRIC, label = "W$i", value = "$i")
+        }
+        val actions = (1..10).map { i ->
+            LayoutAction(id = "a$i", label = "App $i")
+        }
+
+        val pages = ResponsiveLayout.buildPages(widgets, actions, spec)
+        assertEquals(4, pages.size)
+
+        val m0 = pages[0] as PanelPage.Metrics
+        val m1 = pages[1] as PanelPage.Metrics
+        val l0 = pages[2] as PanelPage.Launcher
+        val l1 = pages[3] as PanelPage.Launcher
+
+        assertEquals(4, m0.widgets.size)
+        assertEquals(2, m1.widgets.size)
+        assertEquals(8, l0.actions.size)
+        assertEquals(2, l1.actions.size)
+
+        assertEquals(PageState.METRICS, ResponsiveLayout.reportablePage(m0, DisplayMode.PANEL))
+        assertEquals(PageState.LAUNCHER, ResponsiveLayout.reportablePage(l0, DisplayMode.PANEL))
+        assertEquals(PageState.CLOCK, ResponsiveLayout.reportablePage(m0, DisplayMode.STANDBY_CLOCK))
+        assertEquals(PageState.ASLEEP, ResponsiveLayout.reportablePage(l0, DisplayMode.SLEEPING))
+    }
+
+    @Test
+    fun buildPagesKeepsEmptyMetricsPlaceholderWhenNoDataYet() {
+        val spec = ResponsiveLayout.computeSpec(533, 320)
+        val pages = ResponsiveLayout.buildPages(emptyList(), emptyList(), spec)
+        assertEquals(1, pages.size)
+        assertTrue(pages[0] is PanelPage.Metrics)
+    }
+}

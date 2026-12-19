@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Display bezel -->
+    <path
+        android:fillColor="#E6EDF7"
+        android:pathData="M24,30h60a4,4 0 0,1 4,4v36a4,4 0 0,1 -4,4H24a4,4 0 0,1 -4,-4V34a4,4 0 0,1 4,-4z" />
+    <!-- Interior night-sky screen -->
+    <path
+        android:fillColor="#131823"
+        android:pathData="M27,34h54v32H27z" />
+    <!-- Two ondée moonlight-blue metric bars -->
+    <path
+        android:fillColor="#7DD3FC"
+        android:pathData="M34,44h24a2,2 0 0,1 0,4H34a2,2 0 0,1 0,-4z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M34,54h38a2,2 0 0,1 0,4H34a2,2 0 0,1 0,-4z" />
+    <!-- Stand neck and base -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M50,74h8v6h-8zM38,80h32a2,2 0 0,1 0,4H38a2,2 0 0,1 0,-4z" />
+</vector>

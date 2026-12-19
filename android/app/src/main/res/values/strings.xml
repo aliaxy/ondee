@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ondee</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_offline">Offline</string>
+    <string name="status_no_hosts">No paired hosts</string>
+    <string name="pair_title">Pair a Computer</string>
+    <string name="pair_scanning">Searching local network…</string>
+    <string name="pair_manual_button">Manual IP:Port</string>
+    <string name="pair_manual_hint">e.g. 192.168.1.10:9091</string>
+    <string name="pair_connect">Connect</string>
+    <string name="pair_cancel">Cancel</string>
+    <string name="pair_code_hint">Confirm this code in desktop settings (127.0.0.1:9090)</string>
+    <string name="pair_countdown">Expires in %1$ds</string>
+    <string name="pair_rejected">Pairing rejected</string>
+    <string name="pair_expired">Pairing expired</string>
+    <string name="pair_failed">Pairing failed: %1$s</string>
+    <string name="hosts_title">Hosts</string>
+    <string name="hosts_add">+ Pair New Host</string>
+    <string name="hosts_keep_clock">Always-on standby clock</string>
+    <string name="hosts_remove">Remove</string>
+    <string name="action_focused">Focused %1$s</string>
+    <string name="action_launched">Launched %1$s</string>
+    <string name="action_failed">Failed: %1$s</string>
+    <string name="standby_offline">All hosts offline</string>
+    <string name="wake_service_channel">Standby Host Monitor</string>
+    <string name="wake_service_title">ondee standby monitor</string>
+    <string name="wake_service_text">Waiting for paired host to come online</string>
+</resources>

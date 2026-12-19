@@ -1,0 +1,187 @@
+package dev.ondee.panel.protocol
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+object ProtocolCodec {
+    fun encodeDiscover(): String =
+        JSONObject()
+            .put("type", "ondee.discover")
+            .put("v", ProtocolConstants.VERSION)
+            .toString()
+
+    fun decodeAnnounce(raw: String): AnnounceMessage? {
+        val obj = parseObject(raw) ?: return null
+        if (obj.optString("type") != "ondee.announce") return null
+        val version = obj.optInt("v", -1)
+        if (version != ProtocolConstants.VERSION) return null
+        val hostId = obj.optString("host_id").trim()
+        val fp = PairingCode.normalizeFingerprint(obj.optString("fp"))
+        val port = obj.optInt("port", ProtocolConstants.DEFAULT_TLS_PORT)
+        if (hostId.isEmpty() || fp.length != 64 || port !in 1..65535) return null
+        val name = obj.optString("name").trim().ifEmpty { hostId.take(8) }
+        val os = obj.optString("os").trim()
+        return AnnounceMessage(
+            version = version,
+            hostId = hostId,
+            name = name,
+            os = os,
+            port = port,
+            fingerprint = fp,
+        )
+    }
+
+    fun encodePairRequest(req: PairRequest): String =
+        JSONObject()
+            .put("device_id", req.deviceId)
+            .put("device_name", req.deviceName)
+            .put("client_nonce", req.clientNonce)
+            .toString()
+
+    fun decodePairResponse(raw: String): PairResponse? {
+        val obj = parseObject(raw) ?: return null
+        val requestId = obj.optString("request_id").trim()
+        val serverNonce = obj.optString("server_nonce").trim()
+        if (requestId.isEmpty() || serverNonce.isEmpty()) return null
+        return PairResponse(requestId = requestId, serverNonce = serverNonce)
+    }
+
+    fun decodePairStatus(raw: String): PairStatusResponse? {
+        val obj = parseObject(raw) ?: return null
+        val status = PairStatus.fromWire(obj.optString("status").trim()) ?: return null
+        return PairStatusResponse(
+            status = status,
+            hostId = obj.optString("host_id").trim(),
+            hostName = obj.optString("host_name").trim(),
+            os = obj.optString("os").trim(),
+            token = obj.optString("token").trim(),
+        )
+    }
+
+    fun encodeActionExec(actionId: String): String =
+        JSONObject()
+            .put("action_id", actionId)
+            .toString()
+
+    fun decodeActionExec(raw: String): ActionExecResponse? {
+        val obj = parseObject(raw) ?: return null
+        if (!obj.has("ok")) return null
+        return ActionExecResponse(
+            ok = obj.optBoolean("ok", false),
+            mode = obj.optString("mode").trim(),
+            error = obj.optString("error").trim(),
+        )
+    }
+
+    fun encodeClientState(page: PageState): String =
+        JSONObject()
+            .put("type", "client.state")
+            .put("page", page.wireValue)
+            .toString()
+
+    fun encodePing(): String =
+        JSONObject()
+            .put("type", "ping")
+            .toString()
+
+    fun decodeServerMessage(raw: String): ServerMessage? {
+        val obj = parseObject(raw) ?: return null
+        return when (val type = obj.optString("type").trim()) {
+            "layout" -> decodeLayout(obj)
+            "frame" -> decodeFrame(obj)
+            "pong" -> ServerMessage.Pong(ts = obj.optLong("ts", 0L))
+            "" -> null
+            else -> ServerMessage.Unknown(type)
+        }
+    }
+
+    private fun decodeLayout(obj: JSONObject): ServerMessage.Layout? {
+        val hostObj = obj.optJSONObject("host") ?: return null
+        val host = HostInfo(
+            id = hostObj.optString("id").trim(),
+            name = hostObj.optString("name").trim(),
+            os = hostObj.optString("os").trim(),
+        )
+        val actions = decodeActions(obj.optJSONArray("actions"))
+        return ServerMessage.Layout(
+            rev = obj.optLong("rev", 0L),
+            host = host,
+            actions = actions,
+        )
+    }
+
+    private fun decodeFrame(obj: JSONObject): ServerMessage.Frame {
+        val arr = obj.optJSONArray("widgets")
+        val widgets = ArrayList<Widget>(arr?.length() ?: 0)
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val wObj = arr.optJSONObject(i) ?: continue
+                decodeWidget(wObj)?.let(widgets::add)
+            }
+        }
+        return ServerMessage.Frame(
+            rev = obj.optLong("rev", 0L),
+            ts = obj.optLong("ts", 0L),
+            widgets = widgets,
+        )
+    }
+
+    private fun decodeWidget(obj: JSONObject): Widget? {
+        val id = obj.optString("id").trim()
+        val label = obj.optString("label").trim()
+        val kind = WidgetKind.fromWire(obj.optString("kind").trim()) ?: return null
+        if (id.isEmpty() || label.isEmpty()) return null
+
+        val progress: Float? =
+            if (obj.has("progress") && !obj.isNull("progress")) {
+                val d = obj.optDouble("progress", Double.NaN)
+                if (d.isFinite()) d.toFloat().coerceIn(0f, 1f) else null
+            } else {
+                null
+            }
+
+        return Widget(
+            id = id,
+            kind = kind,
+            label = label,
+            value = obj.optString("value"),
+            unit = obj.optString("unit"),
+            sub = obj.optString("sub"),
+            progress = progress,
+            level = MetricLevel.fromWire(obj.optString("level")),
+            aLabel = obj.optString("a_label"),
+            aValue = obj.optString("a_value"),
+            bLabel = obj.optString("b_label"),
+            bValue = obj.optString("b_value"),
+            body = obj.optString("body"),
+            items = decodeActions(obj.optJSONArray("items")),
+        )
+    }
+
+    private fun decodeActions(arr: JSONArray?): List<LayoutAction> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val out = ArrayList<LayoutAction>(arr.length())
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id").trim()
+            val label = item.optString("label").trim()
+            if (id.isEmpty() || label.isEmpty()) continue
+            out.add(
+                LayoutAction(
+                    id = id,
+                    label = label,
+                    icon = item.optString("icon").trim(),
+                    color = item.optString("color").trim(),
+                ),
+            )
+        }
+        return out
+    }
+
+    private fun parseObject(raw: String): JSONObject? =
+        try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            null
+        }
+}
