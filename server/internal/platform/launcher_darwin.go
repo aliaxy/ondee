@@ -110,15 +110,7 @@ func (l *darwinLauncher) scanAppDirs(ctx context.Context, dirs []string) ([]AppI
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if !strings.HasSuffix(entry.Name(), ".app") {
-				continue
-			}
-			appPath := filepath.Join(dir, entry.Name())
+		for _, appPath := range collectAppBundles(dir) {
 			if _, dup := seenPaths[appPath]; dup {
 				continue
 			}
@@ -126,7 +118,7 @@ func (l *darwinLauncher) scanAppDirs(ctx context.Context, dirs []string) ([]AppI
 
 			label, iconFile := l.readAppMetadata(ctx, appPath)
 			if label == "" {
-				label = strings.TrimSuffix(entry.Name(), ".app")
+				label = strings.TrimSuffix(filepath.Base(appPath), ".app")
 			}
 
 			var iconHash string
@@ -202,6 +194,42 @@ func (l *darwinLauncher) scanAppDirs(ctx context.Context, dirs []string) ([]AppI
 		return cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
 	})
 	return apps, nil
+}
+
+// collectAppBundles returns *.app bundles at depth 0 and depth 1 (e.g. Utilities/),
+// without descending into .app bundle internals or hidden folders.
+func collectAppBundles(rootDir string) []string {
+	entries, err := os.ReadDir(rootDir)
+	if err != nil {
+		return nil
+	}
+	var bundles []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		fullPath := filepath.Join(rootDir, name)
+		if strings.HasSuffix(name, ".app") {
+			bundles = append(bundles, fullPath)
+			continue
+		}
+		if !entry.IsDir() {
+			continue
+		}
+		subEntries, subErr := os.ReadDir(fullPath)
+		if subErr != nil {
+			continue
+		}
+		for _, sub := range subEntries {
+			subName := sub.Name()
+			if strings.HasPrefix(subName, ".") || !strings.HasSuffix(subName, ".app") {
+				continue
+			}
+			bundles = append(bundles, filepath.Join(fullPath, subName))
+		}
+	}
+	return bundles
 }
 
 func (l *darwinLauncher) ExtractIcon(ctx context.Context, target string) (string, error) {

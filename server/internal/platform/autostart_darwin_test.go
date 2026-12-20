@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -35,9 +37,15 @@ func TestDarwinAutostartLifecycleAndGuard(t *testing.T) {
 		t.Fatalf("UserHomeDir: %v", err)
 	}
 	_ = installDir
+	var calls []string
 	a := &darwinAutostart{
 		agentsDir: agentsDir,
 		exeFn:     func() (string, error) { return "/usr/bin/true", nil },
+		uidFn:     func() int { return 501 },
+		launchctlFn: func(args ...string) error {
+			calls = append(calls, strings.Join(args, " "))
+			return nil
+		},
 	}
 
 	enabled, err := a.Enabled()
@@ -58,6 +66,7 @@ func TestDarwinAutostartLifecycleAndGuard(t *testing.T) {
 		t.Fatalf("read plist: %v", err)
 	}
 	if !bytes.Contains(raw, []byte("<string>dev.ondee.server</string>")) ||
+		!bytes.Contains(raw, []byte("<string>--background</string>")) ||
 		!bytes.Contains(raw, []byte("<true/>")) {
 		t.Fatalf("unexpected plist contents:\n%s", raw)
 	}
@@ -68,5 +77,13 @@ func TestDarwinAutostartLifecycleAndGuard(t *testing.T) {
 	enabled, err = a.Enabled()
 	if err != nil || enabled {
 		t.Fatalf("expected disabled after SetEnabled(false): enabled=%v err=%v", enabled, err)
+	}
+
+	wantCalls := []string{
+		"enable gui/501/dev.ondee.server",
+		"disable gui/501/dev.ondee.server",
+	}
+	if !slices.Equal(calls, wantCalls) {
+		t.Fatalf("launchctl calls = %v, want %v", calls, wantCalls)
 	}
 }

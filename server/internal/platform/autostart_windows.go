@@ -84,5 +84,9 @@ func (a *windowsAutostart) SetEnabled(enabled bool) error {
 	}
 	defer key.Close()
 
-	return key.SetStringValue(winRunValueName, fmt.Sprintf("%q", exePath))
+	return key.SetStringValue(winRunValueName, formatWindowsRunCommand(exePath))
+}
+
+func formatWindowsRunCommand(exePath string) string {
+	return fmt.Sprintf("%q --background", exePath)
 }

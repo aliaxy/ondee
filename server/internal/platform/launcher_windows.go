@@ -28,7 +28,9 @@ const (
 	startMenuMaxDepth   = 4
 	maxLnkFileBytes     = 1 << 20
 	gwlExStyle          = -20
+	gwOwner             = 4
 	wsExToolWindow      = 0x00000080
+	dwmwaCloaked        = 14
 	swShowNormal        = 1
 	swRestore           = 9
 	asfwAny             = 0xFFFFFFFF
@@ -55,6 +57,7 @@ var (
 	procEnumWindows          = modUser32Launch.NewProc("EnumWindows")
 	procIsWindowVisible      = modUser32Launch.NewProc("IsWindowVisible")
 	procIsIconic             = modUser32Launch.NewProc("IsIconic")
+	procGetWindow            = modUser32Launch.NewProc("GetWindow")
 	procGetWindowLongPtrW    = modUser32Launch.NewProc("GetWindowLongPtrW")
 	procGetWindowThreadPID   = modUser32Launch.NewProc("GetWindowThreadProcessId")
 	procGetForegroundWindow  = modUser32Launch.NewProc("GetForegroundWindow")
@@ -62,7 +65,12 @@ var (
 	procShowWindow           = modUser32Launch.NewProc("ShowWindow")
 	procBringWindowToTop     = modUser32Launch.NewProc("BringWindowToTop")
 	procSetForegroundWindow  = modUser32Launch.NewProc("SetForegroundWindow")
+	procSetActiveWindow      = modUser32Launch.NewProc("SetActiveWindow")
+	procSwitchToThisWindow   = modUser32Launch.NewProc("SwitchToThisWindow")
 	procAllowSetForeground   = modUser32Launch.NewProc("AllowSetForegroundWindow")
+
+	modDwmAPILaunch           = windows.NewLazySystemDLL("dwmapi.dll")
+	procDwmGetWindowAttribute = modDwmAPILaunch.NewProc("DwmGetWindowAttribute")
 
 	modGDI32Launch   = windows.NewLazySystemDLL("gdi32.dll")
 	procGetObjectW   = modGDI32Launch.NewProc("GetObjectW")
@@ -134,6 +142,7 @@ var (
 type enumWindowSearch struct {
 	targetExeLower string
 	bestNormal     uintptr
+	bestOwned      uintptr
 	bestTool       uintptr
 }
 
@@ -159,6 +168,9 @@ func enumWindowsProc(hwnd, _ uintptr) uintptr {
 	if r, _, _ := procIsWindowVisible.Call(hwnd); r == 0 {
 		return 1
 	}
+	if isWindowCloaked(hwnd) {
+		return 1
+	}
 
 	var pid uint32
 	_, _, _ = procGetWindowThreadPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
@@ -179,8 +191,29 @@ func enumWindowsProc(hwnd, _ uintptr) uintptr {
 		return 1
 	}
 
+	if owner, _, _ := procGetWindow.Call(hwnd, uintptr(gwOwner)); owner != 0 {
+		if st.bestOwned == 0 {
+			st.bestOwned = hwnd
+		}
+		return 1
+	}
+
 	st.bestNormal = hwnd
-	return 0 // stop enumerating once a normal visible window is found
+	return 0 // stop enumerating once an unowned normal visible window is found
+}
+
+func isWindowCloaked(hwnd uintptr) bool {
+	if procDwmGetWindowAttribute.Find() != nil {
+		return false
+	}
+	var cloaked uint32
+	hr, _, _ := procDwmGetWindowAttribute.Call(
+		hwnd,
+		uintptr(dwmwaCloaked),
+		uintptr(unsafe.Pointer(&cloaked)),
+		unsafe.Sizeof(cloaked),
+	)
+	return hr == 0 && cloaked != 0
 }
 
 type windowsLauncher struct {
@@ -581,6 +614,9 @@ func focusRunningExecutable(exePath string) bool {
 
 	hwnd := search.bestNormal
 	if hwnd == 0 {
+		hwnd = search.bestOwned
+	}
+	if hwnd == 0 {
 		hwnd = search.bestTool
 	}
 	if hwnd == 0 {
@@ -600,19 +636,45 @@ func activateWindow(hwnd uintptr) {
 	_, _, _ = procSetForegroundWindow.Call(hwnd)
 
 	fg, _, _ := procGetForegroundWindow.Call()
-	if fg == hwnd || fg == 0 {
+	if fg == hwnd {
 		return
 	}
 
-	fgThread, _, _ := procGetWindowThreadPID.Call(fg, 0)
 	curThread := uintptr(windows.GetCurrentThreadId())
+	var fgThread uintptr
+	if fg != 0 {
+		fgThread, _, _ = procGetWindowThreadPID.Call(fg, 0)
+	}
+	targetThread, _, _ := procGetWindowThreadPID.Call(hwnd, 0)
+
+	attachedFG := false
 	if fgThread != 0 && fgThread != curThread {
-		attached, _, _ := procAttachThreadInput.Call(curThread, fgThread, 1)
-		_, _, _ = procBringWindowToTop.Call(hwnd)
-		_, _, _ = procSetForegroundWindow.Call(hwnd)
-		if attached != 0 {
-			_, _, _ = procAttachThreadInput.Call(curThread, fgThread, 0)
+		if r, _, _ := procAttachThreadInput.Call(curThread, fgThread, 1); r != 0 {
+			attachedFG = true
 		}
+	}
+	attachedTarget := false
+	if targetThread != 0 && targetThread != curThread && targetThread != fgThread {
+		if r, _, _ := procAttachThreadInput.Call(curThread, targetThread, 1); r != 0 {
+			attachedTarget = true
+		}
+	}
+
+	_, _, _ = procBringWindowToTop.Call(hwnd)
+	_, _, _ = procSetForegroundWindow.Call(hwnd)
+	if procSetActiveWindow.Find() == nil {
+		_, _, _ = procSetActiveWindow.Call(hwnd)
+	}
+
+	if attachedTarget {
+		_, _, _ = procAttachThreadInput.Call(curThread, targetThread, 0)
+	}
+	if attachedFG {
+		_, _, _ = procAttachThreadInput.Call(curThread, fgThread, 0)
+	}
+
+	if fgNow, _, _ := procGetForegroundWindow.Call(); fgNow != hwnd && procSwitchToThisWindow.Find() == nil {
+		_, _, _ = procSwitchToThisWindow.Call(hwnd, 1)
 	}
 }
 

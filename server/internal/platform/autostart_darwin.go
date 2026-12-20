@@ -4,21 +4,27 @@ package platform
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 const (
 	launchAgentLabel    = "dev.ondee.server"
 	launchAgentFileName = launchAgentLabel + ".plist"
+	launchctlTimeout    = 3 * time.Second
 )
 
 type darwinAutostart struct {
-	agentsDir string
-	exeFn     func() (string, error)
+	agentsDir   string
+	exeFn       func() (string, error)
+	launchctlFn func(args ...string) error
+	uidFn       func() int
 }
 
 func newDarwinAutostart() (*darwinAutostart, error) {
@@ -29,6 +35,12 @@ func newDarwinAutostart() (*darwinAutostart, error) {
 	return &darwinAutostart{
 		agentsDir: filepath.Join(home, "Library", "LaunchAgents"),
 		exeFn:     os.Executable,
+		uidFn:     os.Getuid,
+		launchctlFn: func(args ...string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), launchctlTimeout)
+			defer cancel()
+			return exec.CommandContext(ctx, "/bin/launchctl", args...).Run()
+		},
 	}, nil
 }
 
@@ -51,10 +63,12 @@ func (a *darwinAutostart) SetEnabled(enabled bool) error {
 	plistPath := filepath.Join(a.agentsDir, launchAgentFileName)
 	if !enabled {
 		err := os.Remove(plistPath)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
-		return err
+		// Disable in launchd without calling bootout (which would SIGTERM a live agent mid-request).
+		a.runLaunchctl("disable", a.serviceTarget())
+		return nil
 	}
 
 	exePath, err := a.exeFn()
@@ -73,7 +87,29 @@ func (a *darwinAutostart) SetEnabled(enabled bool) error {
 		return fmt.Errorf("create LaunchAgents dir: %w", err)
 	}
 	content := renderLaunchAgentPlist(launchAgentLabel, exePath)
-	return os.WriteFile(plistPath, content, 0o600)
+	if err := os.WriteFile(plistPath, content, 0o600); err != nil {
+		return err
+	}
+	// Clear any prior launchd disabled override without spawning a colliding second instance.
+	a.runLaunchctl("enable", a.serviceTarget())
+	return nil
+}
+
+func (a *darwinAutostart) serviceTarget() string {
+	uid := 0
+	if a.uidFn != nil {
+		uid = a.uidFn()
+	} else {
+		uid = os.Getuid()
+	}
+	return fmt.Sprintf("gui/%d/%s", uid, launchAgentLabel)
+}
+
+func (a *darwinAutostart) runLaunchctl(args ...string) {
+	if a.launchctlFn == nil {
+		return
+	}
+	_ = a.launchctlFn(args...)
 }
 
 func renderLaunchAgentPlist(label, exePath string) []byte {
@@ -91,6 +127,7 @@ func renderLaunchAgentPlist(label, exePath string) []byte {
   <key>ProgramArguments</key>
   <array>
     <string>%s</string>
+    <string>--background</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
