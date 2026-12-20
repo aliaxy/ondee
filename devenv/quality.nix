@@ -161,6 +161,7 @@ in
           ".devcontainer/**"
           ".zed/**"
           ".golangci.yml"
+          ".detekt.yml"
           ".pre-commit-config.yaml"
           "biome.json"
           ".env*"
