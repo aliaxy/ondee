@@ -53,6 +53,27 @@ ondee/
 └── scripts/                             # Helper scripts (cross-compile, LHM setup, LX04 debloat)
 ```
 
+## Installation & Daily Usage
+
+1. **Desktop Server** (download the archive for your OS from GitHub Releases):
+   - **Windows (`amd64`)**: unzip `ondee-<version>-windows-amd64.zip` and double-click `ondee.exe`. It runs in the
+     system tray with no console window; double-clicking again opens `http://127.0.0.1:9090` directly. Toggle
+     **Launch at Login** from the tray or dashboard, and optionally run `scripts/windows/install-lhm-autostart.ps1`
+     for CPU temperature readings.
+
+   - **macOS (`arm64` / `amd64`)**: extract `ondee-<version>-darwin-*.tar.gz` (zero-CGO headless binary under `< 15 MB`
+     RAM). Run `./ondee --open` for interactive use, or install the background `LaunchAgent`:
+
+     ```bash
+     ./ondee-launchagent.sh install ./ondee
+     ./ondee-launchagent.sh status
+     ```
+
+2. **Android Client**: install `ondee-<version>-android.apk` on your Android 8.0+ device (or run `adb install -r` to
+   upgrade in-place while preserving paired hosts and tokens).
+3. **Pair**: open the app on Android to auto-discover hosts over UDP `9092` (or enter `<host-ip>:9091` manually), then
+   verify the 6-digit code and click **Approve** on `http://127.0.0.1:9090`.
+
 ## Development Quick Start
 
 ### With `devenv` (Nix / direnv)
@@ -64,7 +85,7 @@ devenv shell
 # Include Android SDK, JDK, and adb when working on android/
 devenv --profile android shell
 
-# Build host & Windows binaries
+# Build host & Windows (no-console GUI) binaries
 devenv tasks run server:build
 devenv tasks run server:build:windows
 ```
@@ -73,7 +94,7 @@ devenv tasks run server:build:windows
 
 Standard toolchains work directly:
 
-- **Server**: Go 1.24+ inside `server/` (`go test ./...`, `go build ./cmd/ondee`)
+- **Server**: Go 1.26+ inside `server/` (`go test ./...`, `go build ./cmd/ondee`)
 - **Android**: JDK 17 + Android SDK Platform 35 + Gradle inside `android/`
 
 ## Documentation

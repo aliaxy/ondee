@@ -47,6 +47,21 @@ ondee/
 └── scripts/                             # 辅助脚本（交叉编译、LHM 自启、LX04 精简）
 ```
 
+## 安装与日常使用
+
+1. **桌面服务端**（从 GitHub Releases 下载对应平台压缩包）：
+   - **Windows (`amd64`)**：解压 `ondee-<version>-windows-amd64.zip` 后直接双击 `ondee.exe`（无控制台黑框，驻留系统托盘；再次双击会自动打开 `http://127.0.0.1:9090` 设置页）。可在托盘或网页内勾选 **Launch at Login** 开机自启；如需 CPU 温度监控，可按需运行压缩包内的 `scripts/windows/install-lhm-autostart.ps1`。
+
+   - **macOS (`arm64` / `amd64`)**：解压 `ondee-<version>-darwin-*.tar.gz`（零 CGO 无托盘构建，内存稳态 `< 15 MB`）。临时运行可执行 `./ondee --open`，常驻后台建议使用随包附带的 `LaunchAgent` 脚本：
+
+     ```bash
+     ./ondee-launchagent.sh install ./ondee
+     ./ondee-launchagent.sh status
+     ```
+
+2. **Android 客户端**：在 Android 8.0+ 设备上安装 `ondee-<version>-android.apk`（后续升级可用 `adb install -r` 原地覆盖安装，保留已配对主机与 Token）。
+3. **配对**：打开安卓端自动通过 UDP `9092` 发现电脑（跨网段/Tailscale 可手动输入 `<IP>:9091`），核对 6 位确认码并在电脑浏览器 `http://127.0.0.1:9090` 点击 **Approve**。
+
 ## 开发快速开始
 
 ### 使用 `devenv`（Nix / direnv）
@@ -58,7 +73,7 @@ devenv shell
 # 开发 Android 端时按需加载 JDK、Android SDK 与 adb
 devenv --profile android shell
 
-# 构建本机与 Windows 可执行文件
+# 构建本机与 Windows（无黑框 GUI）可执行文件
 devenv tasks run server:build
 devenv tasks run server:build:windows
 ```
@@ -67,7 +82,7 @@ devenv tasks run server:build:windows
 
 标准工具链同样可以直接构建：
 
-- **服务端**：在 `server/` 目录使用 Go 1.24+（`go test ./...`、`go build ./cmd/ondee`）
+- **服务端**：在 `server/` 目录使用 Go 1.26+（`go test ./...`、`go build ./cmd/ondee`）
 - **Android 端**：在 `android/` 目录使用 JDK 17 + Android SDK Platform 35 + Gradle
 
 ## 文档导航

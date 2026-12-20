@@ -76,12 +76,17 @@ Primary V1 targets:
 ### 4.1 Language, Runtime & UI
 
 - Single-binary **Go** (`module github.com/aliaxy/ondee/server`), cross-compiled from macOS/Linux to Windows `amd64`.
-- **System tray icon**: lightweight status, open Settings, view paired devices, toggle autostart, quit.
-  - On Windows, `fyne.io/systray` runs in pure Go (`CGO_ENABLED=0`) with a programmatic `32×32` `.ico` icon.
-  - On macOS, native `NSStatusBar` is gated behind `//go:build darwin && cgo` (`fyne.io/systray`); default
-    `CGO_ENABLED=0` builds run in headless CLI mode (also selectable via `--no-tray`). Note: initializing macOS AppKit
-    adds ~9–13 MB OS framework footprint (~15–19 MB total `phys_footprint`), while the Go server core itself stays at
-    ~6–8 MB.
+- **System tray, single-instance & runtime logging**:
+  - Minimal tray menu: version/status, open local dashboard, bidirectional `Launch at Login` checkbox (event-driven,
+    zero polling), quit.
+  - On Windows, release/default binaries are built with `-H=windowsgui` (`CGO_ENABLED=0`, `fyne.io/systray` with a
+    programmatic `32×32` `.ico` icon) so double-clicking and autostart open no console window; logs rotate inside
+    `<config-dir>/ondee.log` (`1 MiB` max + 1 backup) and fatal startup errors show a native `MessageBoxW` dialog.
+  - On macOS, default builds remain `CGO_ENABLED=0` headless (keeping `< 15 MB` RAM; native `NSStatusBar` stays
+    opt-in via `//go:build darwin && cgo`, which adds ~9–13 MB AppKit footprint) and ship with
+    `scripts/macos/ondee-launchagent.sh` for `launchctl` lifecycle management.
+  - Per-config-dir OS file lock (`ondee.lock`): interactive re-launches probe the live loopback dashboard, open it in
+    the default browser, and exit `0`; background autostart launches (`--background`) exit quietly when already running.
 - **Embedded Web Admin UI** (`server/web/`, zero-build vanilla HTML/CSS/JS via `go:embed`):
   - Bound strictly to `127.0.0.1` (default port `9090`, configurable).
   - Decoupled HTTP JSON API (`/api/admin/*` + SSE `/api/admin/events`) so a future native desktop shell can replace the
@@ -116,20 +121,24 @@ Primary V1 targets:
     memory (`Global\HWiNFO_SENS_SM2`) → omit (`null`).
   - Launcher, icons & autostart: scan Start Menu via `KnownFolderPath` (`FOLDERID_CommonPrograms` / `FOLDERID_Programs`)
     with a pure-Go MS-SHLLINK `.lnk` parser, extract icons via `PrivateExtractIconsW` / `ExtractIconExW` /
-    `SHGetFileInfoW` scaled to `64×64` PNG in `IconCache`, focus existing window via `EnumWindows` +
-    `QueryFullProcessImageName` + `SetForegroundWindow` or spawn via `ShellExecuteW`, login autostart via
-    `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+    `SHGetFileInfoW` scaled to `64×64` PNG in `IconCache`, focus existing window via `EnumWindows` (filtering
+    `DWMWA_CLOAKED` virtual-desktop/background windows and prioritizing unowned main windows) +
+    `QueryFullProcessImageName` + hardened foreground activation (`AttachThreadInput` + `SetForegroundWindow` +
+    `SwitchToThisWindow` fallback) or spawn via `ShellExecuteW`, login autostart via
+    `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`--background`).
 - **macOS (`darwin`, zero `sudo`, zero `CGO_ENABLED=0` subprocess polling)**:
   - CPU load / RAM / Network: in-process `purego` bindings to Mach `host_statistics` / `host_statistics64` + BSD
     `sysctl` (`hw.memsize`, `NET_RT_IFLIST2` physical NIC counters).
   - GPU load & memory: in-process `purego` IOKit single-key `PerformanceStatistics` lookup on `IOAccelerator` (Apple
     Silicon); temperature omitted (`null`) unless readable without `sudo`.
-  - Launcher, icons & autostart: scan `/Applications`, `/System/Applications`, and `~/Applications`; on cache miss only,
+  - Launcher, icons & autostart: scan `/Applications`, `/System/Applications`, and `~/Applications` (depth 0 and
+    1-level subdirectories such as `Utilities`, never descending into `.app` internals); on cache miss only,
     batch uncached `.app` bundles into a single JXA (`osascript -l JavaScript`) invocation using
     `NSWorkspace.sharedWorkspace.iconForFile` to render `64×64` PNGs (handling both `.icns` and `Assets.car`-backed
     system apps such as `Books.app`, with `sips` fallback for standalone icon files) cached by bundle mtime and content
     hash; focus/launch via `/usr/bin/open -a` with `proc_pidpath` running detection; login autostart via
-    `~/Library/LaunchAgents/dev.ondee.server.plist`.
+    `~/Library/LaunchAgents/dev.ondee.server.plist` (`--background` + `launchctl enable/disable`, plus
+    `scripts/macos/ondee-launchagent.sh`).
 - **Linux (`linux`)**: stubbed for post-V1 using the same interface.
 
 ### 4.4 Security & Pairing
@@ -168,3 +177,7 @@ Primary V1 targets:
 4. **Phase 4 — On-Device Verification & Cleanup** *(Verified on LX04)*: signed Release APK (`79.9 KB`) verified on LX04
    against both Windows and macOS hosts within all RAM/CPU/FPS budgets and XiaoAI voice coexistence; see
    [docs/LX04.md](LX04.md) for measured numbers.
+5. **V1.1 — Desktop Experience, Launcher Hardening & CI/Release** *(Done)*: Windows `-H=windowsgui` builds,
+   cross-platform single-instance lock & bounded `ondee.log`, bidirectional tray autostart sync, Windows
+   `DWMWA_CLOAKED` + foreground activation hardening, macOS 1-level `Utilities` scan & `ondee-launchagent.sh`, GitHub
+   Actions CI/Release workflows (desktop artifacts), and local signed APK upload helper (`scripts/release-upload-apk.sh`).
