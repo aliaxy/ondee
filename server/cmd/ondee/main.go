@@ -3,16 +3,22 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"syscall"
+	"time"
 
+	"github.com/aliaxy/ondee/server/internal/config"
+	"github.com/aliaxy/ondee/server/internal/instance"
 	"github.com/aliaxy/ondee/server/internal/server"
 	"github.com/aliaxy/ondee/server/internal/tray"
 )
@@ -32,11 +38,13 @@ func run() error {
 		configDir   string
 		noTray      bool
 		openBrowser bool
+		background  bool
 		showVersion bool
 	)
 	flag.StringVar(&configDir, "config-dir", "", "override configuration directory (defaults to OS user config dir)")
 	flag.BoolVar(&noTray, "no-tray", false, "run in headless CLI mode without a system tray icon")
-	flag.BoolVar(&openBrowser, "open", false, "open the loopback Admin UI in the default browser on startup")
+	flag.BoolVar(&openBrowser, "open", false, "open the loopback dashboard in the default browser on startup")
+	flag.BoolVar(&background, "background", false, "run in background autostart mode (log to config dir; exit quietly if already running)")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
 
@@ -45,43 +53,79 @@ func run() error {
 		return nil
 	}
 
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
-	}))
-
-	app, err := server.New(server.Options{
-		ConfigDir: configDir,
-		Logger:    logger,
-	})
+	cfgDir, err := config.ResolveDir(configDir)
 	if err != nil {
-		logger.Error("failed to initialize ondee", "err", err)
+		showFatalError(err, "")
 		return err
 	}
+
+	logger, logPath, closeLog := setupLogger(cfgDir, background)
+	defer closeLog()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	instLock, err := instance.Acquire(cfgDir)
+	if err != nil {
+		if errors.Is(err, instance.ErrAlreadyRunning) {
+			return handleAlreadyRunning(ctx, cfgDir, background, logger, logPath)
+		}
+		logger.Error("failed to acquire instance lock", "err", err)
+		showFatalError(err, logPath)
+		return err
+	}
+	defer func() {
+		_ = instLock.Close()
+	}()
+
+	app, err := server.New(server.Options{
+		ConfigDir: cfgDir,
+		Version:   version,
+		Logger:    logger,
+	})
+	if err != nil {
+		logger.Error("failed to initialize ondee", "err", err)
+		showFatalError(err, logPath)
+		return err
+	}
+
 	auto := app.Autostart()
+	var (
+		eventsCh    <-chan struct{}
+		unsubEvents func()
+	)
+	if !noTray && tray.Supported() {
+		eventsCh, unsubEvents = app.SubscribeAdminEvents()
+	}
+
+	started := false
 	var hooks *tray.Hooks
 	hooks = &tray.Hooks{
+		Version: version,
 		OpenAdmin: func() {
 			if err := openURL(ctx, app.AdminURL()); err != nil {
-				logger.Warn("failed to open admin browser", "err", err)
+				logger.Warn("failed to open dashboard browser", "err", err)
 			}
 		},
 		AutostartSupported: auto.Supported(),
 		AutostartEnabled: func() bool {
-			enabled, err := auto.Enabled()
-			return err == nil && enabled
+			enabled, enabledErr := auto.Enabled()
+			return enabledErr == nil && enabled
 		},
-		ToggleAutostart: auto.SetEnabled,
+		ToggleAutostart: app.SetAutostart,
+		Events:          eventsCh,
 		OnStart: func() error {
-			if err := app.Start(ctx, false); err != nil {
-				return err
+			if startErr := app.Start(ctx, false); startErr != nil {
+				return startErr
 			}
+			started = true
 			hooksURL := app.AdminURL()
 			hooks.AdminURL = hooksURL
+			if metaErr := instLock.WriteMetadata(hooksURL); metaErr != nil {
+				logger.Warn("failed to update instance lock metadata", "err", metaErr)
+			}
 			logger.Info("ondee server started",
+				"version", version,
 				"admin_url", hooksURL,
 				"tls_addr", app.TLSAddr(),
 				"udp_addr", app.UDPAddr(),
@@ -94,6 +138,9 @@ func run() error {
 			return nil
 		},
 		OnStop: func() {
+			if unsubEvents != nil {
+				unsubEvents()
+			}
 			logger.Info("shutting down ondee server")
 			app.Close()
 		},
@@ -101,9 +148,74 @@ func run() error {
 
 	if err := tray.Run(ctx, noTray, hooks); err != nil {
 		logger.Error("ondee exited with error", "err", err)
+		if !started {
+			showFatalError(err, logPath)
+		}
 		return err
 	}
 	return nil
+}
+
+func setupLogger(cfgDir string, background bool) (logger *slog.Logger, logPath string, closeFn func()) {
+	closeFn = func() {}
+	var out io.Writer = os.Stderr
+
+	if background || !hasConsole() {
+		rw, err := instance.NewRotatingFileWriter(cfgDir, instance.DefaultLogFileName, instance.DefaultMaxLogBytes)
+		if err == nil {
+			out = rw
+			logPath = rw.Path()
+			closeFn = func() { _ = rw.Close() }
+		}
+	}
+
+	logger = slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+	return logger, logPath, closeFn
+}
+
+func handleAlreadyRunning(ctx context.Context, cfgDir string, background bool, logger *slog.Logger, logPath string) error {
+	if background {
+		logger.Info("ondee is already running; skipping duplicate background launch")
+		return nil
+	}
+
+	adminURL := resolveExistingAdminURL(cfgDir)
+	ready := instance.ProbeRunning(ctx, adminURL)
+	if !ready {
+		// Brief retry in case the primary instance is mid-startup.
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(250 * time.Millisecond):
+		}
+		adminURL = resolveExistingAdminURL(cfgDir)
+		ready = instance.ProbeRunning(ctx, adminURL)
+	}
+
+	if ready {
+		logger.Info("ondee is already running; opening existing dashboard", "url", adminURL)
+		if err := openURL(ctx, adminURL); err != nil {
+			logger.Warn("failed to open existing dashboard", "url", adminURL, "err", err)
+		}
+		return nil
+	}
+
+	err := fmt.Errorf("%w (lock held in %s, but %s is not responding)", instance.ErrAlreadyRunning, cfgDir, adminURL)
+	logger.Error("duplicate instance check failed", "err", err)
+	showFatalError(err, logPath)
+	return err
+}
+
+func resolveExistingAdminURL(cfgDir string) string {
+	if meta, err := instance.ReadMetadata(cfgDir); err == nil && strings.TrimSpace(meta.AdminURL) != "" {
+		return meta.AdminURL
+	}
+	if cfg, err := config.Load(cfgDir); err == nil && strings.TrimSpace(cfg.AdminAddr) != "" {
+		return "http://" + cfg.AdminAddr
+	}
+	return "http://" + config.DefaultAdminAddr
 }
 
 func configureRuntimeMemory() {

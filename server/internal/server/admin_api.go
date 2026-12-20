@@ -92,6 +92,7 @@ func (a *App) handleAdminStatus(w http.ResponseWriter, _ *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
+		"version":                a.version,
 		"host_id":                a.state.HostID(),
 		"host_name":              cfg.HostName,
 		"os":                     runtime.GOOS,

@@ -33,6 +33,7 @@ const (
 // Options customizes App initialization (primarily for CLI flags and tests).
 type Options struct {
 	ConfigDir   string
+	Version     string
 	Logger      *slog.Logger
 	Platform    *platform.Provider // optional override for tests
 	DisableUDP  bool
@@ -42,6 +43,7 @@ type Options struct {
 // App is the running ondee desktop server instance.
 type App struct {
 	configDir string
+	version   string
 	logger    *slog.Logger
 	state     *config.StateStore
 	tlsID     *tlsutil.Identity
@@ -114,8 +116,14 @@ func New(opts Options) (*App, error) {
 		}
 	}
 
+	ver := opts.Version
+	if ver == "" {
+		ver = "dev"
+	}
+
 	a := &App{
 		configDir: cfgDir,
+		version:   ver,
 		logger:    logger,
 		state:     stateStore,
 		tlsID:     tlsID,
@@ -274,6 +282,20 @@ func (a *App) Fingerprint() string {
 // Autostart returns the platform login autostart manager.
 func (a *App) Autostart() platform.Autostart {
 	return a.plat.Autostart
+}
+
+// SetAutostart toggles login autostart and notifies connected admin UI and tray listeners.
+func (a *App) SetAutostart(enabled bool) error {
+	if err := a.plat.Autostart.SetEnabled(enabled); err != nil {
+		return err
+	}
+	a.notifyAdminEvent()
+	return nil
+}
+
+// SubscribeAdminEvents returns a coalesced event notification channel for admin/tray state sync.
+func (a *App) SubscribeAdminEvents() (<-chan struct{}, func()) {
+	return a.subscribeAdminEvents()
 }
 
 func (a *App) getConfig() config.Config {

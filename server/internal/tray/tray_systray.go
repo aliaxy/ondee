@@ -4,6 +4,7 @@ package tray
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"fyne.io/systray"
@@ -39,14 +40,11 @@ func runPlatform(ctx context.Context, hooks *Hooks) error {
 			}
 		}
 
-		statusTitle := "ondee running"
-		if hooks.AdminURL != "" {
-			statusTitle = "ondee — " + hooks.AdminURL
-		}
-		mStatus := systray.AddMenuItem(statusTitle, "Admin UI address")
+		statusTitle := formatStatusTitle(hooks.Version, hooks.AdminURL)
+		mStatus := systray.AddMenuItem(statusTitle, "Local dashboard address")
 		mStatus.Disable()
 
-		mOpen := systray.AddMenuItem("Open Admin UI", "Open web settings in default browser")
+		mOpen := systray.AddMenuItem("Open ondee", "Open ondee settings in default browser")
 
 		var mAuto *systray.MenuItem
 		if hooks.AutostartSupported {
@@ -58,6 +56,7 @@ func runPlatform(ctx context.Context, hooks *Hooks) error {
 		mQuit := systray.AddMenuItem("Quit ondee", "Stop ondee server")
 
 		go func() {
+			eventsCh := hooks.Events
 			for {
 				var autoCh <-chan struct{}
 				if mAuto != nil {
@@ -75,12 +74,16 @@ func runPlatform(ctx context.Context, hooks *Hooks) error {
 					if mAuto != nil && hooks.ToggleAutostart != nil {
 						next := !mAuto.Checked()
 						if err := hooks.ToggleAutostart(next); err == nil {
-							if next {
-								mAuto.Check()
-							} else {
-								mAuto.Uncheck()
-							}
+							syncCheckbox(mAuto, next)
 						}
+					}
+				case _, ok := <-eventsCh:
+					if !ok {
+						eventsCh = nil
+						continue
+					}
+					if mAuto != nil && hooks.AutostartEnabled != nil {
+						syncCheckbox(mAuto, hooks.AutostartEnabled())
 					}
 				case <-mQuit.ClickedCh:
 					systray.Quit()
@@ -93,4 +96,28 @@ func runPlatform(ctx context.Context, hooks *Hooks) error {
 	systray.Run(onReady, stop)
 	stop()
 	return startErr
+}
+
+func formatStatusTitle(version, adminURL string) string {
+	ver := strings.TrimSpace(version)
+	prefix := "ondee"
+	if ver != "" && ver != "dev" {
+		if strings.HasPrefix(ver, "v") {
+			prefix = "ondee " + ver
+		} else {
+			prefix = "ondee v" + ver
+		}
+	}
+	if adminURL != "" {
+		return prefix + " — " + adminURL
+	}
+	return prefix + " running"
+}
+
+func syncCheckbox(item *systray.MenuItem, checked bool) {
+	if checked {
+		item.Check()
+	} else {
+		item.Uncheck()
+	}
 }

@@ -7,11 +7,13 @@ import "context"
 
 // Hooks connects system tray actions and lifecycle callbacks to the core server.
 type Hooks struct {
+	Version            string
 	AdminURL           string
 	OpenAdmin          func()
 	AutostartSupported bool
 	AutostartEnabled   func() bool
 	ToggleAutostart    func(enabled bool) error
+	Events             <-chan struct{}
 	OnStart            func() error
 	OnStop             func()
 }
