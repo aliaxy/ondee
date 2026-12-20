@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server-lint-and-crossbuild:
+    name: Server Lint & Cross-Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Run Go unit tests with race detector
+        working-directory: server
+        run: go test -race ./...
+
+      - name: Run go vet
+        working-directory: server
+        run: go vet ./...
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
+          working-directory: server
+          args: --config ../.golangci.yml
+
+      - name: Verify release cross-compiles
+        working-directory: server
+        run: |
+          mkdir -p ../dist
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../dist/ondee-windows-amd64.exe ./cmd/ondee
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../dist/ondee-darwin-arm64 ./cmd/ondee
+          GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../dist/ondee-darwin-amd64 ./cmd/ondee
+
+  server-native-tests:
+    name: Server Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Run native OS Go tests
+        working-directory: server
+        run: go test ./...
+
+  android:
+    name: Android Test, Lint & APK Budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Android unit tests and assemble release APK
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Enforce Release APK < 500 KB budget
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$APK" ]; then
+            APK="android/app/build/outputs/apk/release/app-release.apk"
+          fi
+          test -f "$APK"
+          SIZE=$(wc -c < "$APK")
+          echo "Release APK: $APK ($SIZE bytes)"
+          if [ "$SIZE" -ge 512000 ]; then
+            echo "ERROR: Release APK exceeds 500 KB budget ($SIZE >= 512000 bytes)" >&2
+            exit 1
+          fi
+
+      - name: Run detekt
+        env:
+          DETEKT_VERSION: "1.23.8"
+        run: |
+          curl -fsSL "https://github.com/detekt/detekt/releases/download/v${DETEKT_VERSION}/detekt-cli-${DETEKT_VERSION}.zip" -o /tmp/detekt.zip
+          unzip -q /tmp/detekt.zip -d /tmp/detekt
+          "/tmp/detekt/detekt-cli-${DETEKT_VERSION}/bin/detekt-cli" \
+            --build-upon-default-config \
+            --config .detekt.yml \
+            --input android/app/src/main/kotlin
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lint shell scripts
+        run: shellcheck scripts/*.sh scripts/*/*.sh
