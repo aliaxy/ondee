@@ -30,15 +30,16 @@ drops and 200+ MB memory usage.
 - **Multi-host ready**: pair both Windows and macOS; tap the top bar pill to switch instantly, with optional
   auto-failover when one machine sleeps.
 
-## Performance Budgets
+## Performance Budgets & Measured Results
 
-These are hard invariants enforced across every release:
+These are hard invariants enforced across every release (measured on Xiaomi LX04 ARMv7 Cortex-A35 + macOS `CGO_ENABLED=0`
+server):
 
-| Component               | Resident Memory | Active CPU          | Idle CPU               |
-| :---------------------- | :-------------- | :------------------ | :--------------------- |
-| Desktop server (Go)     | `< 15 MB` RSS   | `< 0.5%`            | `0.0%` (no clients)    |
-| Android client (Kotlin) | `< 30 MB` PSS   | `< 3%` (Cortex-A35) | `< 0.5%` (clock/sleep) |
-| Android release APK     | `< 500 KB`      | —                   | —                      |
+| Component               | Budget                                             | Measured (Release v0.1.0)                                                                                |
+| :---------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| Desktop server (Go)     | `< 15 MB` RSS, `< 0.5%` active, `0.0%` idle        | `7.2 MB` idle / `9.5 MB` active (`phys_footprint`), `0.1%` active, `0.0%` idle & launcher-page           |
+| Android client (Kotlin) | `< 30 MB` PSS, `< 3%` active, `< 0.5%` standby     | `28.3–29.1 MB` PSS, `1.27%` 1-core (`0.32%` total) active, `0.13%` standby, `7–11 ms` p50 / `13 ms` p90  |
+| Android release APK     | `< 500 KB`                                         | `79.9 KB` (`81,774 B`, v2-signed, `0` WebViews)                                                          |
 
 ## Project Structure
 
@@ -84,8 +85,15 @@ Standard toolchains work directly:
 
 ## Status
 
-Pre-implementation scaffold. Specification and development environment are finalized; see
-[docs/SPEC.md](docs/SPEC.md) for the implementation roadmap.
+**V1 complete and verified on reference hardware (Xiaomi LX04 + Windows & macOS dual-host).**
+
+- Go server (`server/`): Windows & macOS telemetry collectors, Start Menu / `/Applications` launchers (with batched
+  `NSWorkspace` icon extraction on macOS), embedded `127.0.0.1` Web Admin UI, Push API, and page-aware diff-only WSS hub.
+- Android client (`android/`): pure `View`/`Canvas` Kotlin client (`79.9 KB` signed Release APK), pinned ECDSA TLS +
+  RFC 6455 WSS, UDP `9092` discovery + 6-digit pairing, multi-host switching & 15s auto-failover, `4×2` launcher with
+  icon cache, standby clock + always-on toggle, 10m auto-sleep wake service, and `BOOT_COMPLETED` autostart.
+
+See [docs/SPEC.md](docs/SPEC.md) and [docs/LX04.md](docs/LX04.md) for architecture details and full benchmark results.
 
 ## License
 

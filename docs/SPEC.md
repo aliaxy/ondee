@@ -54,8 +54,12 @@ Primary V1 targets:
 
 - **Online**: keep screen awake (`FLAG_KEEP_SCREEN_ON`).
 - **All paired hosts offline**: after ~5 seconds, switch to a dim, minimal full-screen clock + offline indicator.
-- **Auto-sleep**: after **10 minutes** of all-hosts-offline inactivity, release wake lock / allow system screen sleep.
-- **Auto-wake**: when any paired host comes back online, wake the screen and reconnect automatically.
+- **Auto-sleep & always-on clock toggle**: after **10 minutes** of all-hosts-offline inactivity, release wake lock / allow
+  system screen sleep unless the user enables the **"Always-on standby clock"** toggle in the host switcher overlay
+  (which keeps the dim standby clock on continuously).
+- **Auto-wake**: while in auto-sleep, a silent `specialUse` foreground service (`HostWakeService`) probes paired hosts
+  every 15 seconds via UDP `9092` + TCP connect; when any paired host returns online, it pulses a bounded 3-second
+  WakeLock, wakes the screen, and reconnects automatically.
 - **Autostart**: launch panel on `BOOT_COMPLETED` (on LX04, keep `MicoLauncher` and `MiVpmService` untouched so voice
   wake continues working).
 
@@ -120,9 +124,12 @@ Primary V1 targets:
     `sysctl` (`hw.memsize`, `NET_RT_IFLIST2` physical NIC counters).
   - GPU load & memory: in-process `purego` IOKit single-key `PerformanceStatistics` lookup on `IOAccelerator` (Apple
     Silicon); temperature omitted (`null`) unless readable without `sudo`.
-  - Launcher, icons & autostart: scan `/Applications`, `/System/Applications`, and `~/Applications`, extract `.icns`
-    via `sips` to `64×64` PNG on cache miss only, focus/launch via `/usr/bin/open -a` with `proc_pidpath` running
-    detection, login autostart via `~/Library/LaunchAgents/dev.ondee.server.plist`.
+  - Launcher, icons & autostart: scan `/Applications`, `/System/Applications`, and `~/Applications`; on cache miss only,
+    batch uncached `.app` bundles into a single JXA (`osascript -l JavaScript`) invocation using
+    `NSWorkspace.sharedWorkspace.iconForFile` to render `64×64` PNGs (handling both `.icns` and `Assets.car`-backed
+    system apps such as `Books.app`, with `sips` fallback for standalone icon files) cached by bundle mtime and content
+    hash; focus/launch via `/usr/bin/open -a` with `proc_pidpath` running detection; login autostart via
+    `~/Library/LaunchAgents/dev.ondee.server.plist`.
 - **Linux (`linux`)**: stubbed for post-V1 using the same interface.
 
 ### 4.4 Security & Pairing
@@ -147,15 +154,17 @@ Primary V1 targets:
 - Persistent local store (`SharedPreferences` / JSON file) for paired hosts (host ID, name, last IPs, port, SHA-256
   fingerprint, bearer token) + cached `64×64` icons on internal storage.
 
-## 6. Implementation Roadmap
+## 6. Implementation Status & Roadmap
 
-1. **Phase 1 — Server Core & macOS Adapter**: config, TLS cert gen, UDP discovery, pairing, WebSocket hub (diff +
-   page-aware), Push API, macOS collector & launcher, embedded web admin UI, tray icon, unit tests.
-2. **Phase 2 — Windows Adapter & Scripts**: Win32 CPU/RAM/net, GPU fallback chain, LHM/Afterburner/HWiNFO CPU temp,
-   Start Menu scanner, icon extraction, smart window focus, cross-compile verification, LHM (PawnIO) autostart script.
-3. **Phase 3 — Android Client**: Gradle + Kotlin scaffold, TLS pinning + WSS client, UDP discovery + 6-digit pairing UI,
-   multi-host switcher + 15s failover, responsive native primitive renderer, launcher page + icon cache, standby clock +
-   sleep/wake, `BOOT_COMPLETED` receiver.
-4. **Phase 4 — On-Device Verification & Cleanup**: test on LX04 (with both Mac and Windows), verify RAM/CPU/FPS against
-   performance budgets and XiaoAI voice coexistence, write release docs, then uninstall PhoneBox (and optionally revert
-   WebView 138 to v61).
+1. **Phase 1 — Server Core & macOS Adapter** *(Done)*: config, TLS cert gen, UDP discovery, pairing, WebSocket hub
+   (diff + page-aware), Push API, macOS collector & launcher (batched `NSWorkspace` icon extraction), embedded web admin
+   UI, tray icon, unit tests.
+2. **Phase 2 — Windows Adapter & Scripts** *(Done)*: Win32 CPU/RAM/net, GPU fallback chain, LHM/Afterburner/HWiNFO CPU
+   temp, Start Menu scanner, icon extraction, smart window focus, cross-compile verification, LHM (PawnIO) autostart
+   script.
+3. **Phase 3 — Android Client** *(Done)*: Gradle + Kotlin scaffold, TLS pinning + WSS client, UDP discovery + 6-digit
+   pairing UI, multi-host switcher + 15s failover, responsive native primitive renderer, launcher page + icon cache,
+   standby clock + sleep/wake (`HostWakeService` + always-on clock toggle), `BOOT_COMPLETED` receiver.
+4. **Phase 4 — On-Device Verification & Cleanup** *(Verified on LX04)*: signed Release APK (`79.9 KB`) verified on LX04
+   against both Windows and macOS hosts within all RAM/CPU/FPS budgets and XiaoAI voice coexistence; see
+   [docs/LX04.md](LX04.md) for measured numbers.
