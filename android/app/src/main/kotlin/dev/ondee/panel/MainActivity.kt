@@ -108,21 +108,23 @@ class MainActivity : Activity() {
     private var probeFuture: ScheduledFuture<*>? = null
     private var wakeReceiverRegistered = false
 
-    private val hostWokeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val hostId = intent?.getStringExtra(HostWakeService.EXTRA_HOST_ID) ?: return
-            handleHostWokeFromSleep(hostId)
+    private val hostWokeReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val hostId = intent?.getStringExtra(HostWakeService.EXTRA_HOST_ID) ?: return
+                handleHostWokeFromSleep(hostId)
+            }
         }
-    }
 
-    private val clockTickRunnable = object : Runnable {
-        override fun run() {
-            updateClocks()
-            val now = System.currentTimeMillis()
-            val delayToNextMinute = 60_000L - (now % 60_000L) + 50L
-            mainHandler.postDelayed(this, delayToNextMinute)
+    private val clockTickRunnable =
+        object : Runnable {
+            override fun run() {
+                updateClocks()
+                val now = System.currentTimeMillis()
+                val delayToNextMinute = 60_000L - (now % 60_000L) + 50L
+                mainHandler.postDelayed(this, delayToNextMinute)
+            }
         }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,37 +138,64 @@ class MainActivity : Activity() {
         iconCache = IconCache(this, apiClient)
         layoutSpec = computeCurrentLayoutSpec()
 
-        sessionManager = HostSessionManager(
-            callback = object : HostSessionManager.Callback {
-                override fun onConnecting(hostId: String) {
-                    mainHandler.post {
-                        applyTransition(stateMachine.onHostStatus(panelState, hostId, HostStatus.CONNECTING, nowMs()))
-                    }
-                }
-
-                override fun onConnected(hostId: String) {
-                    mainHandler.post {
-                        applyTransition(stateMachine.onHostStatus(panelState, hostId, HostStatus.ONLINE, nowMs()))
-                    }
-                }
-
-                override fun onDisconnected(hostId: String, unauthorized: Boolean, reason: String) {
-                    mainHandler.post {
-                        if (unauthorized) {
-                            showToast(getString(R.string.pair_rejected), isError = true)
+        sessionManager =
+            HostSessionManager(
+                callback =
+                    object : HostSessionManager.Callback {
+                        override fun onConnecting(hostId: String) {
+                            mainHandler.post {
+                                applyTransition(
+                                    stateMachine.onHostStatus(
+                                        panelState,
+                                        hostId,
+                                        HostStatus.CONNECTING,
+                                        nowMs(),
+                                    )
+                                )
+                            }
                         }
-                        applyTransition(stateMachine.onHostStatus(panelState, hostId, HostStatus.OFFLINE, nowMs()))
-                    }
-                }
 
-                override fun onMessage(hostId: String, message: ServerMessage) {
-                    mainHandler.post {
-                        if (hostId != panelState.activeHostId) return@post
-                        handleServerMessage(hostId, message)
+                        override fun onConnected(hostId: String) {
+                            mainHandler.post {
+                                applyTransition(
+                                    stateMachine.onHostStatus(
+                                        panelState,
+                                        hostId,
+                                        HostStatus.ONLINE,
+                                        nowMs(),
+                                    )
+                                )
+                            }
+                        }
+
+                        override fun onDisconnected(
+                            hostId: String,
+                            unauthorized: Boolean,
+                            reason: String,
+                        ) {
+                            mainHandler.post {
+                                if (unauthorized) {
+                                    showToast(getString(R.string.pair_rejected), isError = true)
+                                }
+                                applyTransition(
+                                    stateMachine.onHostStatus(
+                                        panelState,
+                                        hostId,
+                                        HostStatus.OFFLINE,
+                                        nowMs(),
+                                    )
+                                )
+                            }
+                        }
+
+                        override fun onMessage(hostId: String, message: ServerMessage) {
+                            mainHandler.post {
+                                if (hostId != panelState.activeHostId) return@post
+                                handleServerMessage(hostId, message)
+                            }
+                        }
                     }
-                }
-            },
-        )
+            )
 
         buildRootUi()
         registerHostWokeReceiver()
@@ -188,9 +217,11 @@ class MainActivity : Activity() {
         if (panelState.displayMode == DisplayMode.SLEEPING) {
             // User manually woke the screen: stop sleep monitor and try active host immediately.
             HostWakeService.stop(this)
-            hosts.firstOrNull { it.hostId == panelState.activeHostId }?.let { active ->
-                sessionManager.connect(active, initialPage = panelState.desiredClientPage)
-            }
+            hosts
+                .firstOrNull { it.hostId == panelState.activeHostId }
+                ?.let { active ->
+                    sessionManager.connect(active, initialPage = panelState.desiredClientPage)
+                }
         } else if (panelState.displayMode == DisplayMode.PANEL) {
             sessionManager.updatePage(panelState.desiredClientPage)
         }
@@ -238,58 +269,74 @@ class MainActivity : Activity() {
     }
 
     private fun buildRootUi() {
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(OndeeTheme.BG)
-        }
+        val root =
+            FrameLayout(this).apply {
+                setBackgroundColor(OndeeTheme.BG)
+            }
 
         // 1. Main active panel container
-        panelContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(OndeeTheme.BG)
-        }
+        panelContainer =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(OndeeTheme.BG)
+            }
 
         val compact = layoutSpec.isCompact
-        topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val ph = OndeeTheme.dp(this@MainActivity, if (compact) 10f else 14f)
-            setPadding(ph, OndeeTheme.dp(this@MainActivity, 4f), ph, OndeeTheme.dp(this@MainActivity, 2f))
-        }
+        topBar =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val ph = OndeeTheme.dp(this@MainActivity, if (compact) 10f else 14f)
+                setPadding(
+                    ph,
+                    OndeeTheme.dp(this@MainActivity, 4f),
+                    ph,
+                    OndeeTheme.dp(this@MainActivity, 2f),
+                )
+            }
 
-        topClockView = TextView(this).apply {
-            setTextColor(OndeeTheme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            fontFeatureSettings = "tnum"
-        }
+        topClockView =
+            TextView(this).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+            }
 
-        val hostPill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = OndeeTheme.roundedCardDrawable(
-                context = this@MainActivity,
-                fillColor = OndeeTheme.SURFACE_ELEVATED,
-                strokeColor = OndeeTheme.BORDER,
-                radiusDp = 16f,
-            )
-            val ph = OndeeTheme.dp(this@MainActivity, 10f)
-            val pv = OndeeTheme.dp(this@MainActivity, 4f)
-            setPadding(ph, pv, ph, pv)
-            setOnClickListener { openHostSwitcherOrPairing() }
-        }
-        hostPillNameView = TextView(this).apply {
-            text = getString(R.string.status_no_hosts)
-            setTextColor(OndeeTheme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12.5f else 13.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        hostPillDotView = View(this).apply {
-            background = OndeeTheme.circleDrawable(OndeeTheme.STATUS_OFFLINE)
-        }
+        val hostPill =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background =
+                    OndeeTheme.roundedCardDrawable(
+                        context = this@MainActivity,
+                        fillColor = OndeeTheme.SURFACE_ELEVATED,
+                        strokeColor = OndeeTheme.BORDER,
+                        radiusDp = 16f,
+                    )
+                val ph = OndeeTheme.dp(this@MainActivity, 10f)
+                val pv = OndeeTheme.dp(this@MainActivity, 4f)
+                setPadding(ph, pv, ph, pv)
+                setOnClickListener { openHostSwitcherOrPairing() }
+            }
+        hostPillNameView =
+            TextView(this).apply {
+                text = getString(R.string.status_no_hosts)
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12.5f else 13.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        hostPillDotView =
+            View(this).apply {
+                background = OndeeTheme.circleDrawable(OndeeTheme.STATUS_OFFLINE)
+            }
         val dotSize = OndeeTheme.dp(this, 8f)
-        hostPill.addView(hostPillNameView, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        hostPill.addView(
+            hostPillNameView,
+            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
         hostPill.addView(
             hostPillDotView,
             LinearLayout.LayoutParams(dotSize, dotSize).apply {
@@ -298,64 +345,81 @@ class MainActivity : Activity() {
         )
 
         topBar.addView(topClockView, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        topBar.addView(hostPill, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        topBar.addView(
+            hostPill,
+            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
 
         val topBarHeight = OndeeTheme.dp(this, if (compact) 34f else 42f)
-        panelContainer.addView(topBar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, topBarHeight))
+        panelContainer.addView(
+            topBar,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, topBarHeight),
+        )
 
-        pager = HorizontalPagerView(this).apply {
-            onPageChanged = { idx ->
-                pageIndicator.setState(currentPages.size, idx)
-                val isLauncher = currentPages.getOrNull(idx) is PanelPage.Launcher
-                applyTransition(stateMachine.onPageChanged(panelState, isLauncher, nowMs()))
+        pager =
+            HorizontalPagerView(this).apply {
+                onPageChanged = { idx ->
+                    pageIndicator.setState(currentPages.size, idx)
+                    val isLauncher = currentPages.getOrNull(idx) is PanelPage.Launcher
+                    applyTransition(stateMachine.onPageChanged(panelState, isLauncher, nowMs()))
+                }
             }
-        }
         panelContainer.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
-        pageIndicator = PageIndicatorView(this).apply {
-            onSelectPage = { idx -> pager.setCurrentPage(idx, smooth = true) }
-        }
+        pageIndicator =
+            PageIndicatorView(this).apply {
+                onSelectPage = { idx -> pager.setCurrentPage(idx, smooth = true) }
+            }
         panelContainer.addView(
             pageIndicator,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 16f)),
         )
 
-        root.addView(panelContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        root.addView(
+            panelContainer,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
 
         // 2. Pure-black low-glare standby clock container
-        standbyContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(OndeeTheme.STANDBY_BG)
-            visibility = View.GONE
-            isClickable = true
-            setOnClickListener { openHostSwitcherOrPairing() }
-        }
-        standbyTimeView = TextView(this).apply {
-            setTextColor(OndeeTheme.STANDBY_TIME)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            fontFeatureSettings = "tnum"
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-        }
-        standbyDateView = TextView(this).apply {
-            setTextColor(OndeeTheme.STANDBY_SUB)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            gravity = Gravity.CENTER
-        }
-        val standbyOfflineRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        val standbyDot = View(this).apply {
-            background = OndeeTheme.circleDrawable(OndeeTheme.TEXT_DIM)
-        }
-        val standbyOfflineLabel = TextView(this).apply {
-            text = getString(R.string.standby_offline)
-            setTextColor(OndeeTheme.STANDBY_SUB)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        }
+        standbyContainer =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(OndeeTheme.STANDBY_BG)
+                visibility = View.GONE
+                isClickable = true
+                setOnClickListener { openHostSwitcherOrPairing() }
+            }
+        standbyTimeView =
+            TextView(this).apply {
+                setTextColor(OndeeTheme.STANDBY_TIME)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f)
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                fontFeatureSettings = "tnum"
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+            }
+        standbyDateView =
+            TextView(this).apply {
+                setTextColor(OndeeTheme.STANDBY_SUB)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                gravity = Gravity.CENTER
+            }
+        val standbyOfflineRow =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+        val standbyDot =
+            View(this).apply {
+                background = OndeeTheme.circleDrawable(OndeeTheme.TEXT_DIM)
+            }
+        val standbyOfflineLabel =
+            TextView(this).apply {
+                text = getString(R.string.standby_offline)
+                setTextColor(OndeeTheme.STANDBY_SUB)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            }
         val sDot = OndeeTheme.dp(this, 6f)
         standbyOfflineRow.addView(
             standbyDot,
@@ -378,91 +442,113 @@ class MainActivity : Activity() {
                 topMargin = OndeeTheme.dp(this@MainActivity, 12f)
             },
         )
-        root.addView(standbyContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        root.addView(
+            standbyContainer,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
 
         // 3. Lightweight floating toast pill
-        toastView = TextView(this).apply {
-            setTextColor(OndeeTheme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = OndeeTheme.roundedCardDrawable(
-                context = this@MainActivity,
-                fillColor = OndeeTheme.SURFACE_ELEVATED,
-                strokeColor = OndeeTheme.BORDER_ACTIVE,
-                radiusDp = 18f,
-            )
-            val ph = OndeeTheme.dp(this@MainActivity, 14f)
-            val pv = OndeeTheme.dp(this@MainActivity, 7f)
-            setPadding(ph, pv, ph, pv)
-            visibility = View.GONE
-        }
+        toastView =
+            TextView(this).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                background =
+                    OndeeTheme.roundedCardDrawable(
+                        context = this@MainActivity,
+                        fillColor = OndeeTheme.SURFACE_ELEVATED,
+                        strokeColor = OndeeTheme.BORDER_ACTIVE,
+                        radiusDp = 18f,
+                    )
+                val ph = OndeeTheme.dp(this@MainActivity, 14f)
+                val pv = OndeeTheme.dp(this@MainActivity, 7f)
+                setPadding(ph, pv, ph, pv)
+                visibility = View.GONE
+            }
         root.addView(
             toastView,
-            FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                bottomMargin = OndeeTheme.dp(this@MainActivity, 24f)
-            },
+            FrameLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT,
+                    LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+                )
+                .apply {
+                    bottomMargin = OndeeTheme.dp(this@MainActivity, 24f)
+                },
         )
 
         // 4. Host switcher modal overlay
-        hostSwitcherOverlay = HostSwitcherOverlay(
-            context = this,
-            onSelectHost = { selected ->
-                hostRepo.setActiveHostId(selected.hostId)
-                currentWidgets = emptyList()
-                currentActions = emptyList()
-                renderPages()
-                applyTransition(stateMachine.selectHost(panelState, selected.hostId, nowMs()))
-            },
-            onRemoveHost = { removed ->
-                hosts = hostRepo.removeHost(removed.hostId)
-                if (panelState.activeHostId == removed.hostId) {
+        hostSwitcherOverlay =
+            HostSwitcherOverlay(
+                context = this,
+                onSelectHost = { selected ->
+                    hostRepo.setActiveHostId(selected.hostId)
                     currentWidgets = emptyList()
                     currentActions = emptyList()
-                }
-                applyTransition(stateMachine.setHosts(panelState, hosts.map { it.hostId }, nowMs()))
-                if (hosts.isEmpty()) {
-                    hostSwitcherOverlay.hide()
-                } else {
-                    hostSwitcherOverlay.updateIfVisible(
-                        hosts,
-                        panelState.activeHostId,
-                        panelState.hostStatuses,
-                        panelState.keepClockAlwaysOn,
+                    renderPages()
+                    applyTransition(stateMachine.selectHost(panelState, selected.hostId, nowMs()))
+                },
+                onRemoveHost = { removed ->
+                    hosts = hostRepo.removeHost(removed.hostId)
+                    if (panelState.activeHostId == removed.hostId) {
+                        currentWidgets = emptyList()
+                        currentActions = emptyList()
+                    }
+                    applyTransition(
+                        stateMachine.setHosts(panelState, hosts.map { it.hostId }, nowMs())
                     )
-                }
-            },
-            onAddHost = {
-                pairingOverlay.start(allowDismiss = hosts.isNotEmpty())
-            },
-            onToggleKeepClock = { enabled ->
-                hostRepo.setKeepClockAlwaysOn(enabled)
-                applyTransition(stateMachine.setKeepClockAlwaysOn(panelState, enabled, nowMs()))
-            },
+                    if (hosts.isEmpty()) {
+                        hostSwitcherOverlay.hide()
+                    } else {
+                        hostSwitcherOverlay.updateIfVisible(
+                            hosts,
+                            panelState.activeHostId,
+                            panelState.hostStatuses,
+                            panelState.keepClockAlwaysOn,
+                        )
+                    }
+                },
+                onAddHost = {
+                    pairingOverlay.start(allowDismiss = hosts.isNotEmpty())
+                },
+                onToggleKeepClock = { enabled ->
+                    hostRepo.setKeepClockAlwaysOn(enabled)
+                    applyTransition(stateMachine.setKeepClockAlwaysOn(panelState, enabled, nowMs()))
+                },
+            )
+        root.addView(
+            hostSwitcherOverlay,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
-        root.addView(hostSwitcherOverlay, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // 5. Pairing overlay
-        pairingOverlay = PairingOverlayView(
-            context = this,
-            deviceId = hostRepo.getOrCreateDeviceId(),
-            apiClient = apiClient,
-            discoveryClient = discoveryClient,
-            onPaired = { newHost ->
-                hosts = hostRepo.upsertHost(newHost)
-                hostRepo.setActiveHostId(newHost.hostId)
-                currentWidgets = emptyList()
-                currentActions = emptyList()
-                var step = stateMachine.setHosts(panelState, hosts.map { it.hostId }, nowMs())
-                applyTransition(step)
-                step = stateMachine.selectHost(panelState, newHost.hostId, nowMs())
-                applyTransition(step)
-            },
-            onDismiss = {
-                // Return to active panel/standby view.
-            },
-        ).apply {
-            visibility = View.GONE
-        }
-        root.addView(pairingOverlay, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        pairingOverlay =
+            PairingOverlayView(
+                    context = this,
+                    deviceId = hostRepo.getOrCreateDeviceId(),
+                    apiClient = apiClient,
+                    discoveryClient = discoveryClient,
+                    onPaired = { newHost ->
+                        hosts = hostRepo.upsertHost(newHost)
+                        hostRepo.setActiveHostId(newHost.hostId)
+                        currentWidgets = emptyList()
+                        currentActions = emptyList()
+                        var step =
+                            stateMachine.setHosts(panelState, hosts.map { it.hostId }, nowMs())
+                        applyTransition(step)
+                        step = stateMachine.selectHost(panelState, newHost.hostId, nowMs())
+                        applyTransition(step)
+                    },
+                    onDismiss = {
+                        // Return to active panel/standby view.
+                    },
+                )
+                .apply {
+                    visibility = View.GONE
+                }
+        root.addView(
+            pairingOverlay,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
 
         setContentView(root)
     }
@@ -471,10 +557,11 @@ class MainActivity : Activity() {
         hosts = hostRepo.getHosts()
         val keepClock = hostRepo.isKeepClockAlwaysOn()
         val savedActiveId = hostRepo.getActiveHostId()
-        val initial = PanelState(
-            activeHostId = savedActiveId,
-            keepClockAlwaysOn = keepClock,
-        )
+        val initial =
+            PanelState(
+                activeHostId = savedActiveId,
+                keepClockAlwaysOn = keepClock,
+            )
         applyTransition(stateMachine.setHosts(initial, hosts.map { it.hostId }, nowMs()))
         if (hosts.isEmpty()) {
             pairingOverlay.start(allowDismiss = false)
@@ -531,7 +618,8 @@ class MainActivity : Activity() {
                 if (message.host.name.isNotEmpty()) {
                     val idx = hosts.indexOfFirst { it.hostId == hostId }
                     if (idx >= 0 && hosts[idx].name != message.host.name) {
-                        val updated = hosts[idx].copy(name = message.host.name, os = message.host.os)
+                        val updated =
+                            hosts[idx].copy(name = message.host.name, os = message.host.os)
                         hosts = hostRepo.upsertHost(updated)
                         updateUiChrome()
                     }
@@ -543,7 +631,8 @@ class MainActivity : Activity() {
                 currentWidgets = message.widgets
                 renderPages()
             }
-            is ServerMessage.Pong, is ServerMessage.Unknown -> Unit
+            is ServerMessage.Pong,
+            is ServerMessage.Unknown -> Unit
         }
     }
 
@@ -552,11 +641,12 @@ class MainActivity : Activity() {
         currentPages = pages
 
         val activeStatus = panelState.activeHostStatus
-        val emptyText = when (activeStatus) {
-            HostStatus.CONNECTING -> getString(R.string.status_connecting)
-            HostStatus.OFFLINE -> getString(R.string.status_offline)
-            HostStatus.ONLINE -> getString(R.string.status_connecting)
-        }
+        val emptyText =
+            when (activeStatus) {
+                HostStatus.CONNECTING -> getString(R.string.status_connecting)
+                HostStatus.OFFLINE -> getString(R.string.status_offline)
+                HostStatus.ONLINE -> getString(R.string.status_connecting)
+            }
 
         val activeHost = hosts.firstOrNull { it.hostId == panelState.activeHostId }
         val newTypes = pages.map { if (it is PanelPage.Metrics) "M" else "L" }
@@ -569,22 +659,34 @@ class MainActivity : Activity() {
                 when (page) {
                     is PanelPage.Metrics -> {
                         val view = MetricsPageView(this, ::executeAction)
-                        view.update(page.widgets, layoutSpec.metricCols, layoutSpec.metricRows, layoutSpec.isCompact, emptyText)
+                        view.update(
+                            page.widgets,
+                            layoutSpec.metricCols,
+                            layoutSpec.metricRows,
+                            layoutSpec.isCompact,
+                            emptyText,
+                        )
                         pager.addView(view)
                     }
                     is PanelPage.Launcher -> {
-                        val view = LauncherPageView(
-                            context = this,
-                            onTapAction = ::executeAction,
-                            onRequestIcon = { hash, cb ->
-                                if (activeHost != null) {
-                                    iconCache.loadIcon(activeHost, hash, cb)
-                                } else {
-                                    cb(null)
-                                }
-                            },
+                        val view =
+                            LauncherPageView(
+                                context = this,
+                                onTapAction = ::executeAction,
+                                onRequestIcon = { hash, cb ->
+                                    if (activeHost != null) {
+                                        iconCache.loadIcon(activeHost, hash, cb)
+                                    } else {
+                                        cb(null)
+                                    }
+                                },
+                            )
+                        view.update(
+                            page.actions,
+                            layoutSpec.launcherCols,
+                            layoutSpec.launcherRows,
+                            layoutSpec.isCompact,
                         )
-                        view.update(page.actions, layoutSpec.launcherCols, layoutSpec.launcherRows, layoutSpec.isCompact)
                         pager.addView(view)
                     }
                 }
@@ -628,19 +730,26 @@ class MainActivity : Activity() {
                 val resp = apiClient.execAction(targetHost, action.id)
                 mainHandler.post {
                     if (resp.ok) {
-                        val msg = if (resp.mode == "focused") {
-                            getString(R.string.action_focused, action.label)
-                        } else {
-                            getString(R.string.action_launched, action.label)
-                        }
+                        val msg =
+                            if (resp.mode == "focused") {
+                                getString(R.string.action_focused, action.label)
+                            } else {
+                                getString(R.string.action_launched, action.label)
+                            }
                         showToast(msg, isError = false)
                     } else {
-                        showToast(getString(R.string.action_failed, resp.error.ifEmpty { "error" }), isError = true)
+                        showToast(
+                            getString(R.string.action_failed, resp.error.ifEmpty { "error" }),
+                            isError = true,
+                        )
                     }
                 }
             } catch (e: Exception) {
                 mainHandler.post {
-                    showToast(getString(R.string.action_failed, e.message ?: "network"), isError = true)
+                    showToast(
+                        getString(R.string.action_failed, e.message ?: "network"),
+                        isError = true,
+                    )
                 }
             }
         }
@@ -649,10 +758,12 @@ class MainActivity : Activity() {
     private fun updateUiChrome() {
         val activeHost = hosts.firstOrNull { it.hostId == panelState.activeHostId }
         hostPillNameView.text = activeHost?.name ?: getString(R.string.status_no_hosts)
-        hostPillDotView.background = OndeeTheme.circleDrawable(OndeeTheme.statusColor(panelState.activeHostStatus))
+        hostPillDotView.background =
+            OndeeTheme.circleDrawable(OndeeTheme.statusColor(panelState.activeHostStatus))
 
-        val showStandby = panelState.displayMode == DisplayMode.STANDBY_CLOCK ||
-            panelState.displayMode == DisplayMode.SLEEPING
+        val showStandby =
+            panelState.displayMode == DisplayMode.STANDBY_CLOCK ||
+                panelState.displayMode == DisplayMode.SLEEPING
         standbyContainer.visibility = if (showStandby) View.VISIBLE else View.GONE
         panelContainer.visibility = if (showStandby) View.GONE else View.VISIBLE
 
@@ -661,7 +772,7 @@ class MainActivity : Activity() {
                 0.10f
             } else {
                 WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-            },
+            }
         )
 
         hostSwitcherOverlay.updateIfVisible(
@@ -686,15 +797,18 @@ class MainActivity : Activity() {
     }
 
     private fun reconcileFailoverProbe() {
-        val needProbe = hosts.isNotEmpty() && panelState.activeHostStatus != HostStatus.ONLINE &&
-            panelState.displayMode != DisplayMode.SLEEPING
+        val needProbe =
+            hosts.isNotEmpty() &&
+                panelState.activeHostStatus != HostStatus.ONLINE &&
+                panelState.displayMode != DisplayMode.SLEEPING
         if (needProbe && probeFuture == null) {
-            probeFuture = probeScheduler.scheduleWithFixedDelay(
-                { runSecondaryAndDiscoveryProbe() },
-                2_000L,
-                5_000L,
-                TimeUnit.MILLISECONDS,
-            )
+            probeFuture =
+                probeScheduler.scheduleWithFixedDelay(
+                    { runSecondaryAndDiscoveryProbe() },
+                    2_000L,
+                    5_000L,
+                    TimeUnit.MILLISECONDS,
+                )
         } else if (!needProbe && probeFuture != null) {
             stopFailoverProbe()
         }
@@ -710,22 +824,24 @@ class MainActivity : Activity() {
         if (snapshotHosts.isEmpty()) return
 
         // 1. Refresh DHCP IP changes via a quick UDP 9092 probe.
-        val discovered = try {
-            discoveryClient.probeOnce(timeoutMs = 700)
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val discovered =
+            try {
+                discoveryClient.probeOnce(timeoutMs = 700)
+            } catch (_: Exception) {
+                emptyList()
+            }
         val discoveredById = discovered.associateBy { it.hostId }
 
         for (d in discovered) {
-            val updated = hostRepo.mergeDiscoveredEndpoint(
-                hostId = d.hostId,
-                fingerprint = d.fingerprint,
-                address = d.address,
-                port = d.port,
-                name = d.name,
-                os = d.os,
-            )
+            val updated =
+                hostRepo.mergeDiscoveredEndpoint(
+                    hostId = d.hostId,
+                    fingerprint = d.fingerprint,
+                    address = d.address,
+                    port = d.port,
+                    name = d.name,
+                    os = d.os,
+                )
             if (updated != null) {
                 mainHandler.post {
                     hosts = hostRepo.getHosts()
@@ -734,28 +850,41 @@ class MainActivity : Activity() {
             }
         }
 
-        // 2. Check reachability of non-active hosts (or all hosts during standby clock) for failover/recovery.
+        // 2. Check reachability of non-active hosts (or all hosts during standby clock) for
+        // failover/recovery.
         val activeId = panelState.activeHostId
         for (h in hostRepo.getHosts()) {
             val isSecondary = h.hostId != activeId
             val isStandby = panelState.displayMode == DisplayMode.STANDBY_CLOCK
             if (!isSecondary && !isStandby) continue
 
-            val reachableByUdp = discoveredById[h.hostId]?.fingerprint.equals(h.fingerprint, ignoreCase = true)
-            val reachable = reachableByUdp || h.addresses.any { addr ->
-                apiClient.probeTcpReachable(addr, h.port, timeoutMs = 1_200)
-            }
+            val reachableByUdp =
+                discoveredById[h.hostId]?.fingerprint.equals(h.fingerprint, ignoreCase = true)
+            val reachable =
+                reachableByUdp ||
+                    h.addresses.any { addr ->
+                        apiClient.probeTcpReachable(addr, h.port, timeoutMs = 1_200)
+                    }
             if (reachable) {
                 mainHandler.post {
                     if (h.hostId != panelState.activeHostId) {
-                        applyTransition(stateMachine.onHostStatus(panelState, h.hostId, HostStatus.ONLINE, nowMs()))
+                        applyTransition(
+                            stateMachine.onHostStatus(
+                                panelState,
+                                h.hostId,
+                                HostStatus.ONLINE,
+                                nowMs(),
+                            )
+                        )
                     } else if (panelState.displayMode == DisplayMode.STANDBY_CLOCK) {
                         sessionManager.connect(h, initialPage = panelState.desiredClientPage)
                     }
                 }
             } else if (isSecondary && panelState.hostStatuses[h.hostId] == HostStatus.ONLINE) {
                 mainHandler.post {
-                    applyTransition(stateMachine.onHostStatus(panelState, h.hostId, HostStatus.OFFLINE, nowMs()))
+                    applyTransition(
+                        stateMachine.onHostStatus(panelState, h.hostId, HostStatus.OFFLINE, nowMs())
+                    )
                 }
             }
         }
@@ -800,14 +929,18 @@ class MainActivity : Activity() {
 
     private fun triggerHapticTick() {
         try {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            }
+            val vibrator =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)
+                        ?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
             if (vibrator?.hasVibrator() == true) {
-                vibrator.vibrate(VibrationEffect.createOneShot(18L, VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator.vibrate(
+                    VibrationEffect.createOneShot(18L, VibrationEffect.DEFAULT_AMPLITUDE)
+                )
             }
         } catch (_: Exception) {
             // Gracefully ignore on devices without vibration support.
@@ -838,21 +971,20 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             window.addFlags(
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
     }
 
     @Suppress("DEPRECATION")
     private fun applyImmersiveMode() {
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                or View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            )
+        window.decorView.systemUiVisibility =
+            (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
     }
 
     private fun registerHostWokeReceiver() {
@@ -861,8 +993,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(hostWokeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(hostWokeReceiver, filter)
+            @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(hostWokeReceiver, filter)
         }
         wakeReceiverRegistered = true
     }
@@ -871,8 +1002,7 @@ class MainActivity : Activity() {
         if (!wakeReceiverRegistered) return
         try {
             unregisterReceiver(hostWokeReceiver)
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         wakeReceiverRegistered = false
     }
 

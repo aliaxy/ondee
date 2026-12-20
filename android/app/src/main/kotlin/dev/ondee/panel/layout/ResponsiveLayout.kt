@@ -13,8 +13,11 @@ data class LayoutSpec(
     val isPortrait: Boolean,
     val isCompact: Boolean,
 ) {
-    val metricsPerPage: Int get() = metricCols * metricRows
-    val launcherPerPage: Int get() = launcherCols * launcherRows
+    val metricsPerPage: Int
+        get() = metricCols * metricRows
+
+    val launcherPerPage: Int
+        get() = launcherCols * launcherRows
 }
 
 sealed interface PanelPage {
@@ -62,30 +65,33 @@ object ResponsiveLayout {
         }
 
         return when {
-            widthDp < 600 -> LayoutSpec(
-                metricCols = 2,
-                metricRows = 2,
-                launcherCols = 4,
-                launcherRows = 2,
-                isPortrait = false,
-                isCompact = true,
-            )
-            widthDp <= 840 -> LayoutSpec(
-                metricCols = 3,
-                metricRows = 2,
-                launcherCols = 5,
-                launcherRows = 2,
-                isPortrait = false,
-                isCompact = false,
-            )
-            else -> LayoutSpec(
-                metricCols = 4,
-                metricRows = 2,
-                launcherCols = 6,
-                launcherRows = 3,
-                isPortrait = false,
-                isCompact = false,
-            )
+            widthDp < 600 ->
+                LayoutSpec(
+                    metricCols = 2,
+                    metricRows = 2,
+                    launcherCols = 4,
+                    launcherRows = 2,
+                    isPortrait = false,
+                    isCompact = true,
+                )
+            widthDp <= 840 ->
+                LayoutSpec(
+                    metricCols = 3,
+                    metricRows = 2,
+                    launcherCols = 5,
+                    launcherRows = 2,
+                    isPortrait = false,
+                    isCompact = false,
+                )
+            else ->
+                LayoutSpec(
+                    metricCols = 4,
+                    metricRows = 2,
+                    launcherCols = 6,
+                    launcherRows = 3,
+                    isPortrait = false,
+                    isCompact = false,
+                )
         }
     }
 
@@ -115,9 +121,11 @@ object ResponsiveLayout {
             DisplayMode.SLEEPING -> PageState.ASLEEP
             DisplayMode.STANDBY_CLOCK -> PageState.CLOCK
             DisplayMode.PAIRING -> PageState.CLOCK
-            DisplayMode.PANEL -> when (currentPage) {
-                is PanelPage.Launcher -> PageState.LAUNCHER
-                is PanelPage.Metrics, null -> PageState.METRICS
-            }
+            DisplayMode.PANEL ->
+                when (currentPage) {
+                    is PanelPage.Launcher -> PageState.LAUNCHER
+                    is PanelPage.Metrics,
+                    null -> PageState.METRICS
+                }
         }
 }

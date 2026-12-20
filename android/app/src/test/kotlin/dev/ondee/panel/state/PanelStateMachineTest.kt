@@ -8,11 +8,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PanelStateMachineTest {
-    private val sm = PanelStateMachine(
-        standbyDelayMs = 5_000L,
-        sleepDelayMs = 600_000L,
-        failoverDelayMs = 15_000L,
-    )
+    private val sm =
+        PanelStateMachine(
+            standbyDelayMs = 5_000L,
+            sleepDelayMs = 600_000L,
+            failoverDelayMs = 15_000L,
+        )
 
     @Test
     fun allOfflineTransitionsToStandbyClockThenSleepThenAutoWake() {

@@ -10,19 +10,21 @@ class PairingCodeTest {
     @Test
     fun deriveCodeMatchesGoServerGoldenVectors() {
         // Matches server/internal/pairing/manager_test.go TestDeriveCodeDeterministic
-        val code1 = PairingCode.deriveCode(
-            fp = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            clientNonce = "Y2xpZW50LW5vbmNlLTE2Yg",
-            serverNonce = "c2VydmVyLW5vbmNlLTE2Yg",
-        )
+        val code1 =
+            PairingCode.deriveCode(
+                fp = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                clientNonce = "Y2xpZW50LW5vbmNlLTE2Yg",
+                serverNonce = "c2VydmVyLW5vbmNlLTE2Yg",
+            )
         assertEquals("494432", code1)
 
         // High-bit digest byte (0xd5 >= 0x80) verifies unsigned 32-bit big-endian arithmetic.
-        val codeHighBit = PairingCode.deriveCode(
-            fp = "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
-            clientNonce = "clientA",
-            serverNonce = "serverB",
-        )
+        val codeHighBit =
+            PairingCode.deriveCode(
+                fp = "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
+                clientNonce = "clientA",
+                serverNonce = "serverB",
+            )
         assertEquals("349751", codeHighBit)
     }
 
@@ -56,8 +58,14 @@ class PairingCodeTest {
     @Test
     fun parseHostPortHandlesIpv4Ipv6SchemeAndInvalidInputs() {
         assertEquals(HostEndpoint("192.168.1.10", 9091), PairingCode.parseHostPort("192.168.1.10"))
-        assertEquals(HostEndpoint("192.168.1.10", 9443), PairingCode.parseHostPort("192.168.1.10:9443"))
-        assertEquals(HostEndpoint("100.64.0.5", 9091), PairingCode.parseHostPort("https://100.64.0.5:9091/api"))
+        assertEquals(
+            HostEndpoint("192.168.1.10", 9443),
+            PairingCode.parseHostPort("192.168.1.10:9443"),
+        )
+        assertEquals(
+            HostEndpoint("100.64.0.5", 9091),
+            PairingCode.parseHostPort("https://100.64.0.5:9091/api"),
+        )
         assertEquals(HostEndpoint("::1", 9091), PairingCode.parseHostPort("[::1]"))
         assertEquals(HostEndpoint("::1", 8443), PairingCode.parseHostPort("[::1]:8443"))
         assertEquals(HostEndpoint("my-pc.local", 9091), PairingCode.parseHostPort("my-pc.local"))

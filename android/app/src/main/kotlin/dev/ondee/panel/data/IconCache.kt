@@ -12,8 +12,8 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * Two-level 64x64 PNG icon cache (in-memory LRU + immutable on-disk hash cache).
- * Icons are never re-fetched once cached by content hash.
+ * Two-level 64x64 PNG icon cache (in-memory LRU + immutable on-disk hash cache). Icons are never
+ * re-fetched once cached by content hash.
  */
 class IconCache(
     context: Context,
@@ -25,9 +25,10 @@ class IconCache(
         Thread(r, "ondee-icon-loader").apply { isDaemon = true }
     }
 
-    private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_ICONS) {
-        override fun sizeOf(key: String, value: Bitmap): Int = 1
-    }
+    private val memoryCache =
+        object : LruCache<String, Bitmap>(MAX_MEMORY_ICONS) {
+            override fun sizeOf(key: String, value: Bitmap): Int = 1
+        }
 
     private val pendingLock = Any()
     private val pendingCallbacks = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
@@ -112,7 +113,10 @@ class IconCache(
         }
 
     private fun isValidHash(hash: String): Boolean =
-        hash.length in 6..128 && hash.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == '_' || it == '-' }
+        hash.length in 6..128 &&
+            hash.all {
+                it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == '_' || it == '-'
+            }
 
     companion object {
         private const val MAX_MEMORY_ICONS = 64

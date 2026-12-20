@@ -8,18 +8,20 @@ import android.view.MotionEvent
 import android.view.View
 
 /**
- * Minimal Canvas-drawn page indicator with tappable dots.
- * Active page renders as a slim moonlight-blue capsule; inactive pages as subtle dots.
+ * Minimal Canvas-drawn page indicator with tappable dots. Active page renders as a slim
+ * moonlight-blue capsule; inactive pages as subtle dots.
  */
 class PageIndicatorView(context: Context) : View(context) {
-    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = OndeeTheme.ACCENT_MOON
-        style = Paint.Style.FILL
-    }
-    private val inactivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF2E3B52.toInt()
-        style = Paint.Style.FILL
-    }
+    private val activePaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OndeeTheme.ACCENT_MOON
+            style = Paint.Style.FILL
+        }
+    private val inactivePaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF2E3B52.toInt()
+            style = Paint.Style.FILL
+        }
     private val rect = RectF()
 
     private val dotHeight = OndeeTheme.dpF(context, 4f)
@@ -65,11 +67,12 @@ class PageIndicatorView(context: Context) : View(context) {
             val startX = (width - totalWidth) / 2f
             val relX = event.x - startX
             val step = totalWidth / pageCount
-            val tapped = when {
-                relX < 0f -> (selectedIndex - 1).coerceAtLeast(0)
-                relX > totalWidth -> (selectedIndex + 1).coerceAtMost(pageCount - 1)
-                else -> (relX / step).toInt().coerceIn(0, pageCount - 1)
-            }
+            val tapped =
+                when {
+                    relX < 0f -> (selectedIndex - 1).coerceAtLeast(0)
+                    relX > totalWidth -> (selectedIndex + 1).coerceAtMost(pageCount - 1)
+                    else -> (relX / step).toInt().coerceIn(0, pageCount - 1)
+                }
             onSelectPage?.invoke(tapped)
             performClick()
             return true

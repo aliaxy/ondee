@@ -53,19 +53,16 @@ android {
         jvmTarget = "17"
     }
 
-    buildFeatures {
-        buildConfig = true
-    }
-
     packaging {
         resources {
-            excludes += setOf(
-                "META-INF/*.kotlin_module",
-                "META-INF/LICENSE*",
-                "META-INF/NOTICE*",
-                "DebugProbesKt.bin",
-                "kotlin/**",
-            )
+            excludes +=
+                setOf(
+                    "META-INF/*.kotlin_module",
+                    "META-INF/LICENSE*",
+                    "META-INF/NOTICE*",
+                    "DebugProbesKt.bin",
+                    "kotlin/**",
+                )
         }
     }
 

@@ -31,8 +31,7 @@ data class CapturingTlsConfig(
 object TlsPinning {
     private val secureRandom = SecureRandom()
 
-    fun leafFingerprint(cert: Certificate): String =
-        PairingCode.sha256Hex(cert.encoded)
+    fun leafFingerprint(cert: Certificate): String = PairingCode.sha256Hex(cert.encoded)
 
     fun fingerprintsEqual(a: String, b: String): Boolean {
         val na = PairingCode.normalizeFingerprint(a)
@@ -53,25 +52,32 @@ object TlsPinning {
         val normalized = PairingCode.normalizeFingerprint(expectedFingerprint)
         require(normalized.length == 64) { "Expected 64-char SHA-256 hex fingerprint" }
 
-        val trustManager = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                throw CertificateException("Client certificates are not supported")
-            }
-
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                if (chain.isNullOrEmpty()) {
-                    throw CertificateException("Server presented no certificate chain")
+        val trustManager =
+            object : X509TrustManager {
+                override fun checkClientTrusted(
+                    chain: Array<out X509Certificate>?,
+                    authType: String?,
+                ) {
+                    throw CertificateException("Client certificates are not supported")
                 }
-                val actual = leafFingerprint(chain[0])
-                if (!fingerprintsEqual(actual, normalized)) {
-                    throw CertificateException(
-                        "TLS leaf fingerprint mismatch: expected=$normalized actual=$actual",
-                    )
-                }
-            }
 
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
+                override fun checkServerTrusted(
+                    chain: Array<out X509Certificate>?,
+                    authType: String?,
+                ) {
+                    if (chain.isNullOrEmpty()) {
+                        throw CertificateException("Server presented no certificate chain")
+                    }
+                    val actual = leafFingerprint(chain[0])
+                    if (!fingerprintsEqual(actual, normalized)) {
+                        throw CertificateException(
+                            "TLS leaf fingerprint mismatch: expected=$normalized actual=$actual"
+                        )
+                    }
+                }
+
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
 
         val sslContext = SSLContext.getInstance("TLS")
         sslContext.init(null, arrayOf(trustManager), secureRandom)
@@ -88,31 +94,38 @@ object TlsPinning {
     }
 
     /**
-     * Used exclusively during manual IP:port initial /api/v1/pair/request so the client can
-     * capture the peer's leaf certificate fingerprint and bind it into the 6-digit pairing code.
-     * Subsequent /api/v1/pair/status polls MUST switch to [createPinnedConfig] with the captured fp.
+     * Used exclusively during manual IP:port initial /api/v1/pair/request so the client can capture
+     * the peer's leaf certificate fingerprint and bind it into the 6-digit pairing code. Subsequent
+     * /api/v1/pair/status polls MUST switch to [createPinnedConfig] with the captured fp.
      */
     fun createCapturingConfig(): CapturingTlsConfig {
         val capturedRef = AtomicReference<String?>(null)
 
-        val trustManager = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                throw CertificateException("Client certificates are not supported")
-            }
-
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                if (chain.isNullOrEmpty()) {
-                    throw CertificateException("Server presented no certificate chain")
+        val trustManager =
+            object : X509TrustManager {
+                override fun checkClientTrusted(
+                    chain: Array<out X509Certificate>?,
+                    authType: String?,
+                ) {
+                    throw CertificateException("Client certificates are not supported")
                 }
-                val fp = leafFingerprint(chain[0])
-                if (fp.length != 64) {
-                    throw CertificateException("Invalid leaf certificate fingerprint")
-                }
-                capturedRef.set(fp)
-            }
 
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
+                override fun checkServerTrusted(
+                    chain: Array<out X509Certificate>?,
+                    authType: String?,
+                ) {
+                    if (chain.isNullOrEmpty()) {
+                        throw CertificateException("Server presented no certificate chain")
+                    }
+                    val fp = leafFingerprint(chain[0])
+                    if (fp.length != 64) {
+                        throw CertificateException("Invalid leaf certificate fingerprint")
+                    }
+                    capturedRef.set(fp)
+                }
+
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
 
         val sslContext = SSLContext.getInstance("TLS")
         sslContext.init(null, arrayOf(trustManager), secureRandom)
@@ -130,11 +143,12 @@ object TlsPinning {
     }
 
     fun verifySessionFingerprint(session: SSLSession, expectedFingerprint: String): Boolean {
-        val certs = try {
-            session.peerCertificates
-        } catch (_: Exception) {
-            return false
-        }
+        val certs =
+            try {
+                session.peerCertificates
+            } catch (_: Exception) {
+                return false
+            }
         if (certs.isNullOrEmpty()) return false
         return fingerprintsEqual(leafFingerprint(certs[0]), expectedFingerprint)
     }

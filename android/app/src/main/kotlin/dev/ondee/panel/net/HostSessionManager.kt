@@ -33,14 +33,18 @@ class HostSessionManager(
 ) {
     interface Callback {
         fun onConnecting(hostId: String)
+
         fun onConnected(hostId: String)
+
         fun onDisconnected(hostId: String, unauthorized: Boolean, reason: String)
+
         fun onMessage(hostId: String, message: ServerMessage)
     }
 
-    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "ondee-ws-sched").apply { isDaemon = true }
-    }
+    private val scheduler: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "ondee-ws-sched").apply { isDaemon = true }
+        }
     private val ioExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "ondee-ws-io").apply { isDaemon = true }
     }
@@ -48,17 +52,13 @@ class HostSessionManager(
     private val generation = AtomicInteger(0)
     private val lastRxMs = AtomicLong(0L)
 
-    @Volatile
-    private var currentHost: PairedHost? = null
+    @Volatile private var currentHost: PairedHost? = null
 
-    @Volatile
-    private var currentPage: PageState = PageState.METRICS
+    @Volatile private var currentPage: PageState = PageState.METRICS
 
-    @Volatile
-    private var activeClient: OndeWebSocketClient? = null
+    @Volatile private var activeClient: OndeWebSocketClient? = null
 
-    @Volatile
-    private var isConnected: Boolean = false
+    @Volatile private var isConnected: Boolean = false
 
     private var reconnectFuture: ScheduledFuture<*>? = null
     private var heartbeatFuture: ScheduledFuture<*>? = null
@@ -118,11 +118,12 @@ class HostSessionManager(
     private fun scheduleConnectLocked(gen: Int, delayMs: Long) {
         if (gen != generation.get()) return
         reconnectFuture?.cancel(false)
-        reconnectFuture = scheduler.schedule(
-            { launchConnection(gen) },
-            delayMs,
-            TimeUnit.MILLISECONDS,
-        )
+        reconnectFuture =
+            scheduler.schedule(
+                { launchConnection(gen) },
+                delayMs,
+                TimeUnit.MILLISECONDS,
+            )
     }
 
     private fun launchConnection(gen: Int) {
@@ -140,13 +141,14 @@ class HostSessionManager(
 
         ioExecutor.execute {
             if (gen != generation.get()) return@execute
-            val client = OndeWebSocketClient(
-                host = address,
-                port = host.port,
-                fingerprint = host.fingerprint,
-                token = host.token,
-                readTimeoutMs = (staleTimeoutMs + 5_000L).toInt(),
-            )
+            val client =
+                OndeWebSocketClient(
+                    host = address,
+                    port = host.port,
+                    fingerprint = host.fingerprint,
+                    token = host.token,
+                    readTimeoutMs = (staleTimeoutMs + 5_000L).toInt(),
+                )
             synchronized(this) {
                 if (gen != generation.get()) {
                     client.close()
@@ -195,7 +197,7 @@ class HostSessionManager(
                             reason = error.message ?: error.javaClass.simpleName,
                         )
                     }
-                },
+                }
             )
         }
     }
@@ -220,22 +222,23 @@ class HostSessionManager(
     @Synchronized
     private fun startHeartbeatLocked(gen: Int, client: OndeWebSocketClient) {
         heartbeatFuture?.cancel(false)
-        heartbeatFuture = scheduler.scheduleAtFixedRate(
-            {
-                if (gen != generation.get() || !isConnected) return@scheduleAtFixedRate
-                val idleMs = nowMsProvider() - lastRxMs.get()
-                if (idleMs >= staleTimeoutMs) {
-                    client.close()
-                    return@scheduleAtFixedRate
-                }
-                if (!client.sendText(ProtocolCodec.encodePing())) {
-                    client.close()
-                }
-            },
-            heartbeatIntervalMs,
-            heartbeatIntervalMs,
-            TimeUnit.MILLISECONDS,
-        )
+        heartbeatFuture =
+            scheduler.scheduleAtFixedRate(
+                {
+                    if (gen != generation.get() || !isConnected) return@scheduleAtFixedRate
+                    val idleMs = nowMsProvider() - lastRxMs.get()
+                    if (idleMs >= staleTimeoutMs) {
+                        client.close()
+                        return@scheduleAtFixedRate
+                    }
+                    if (!client.sendText(ProtocolCodec.encodePing())) {
+                        client.close()
+                    }
+                },
+                heartbeatIntervalMs,
+                heartbeatIntervalMs,
+                TimeUnit.MILLISECONDS,
+            )
     }
 
     @Synchronized

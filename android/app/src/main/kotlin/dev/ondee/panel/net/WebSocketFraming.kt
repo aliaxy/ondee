@@ -14,9 +14,7 @@ data class WsFrame(
     val payload: ByteArray,
 )
 
-/**
- * Minimal, standards-compliant RFC 6455 framing primitives with zero external dependencies.
- */
+/** Minimal, standards-compliant RFC 6455 framing primitives with zero external dependencies. */
 object WebSocketFraming {
     const val OPCODE_CONTINUATION = 0x0
     const val OPCODE_TEXT = 0x1
@@ -37,8 +35,9 @@ object WebSocketFraming {
     }
 
     fun computeAcceptKey(secWebSocketKey: String): String {
-        val sha1 = MessageDigest.getInstance("SHA-1")
-            .digest((secWebSocketKey.trim() + WS_MAGIC_GUID).toByteArray(Charsets.US_ASCII))
+        val sha1 =
+            MessageDigest.getInstance("SHA-1")
+                .digest((secWebSocketKey.trim() + WS_MAGIC_GUID).toByteArray(Charsets.US_ASCII))
         return Base64.getEncoder().encodeToString(sha1)
     }
 
@@ -125,11 +124,12 @@ object WebSocketFraming {
             throw IOException("WebSocket payload $payloadLen exceeds limit $maxPayloadBytes")
         }
 
-        val maskKey = if (masked) {
-            ByteArray(4).also { readFully(input, it) }
-        } else {
-            null
-        }
+        val maskKey =
+            if (masked) {
+                ByteArray(4).also { readFully(input, it) }
+            } else {
+                null
+            }
 
         val payload = ByteArray(payloadLen.toInt())
         if (payload.isNotEmpty()) {

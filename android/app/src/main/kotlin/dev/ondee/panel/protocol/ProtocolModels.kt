@@ -18,8 +18,7 @@ enum class WidgetKind(val wireValue: String) {
     METRIC("metric"),
     STAT_PAIR("stat_pair"),
     ACTION_GRID("action_grid"),
-    TEXT("text"),
-    ;
+    TEXT("text");
 
     companion object {
         fun fromWire(value: String): WidgetKind? = entries.firstOrNull { it.wireValue == value }
@@ -29,8 +28,7 @@ enum class WidgetKind(val wireValue: String) {
 enum class MetricLevel(val wireValue: String) {
     OK("ok"),
     WARN("warn"),
-    CRIT("crit"),
-    ;
+    CRIT("crit");
 
     companion object {
         fun fromWire(value: String?): MetricLevel =
@@ -42,8 +40,7 @@ enum class PairStatus(val wireValue: String) {
     PENDING("pending"),
     APPROVED("approved"),
     REJECTED("rejected"),
-    EXPIRED("expired"),
-    ;
+    EXPIRED("expired");
 
     companion object {
         fun fromWire(value: String): PairStatus? = entries.firstOrNull { it.wireValue == value }
@@ -127,11 +124,7 @@ sealed interface ServerMessage {
         val widgets: List<Widget>,
     ) : ServerMessage
 
-    data class Pong(
-        val ts: Long,
-    ) : ServerMessage
+    data class Pong(val ts: Long) : ServerMessage
 
-    data class Unknown(
-        val type: String,
-    ) : ServerMessage
+    data class Unknown(val type: String) : ServerMessage
 }

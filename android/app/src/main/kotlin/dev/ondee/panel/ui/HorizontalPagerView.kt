@@ -3,7 +3,6 @@ package dev.ondee.panel.ui
 import android.content.Context
 import android.view.MotionEvent
 import android.view.VelocityTracker
-import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.OverScroller
@@ -11,8 +10,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Ultra-lightweight zero-dependency horizontal snap pager (replaces ViewPager2).
- * Only intercepts horizontal drags exceeding touchSlop so child button taps remain crisp.
+ * Ultra-lightweight zero-dependency horizontal snap pager (replaces ViewPager2). Only intercepts
+ * horizontal drags exceeding touchSlop so child button taps remain crisp.
  */
 class HorizontalPagerView(context: Context) : ViewGroup(context) {
     private val scroller = OverScroller(context)
@@ -105,7 +104,8 @@ class HorizontalPagerView(context: Context) : ViewGroup(context) {
                     return true
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
                 isDragging = false
             }
         }
@@ -134,18 +134,21 @@ class HorizontalPagerView(context: Context) : ViewGroup(context) {
                 scrollTo(nextScroll, 0)
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
                 velocityTracker?.computeCurrentVelocity(1000)
                 val vx = velocityTracker?.xVelocity ?: 0f
                 recycleVelocityTracker()
                 isDragging = false
 
-                val target = when {
-                    vx < -minFlingVelocity * 2f -> (currentPage + 1).coerceAtMost(childCount - 1)
-                    vx > minFlingVelocity * 2f -> (currentPage - 1).coerceAtLeast(0)
-                    width > 0 -> ((scrollX + width / 2) / width).coerceIn(0, childCount - 1)
-                    else -> 0
-                }
+                val target =
+                    when {
+                        vx < -minFlingVelocity * 2f ->
+                            (currentPage + 1).coerceAtMost(childCount - 1)
+                        vx > minFlingVelocity * 2f -> (currentPage - 1).coerceAtLeast(0)
+                        width > 0 -> ((scrollX + width / 2) / width).coerceIn(0, childCount - 1)
+                        else -> 0
+                    }
                 setCurrentPage(target, smooth = true)
                 return true
             }

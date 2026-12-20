@@ -7,8 +7,8 @@ import dev.ondee.panel.model.PairedHostCodec
 import java.util.UUID
 
 /**
- * Lightweight SharedPreferences-backed store for paired hosts, active selection,
- * stable device UUID, and standby clock preferences.
+ * Lightweight SharedPreferences-backed store for paired hosts, active selection, stable device
+ * UUID, and standby clock preferences.
  */
 class HostRepository(context: Context) {
     private val prefs: SharedPreferences =
@@ -24,8 +24,7 @@ class HostRepository(context: Context) {
     }
 
     @Synchronized
-    fun getHosts(): List<PairedHost> =
-        PairedHostCodec.decodeList(prefs.getString(KEY_HOSTS, null))
+    fun getHosts(): List<PairedHost> = PairedHostCodec.decodeList(prefs.getString(KEY_HOSTS, null))
 
     @Synchronized
     fun saveHosts(hosts: List<PairedHost>) {
@@ -70,13 +69,14 @@ class HostRepository(context: Context) {
             it.hostId == hostId && it.fingerprint.equals(fingerprint, ignoreCase = true)
         }
         if (idx < 0) return null
-        val updated = current[idx].withDiscoveredEndpoint(
-            address = address,
-            port = port,
-            name = name,
-            os = os,
-            nowMs = nowMs,
-        )
+        val updated =
+            current[idx].withDiscoveredEndpoint(
+                address = address,
+                port = port,
+                name = name,
+                os = os,
+                nowMs = nowMs,
+            )
         if (updated != current[idx]) {
             current[idx] = updated
             saveHosts(current)
@@ -85,7 +85,8 @@ class HostRepository(context: Context) {
     }
 
     @Synchronized
-    fun getActiveHostId(): String? = prefs.getString(KEY_ACTIVE_HOST_ID, null)?.trim()?.ifEmpty { null }
+    fun getActiveHostId(): String? =
+        prefs.getString(KEY_ACTIVE_HOST_ID, null)?.trim()?.ifEmpty { null }
 
     @Synchronized
     fun setActiveHostId(hostId: String?) {

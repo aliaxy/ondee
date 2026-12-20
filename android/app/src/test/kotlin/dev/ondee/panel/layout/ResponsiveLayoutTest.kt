@@ -48,12 +48,14 @@ class ResponsiveLayoutTest {
     @Test
     fun buildPagesPaginatesPushedWidgetsAndLauncherItemsOnLx04() {
         val spec = ResponsiveLayout.computeSpec(533, 320)
-        val widgets = (1..6).map { i ->
-            Widget(id = "w$i", kind = WidgetKind.METRIC, label = "W$i", value = "$i")
-        }
-        val actions = (1..10).map { i ->
-            LayoutAction(id = "a$i", label = "App $i")
-        }
+        val widgets =
+            (1..6).map { i ->
+                Widget(id = "w$i", kind = WidgetKind.METRIC, label = "W$i", value = "$i")
+            }
+        val actions =
+            (1..10).map { i ->
+                LayoutAction(id = "a$i", label = "App $i")
+            }
 
         val pages = ResponsiveLayout.buildPages(widgets, actions, spec)
         assertEquals(4, pages.size)
@@ -70,7 +72,10 @@ class ResponsiveLayoutTest {
 
         assertEquals(PageState.METRICS, ResponsiveLayout.reportablePage(m0, DisplayMode.PANEL))
         assertEquals(PageState.LAUNCHER, ResponsiveLayout.reportablePage(l0, DisplayMode.PANEL))
-        assertEquals(PageState.CLOCK, ResponsiveLayout.reportablePage(m0, DisplayMode.STANDBY_CLOCK))
+        assertEquals(
+            PageState.CLOCK,
+            ResponsiveLayout.reportablePage(m0, DisplayMode.STANDBY_CLOCK),
+        )
         assertEquals(PageState.ASLEEP, ResponsiveLayout.reportablePage(l0, DisplayMode.SLEEPING))
     }
 

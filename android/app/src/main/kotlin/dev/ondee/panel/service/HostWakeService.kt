@@ -21,9 +21,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Ultra-lightweight silent foreground service active ONLY while the panel is in
- * 10-minute auto-sleep mode. Probes paired hosts every 15s via UDP 9092 + TCP connect
- * and auto-wakes MainActivity as soon as any paired host comes back online.
+ * Ultra-lightweight silent foreground service active ONLY while the panel is in 10-minute
+ * auto-sleep mode. Probes paired hosts every 15s via UDP 9092 + TCP connect and auto-wakes
+ * MainActivity as soon as any paired host comes back online.
  */
 class HostWakeService : Service() {
     private val scheduler = Executors.newSingleThreadScheduledExecutor { r ->
@@ -50,19 +50,24 @@ class HostWakeService : Service() {
 
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
 
         if (probeFuture == null) {
             wokeTriggered.set(false)
-            probeFuture = scheduler.scheduleWithFixedDelay(
-                ::probeOnce,
-                PROBE_INITIAL_DELAY_MS,
-                PROBE_INTERVAL_MS,
-                TimeUnit.MILLISECONDS,
-            )
+            probeFuture =
+                scheduler.scheduleWithFixedDelay(
+                    ::probeOnce,
+                    PROBE_INITIAL_DELAY_MS,
+                    PROBE_INTERVAL_MS,
+                    TimeUnit.MILLISECONDS,
+                )
         }
         return START_STICKY
     }
@@ -85,11 +90,12 @@ class HostWakeService : Service() {
         }
 
         // 1. Lightweight UDP 9092 broadcast (handles DHCP IP changes as well).
-        val discovered = try {
-            discoveryClient.probeOnce(timeoutMs = 800)
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val discovered =
+            try {
+                discoveryClient.probeOnce(timeoutMs = 800)
+            } catch (_: Exception) {
+                emptyList()
+            }
         val discoveredById = discovered.associateBy { it.hostId }
 
         for (d in discovered) {
@@ -105,10 +111,13 @@ class HostWakeService : Service() {
 
         // 2. Check if any paired host responded via UDP or TCP connect (cross-subnet / Tailscale).
         for (host in hostRepo.getHosts()) {
-            val udpHit = discoveredById[host.hostId]?.fingerprint.equals(host.fingerprint, ignoreCase = true)
-            val tcpHit = udpHit || host.addresses.any { addr ->
-                apiClient.probeTcpReachable(addr, host.port, timeoutMs = 1_200)
-            }
+            val udpHit =
+                discoveredById[host.hostId]?.fingerprint.equals(host.fingerprint, ignoreCase = true)
+            val tcpHit =
+                udpHit ||
+                    host.addresses.any { addr ->
+                        apiClient.probeTcpReachable(addr, host.port, timeoutMs = 1_200)
+                    }
             if (tcpHit && wokeTriggered.compareAndSet(false, true)) {
                 notifyHostOnlineAndWake(host.hostId)
                 stopSelf()
@@ -121,22 +130,25 @@ class HostWakeService : Service() {
         ScreenWakeHelper.pulseScreenWake(this)
 
         // Notify live MainActivity via app-scoped broadcast.
-        val broadcast = Intent(ACTION_HOST_WOKE).apply {
-            setPackage(packageName)
-            putExtra(EXTRA_HOST_ID, hostId)
-        }
-        sendBroadcast(broadcast)
-
-        // Also bring MainActivity forward in case it was paused/backgrounded (works directly on API 26-28/LX04).
-        try {
-            val activityIntent = Intent(this, MainActivity::class.java).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP,
-                )
+        val broadcast =
+            Intent(ACTION_HOST_WOKE).apply {
+                setPackage(packageName)
                 putExtra(EXTRA_HOST_ID, hostId)
             }
+        sendBroadcast(broadcast)
+
+        // Also bring MainActivity forward in case it was paused/backgrounded (works directly on API
+        // 26-28/LX04).
+        try {
+            val activityIntent =
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    )
+                    putExtra(EXTRA_HOST_ID, hostId)
+                }
             startActivity(activityIntent)
         } catch (_: Exception) {
             // Broadcast already notifies top MainActivity on stricter Android 14+ devices.
@@ -145,23 +157,26 @@ class HostWakeService : Service() {
 
     private fun ensureChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.wake_service_channel),
-            NotificationManager.IMPORTANCE_MIN,
-        ).apply {
-            setShowBadge(false)
-            enableLights(false)
-            enableVibration(false)
-            setSound(null, null)
-        }
+        val channel =
+            NotificationChannel(
+                    CHANNEL_ID,
+                    getString(R.string.wake_service_channel),
+                    NotificationManager.IMPORTANCE_MIN,
+                )
+                .apply {
+                    setShowBadge(false)
+                    enableLights(false)
+                    enableVibration(false)
+                    setSound(null, null)
+                }
         nm.createNotificationChannel(channel)
     }
 
     private fun buildNotification(): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
+        val openIntent =
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = PendingIntent.getActivity(this, 0, openIntent, piFlags)
 
@@ -197,8 +212,7 @@ class HostWakeService : Service() {
             try {
                 val intent = Intent(context.applicationContext, HostWakeService::class.java)
                 context.applicationContext.stopService(intent)
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
     }
 }

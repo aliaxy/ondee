@@ -16,8 +16,8 @@ object PairingCode {
 
     /**
      * Computes the 6-digit pairing confirmation code matching server/internal/pairing/manager.go:
-     * digest = SHA256(fp || "|" || client_nonce || "|" || server_nonce)
-     * code   = format("%06d", uint32_be(digest[0:4]) % 1_000_000)
+     * digest = SHA256(fp || "|" || client_nonce || "|" || server_nonce) code = format("%06d",
+     * uint32_be(digest[0:4]) % 1_000_000)
      */
     fun deriveCode(fp: String, clientNonce: String, serverNonce: String): String {
         val input = "${normalizeFingerprint(fp)}|$clientNonce|$serverNonce"
@@ -62,7 +62,10 @@ object PairingCode {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
-    fun parseHostPort(raw: String, defaultPort: Int = ProtocolConstants.DEFAULT_TLS_PORT): HostEndpoint? {
+    fun parseHostPort(
+        raw: String,
+        defaultPort: Int = ProtocolConstants.DEFAULT_TLS_PORT,
+    ): HostEndpoint? {
         var s = raw.trim()
         if (s.isEmpty()) return null
         for (prefix in listOf("https://", "http://", "wss://", "ws://")) {
@@ -85,11 +88,12 @@ object PairingCode {
             if (closeIdx <= 1) return null
             host = s.substring(1, closeIdx).trim()
             val rest = s.substring(closeIdx + 1)
-            port = when {
-                rest.isEmpty() -> defaultPort
-                rest.startsWith(":") -> rest.substring(1).toIntOrNull() ?: return null
-                else -> return null
-            }
+            port =
+                when {
+                    rest.isEmpty() -> defaultPort
+                    rest.startsWith(":") -> rest.substring(1).toIntOrNull() ?: return null
+                    else -> return null
+                }
         } else {
             val firstColon = s.indexOf(':')
             val lastColon = s.lastIndexOf(':')

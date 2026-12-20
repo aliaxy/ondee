@@ -63,7 +63,7 @@ object PairedHostCodec {
                     .put("port", h.port)
                     .put("fp", h.fingerprint)
                     .put("token", h.token)
-                    .put("last_seen_ms", h.lastSeenEpochMs),
+                    .put("last_seen_ms", h.lastSeenEpochMs)
             )
         }
         return arr.toString()
@@ -71,11 +71,12 @@ object PairedHostCodec {
 
     fun decodeList(raw: String?): List<PairedHost> {
         if (raw.isNullOrBlank()) return emptyList()
-        val arr = try {
-            JSONArray(raw)
-        } catch (_: Exception) {
-            return emptyList()
-        }
+        val arr =
+            try {
+                JSONArray(raw)
+            } catch (_: Exception) {
+                return emptyList()
+            }
         val out = ArrayList<PairedHost>(arr.length())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
@@ -108,7 +109,7 @@ object PairedHostCodec {
                     fingerprint = fp,
                     token = token,
                     lastSeenEpochMs = obj.optLong("last_seen_ms", 0L),
-                ),
+                )
             )
         }
         return out

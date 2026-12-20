@@ -6,8 +6,8 @@ import android.content.Intent
 import dev.ondee.panel.MainActivity
 
 /**
- * Launches the ondee desk panel automatically on device boot (BOOT_COMPLETED).
- * Leaves stock launcher and voice daemons (e.g. MicoLauncher / MiVpmService on LX04) untouched.
+ * Launches the ondee desk panel automatically on device boot (BOOT_COMPLETED). Leaves stock
+ * launcher and voice daemons (e.g. MicoLauncher / MiVpmService on LX04) untouched.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -16,9 +16,10 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
         try {
-            val launch = Intent(context, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
+            val launch =
+                Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
             context.startActivity(launch)
         } catch (_: Exception) {
             // Android 10+ may restrict background Activity start without SYSTEM_ALERT_WINDOW;

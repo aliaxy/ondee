@@ -17,9 +17,13 @@ enum class DisplayMode {
 
 sealed interface PanelEffect {
     data class ConnectHost(val hostId: String) : PanelEffect
+
     data object WakeScreen : PanelEffect
+
     data class KeepScreenOn(val enabled: Boolean) : PanelEffect
+
     data class SleepProbe(val active: Boolean) : PanelEffect
+
     data class ReportClientState(val page: PageState) : PanelEffect
 }
 
@@ -40,11 +44,14 @@ data class PanelState(
         get() = hostIds.any { hostStatuses[it] == HostStatus.ONLINE }
 
     val desiredClientPage: PageState
-        get() = when (displayMode) {
-            DisplayMode.SLEEPING -> PageState.ASLEEP
-            DisplayMode.STANDBY_CLOCK, DisplayMode.PAIRING -> PageState.CLOCK
-            DisplayMode.PANEL -> if (activePageIsLauncher) PageState.LAUNCHER else PageState.METRICS
-        }
+        get() =
+            when (displayMode) {
+                DisplayMode.SLEEPING -> PageState.ASLEEP
+                DisplayMode.STANDBY_CLOCK,
+                DisplayMode.PAIRING -> PageState.CLOCK
+                DisplayMode.PANEL ->
+                    if (activePageIsLauncher) PageState.LAUNCHER else PageState.METRICS
+            }
 }
 
 data class TransitionResult(
@@ -54,9 +61,9 @@ data class TransitionResult(
 )
 
 /**
- * Deterministic state machine governing multi-host selection, 15s auto-failover,
- * 5s standby clock entry, 10m auto-sleep (with optional always-on clock override),
- * and automatic wake when any paired host returns online.
+ * Deterministic state machine governing multi-host selection, 15s auto-failover, 5s standby clock
+ * entry, 10m auto-sleep (with optional always-on clock override), and automatic wake when any
+ * paired host returns online.
  */
 class PanelStateMachine(
     private val standbyDelayMs: Long = DEFAULT_STANDBY_DELAY_MS,
@@ -66,10 +73,11 @@ class PanelStateMachine(
     fun setHosts(current: PanelState, hostIds: List<String>, nowMs: Long): TransitionResult {
         val uniqueIds = hostIds.distinct()
         if (uniqueIds.isEmpty()) {
-            val next = PanelState(
-                keepClockAlwaysOn = current.keepClockAlwaysOn,
-                displayMode = DisplayMode.PAIRING,
-            )
+            val next =
+                PanelState(
+                    keepClockAlwaysOn = current.keepClockAlwaysOn,
+                    displayMode = DisplayMode.PAIRING,
+                )
             return finalize(current, next, emptyList(), nowMs)
         }
 
@@ -79,15 +87,21 @@ class PanelStateMachine(
             } else {
                 uniqueIds.first()
             }
-        val statuses = uniqueIds.associateWith { id -> current.hostStatuses[id] ?: HostStatus.OFFLINE }
+        val statuses = uniqueIds.associateWith { id ->
+            current.hostStatuses[id] ?: HostStatus.OFFLINE
+        }
         val activeChanged = activeId != current.activeHostId
-        val next = current.copy(
-            hostIds = uniqueIds,
-            activeHostId = activeId,
-            hostStatuses = statuses,
-            displayMode = if (current.displayMode == DisplayMode.PAIRING) DisplayMode.PANEL else current.displayMode,
-            activeHostOfflineSinceMs = if (activeChanged) null else current.activeHostOfflineSinceMs,
-        )
+        val next =
+            current.copy(
+                hostIds = uniqueIds,
+                activeHostId = activeId,
+                hostStatuses = statuses,
+                displayMode =
+                    if (current.displayMode == DisplayMode.PAIRING) DisplayMode.PANEL
+                    else current.displayMode,
+                activeHostOfflineSinceMs =
+                    if (activeChanged) null else current.activeHostOfflineSinceMs,
+            )
         val extra = if (activeChanged) listOf(PanelEffect.ConnectHost(activeId)) else emptyList()
         return evaluate(current, next, extra, nowMs)
     }
@@ -96,11 +110,13 @@ class PanelStateMachine(
         if (hostId !in current.hostIds) {
             return TransitionResult(current, emptyList(), nextTickAtMs(current))
         }
-        val next = current.copy(
-            activeHostId = hostId,
-            displayMode = DisplayMode.PANEL,
-            activeHostOfflineSinceMs = if (current.hostStatuses[hostId] == HostStatus.ONLINE) null else nowMs,
-        )
+        val next =
+            current.copy(
+                activeHostId = hostId,
+                displayMode = DisplayMode.PANEL,
+                activeHostOfflineSinceMs =
+                    if (current.hostStatuses[hostId] == HostStatus.ONLINE) null else nowMs,
+            )
         return evaluate(current, next, listOf(PanelEffect.ConnectHost(hostId)), nowMs)
     }
 
@@ -124,7 +140,10 @@ class PanelStateMachine(
             if (current.displayMode == DisplayMode.SLEEPING) {
                 extra.add(PanelEffect.WakeScreen)
             }
-            if (current.displayMode == DisplayMode.STANDBY_CLOCK || current.displayMode == DisplayMode.SLEEPING) {
+            if (
+                current.displayMode == DisplayMode.STANDBY_CLOCK ||
+                    current.displayMode == DisplayMode.SLEEPING
+            ) {
                 next = next.copy(displayMode = DisplayMode.PANEL, allOfflineSinceMs = null)
                 if (next.activeHostId != hostId && next.activeHostStatus != HostStatus.ONLINE) {
                     next = next.copy(activeHostId = hostId, activeHostOfflineSinceMs = null)
@@ -134,11 +153,15 @@ class PanelStateMachine(
         }
 
         if (hostId == next.activeHostId) {
-            next = when (status) {
-                HostStatus.ONLINE -> next.copy(activeHostOfflineSinceMs = null)
-                HostStatus.CONNECTING, HostStatus.OFFLINE ->
-                    if (next.activeHostOfflineSinceMs == null) next.copy(activeHostOfflineSinceMs = nowMs) else next
-            }
+            next =
+                when (status) {
+                    HostStatus.ONLINE -> next.copy(activeHostOfflineSinceMs = null)
+                    HostStatus.CONNECTING,
+                    HostStatus.OFFLINE ->
+                        if (next.activeHostOfflineSinceMs == null)
+                            next.copy(activeHostOfflineSinceMs = nowMs)
+                        else next
+                }
         }
 
         return evaluate(current, next, extra, nowMs)
@@ -175,7 +198,12 @@ class PanelStateMachine(
         nowMs: Long,
     ): TransitionResult {
         if (candidate.hostIds.isEmpty()) {
-            return finalize(previous, candidate.copy(displayMode = DisplayMode.PAIRING), initialEffects, nowMs)
+            return finalize(
+                previous,
+                candidate.copy(displayMode = DisplayMode.PAIRING),
+                initialEffects,
+                nowMs,
+            )
         }
 
         var next = candidate
@@ -191,16 +219,18 @@ class PanelStateMachine(
         // Auto-failover if active host has been disconnected > 15s and another host is online.
         val activeOfflineSince = next.activeHostOfflineSinceMs
         if (activeOfflineSince != null && nowMs - activeOfflineSince >= failoverDelayMs) {
-            val fallback = next.hostIds.firstOrNull { id ->
-                id != next.activeHostId && next.hostStatuses[id] == HostStatus.ONLINE
-            }
+            val fallback =
+                next.hostIds.firstOrNull { id ->
+                    id != next.activeHostId && next.hostStatuses[id] == HostStatus.ONLINE
+                }
             if (fallback != null) {
-                next = next.copy(
-                    activeHostId = fallback,
-                    activeHostOfflineSinceMs = null,
-                    displayMode = DisplayMode.PANEL,
-                    allOfflineSinceMs = null,
-                )
+                next =
+                    next.copy(
+                        activeHostId = fallback,
+                        activeHostOfflineSinceMs = null,
+                        displayMode = DisplayMode.PANEL,
+                        allOfflineSinceMs = null,
+                    )
                 effects.add(PanelEffect.ConnectHost(fallback))
             }
         }
@@ -208,18 +238,22 @@ class PanelStateMachine(
         // Track all-hosts-offline timer for 5s standby clock and 10m auto-sleep.
         if (next.anyHostOnline) {
             next = next.copy(allOfflineSinceMs = null)
-            if (next.displayMode == DisplayMode.STANDBY_CLOCK || next.displayMode == DisplayMode.SLEEPING) {
+            if (
+                next.displayMode == DisplayMode.STANDBY_CLOCK ||
+                    next.displayMode == DisplayMode.SLEEPING
+            ) {
                 next = next.copy(displayMode = DisplayMode.PANEL)
             }
         } else {
             val since = next.allOfflineSinceMs ?: nowMs
             next = next.copy(allOfflineSinceMs = since)
             val elapsed = nowMs - since
-            val targetMode = when {
-                !next.keepClockAlwaysOn && elapsed >= sleepDelayMs -> DisplayMode.SLEEPING
-                elapsed >= standbyDelayMs -> DisplayMode.STANDBY_CLOCK
-                else -> DisplayMode.PANEL
-            }
+            val targetMode =
+                when {
+                    !next.keepClockAlwaysOn && elapsed >= sleepDelayMs -> DisplayMode.SLEEPING
+                    elapsed >= standbyDelayMs -> DisplayMode.STANDBY_CLOCK
+                    else -> DisplayMode.PANEL
+                }
             next = next.copy(displayMode = targetMode)
         }
 
@@ -263,9 +297,10 @@ class PanelStateMachine(
 
         val activeOfflineSince = state.activeHostOfflineSinceMs
         if (activeOfflineSince != null && state.hostIds.size > 1) {
-            val hasOnlineFallback = state.hostIds.any { id ->
-                id != state.activeHostId && state.hostStatuses[id] == HostStatus.ONLINE
-            }
+            val hasOnlineFallback =
+                state.hostIds.any { id ->
+                    id != state.activeHostId && state.hostStatuses[id] == HostStatus.ONLINE
+                }
             if (hasOnlineFallback) {
                 candidates.add(activeOfflineSince + failoverDelayMs)
             }
@@ -279,7 +314,8 @@ class PanelStateMachine(
                     if (!state.keepClockAlwaysOn) {
                         candidates.add(allOfflineSince + sleepDelayMs)
                     }
-                DisplayMode.SLEEPING, DisplayMode.PAIRING -> Unit
+                DisplayMode.SLEEPING,
+                DisplayMode.PAIRING -> Unit
             }
         }
 

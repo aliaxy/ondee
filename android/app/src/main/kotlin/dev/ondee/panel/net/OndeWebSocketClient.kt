@@ -15,8 +15,8 @@ import javax.net.ssl.SSLSocket
 class UnauthorizedWebSocketException(message: String) : IOException(message)
 
 /**
- * Minimal RFC 6455 WSS client directly on top of a leaf-certificate-pinned [SSLSocket].
- * Runs its blocking read loop on the caller-supplied thread; [sendText] and [close] are thread-safe.
+ * Minimal RFC 6455 WSS client directly on top of a leaf-certificate-pinned [SSLSocket]. Runs its
+ * blocking read loop on the caller-supplied thread; [sendText] and [close] are thread-safe.
  */
 class OndeWebSocketClient(
     private val host: String,
@@ -28,23 +28,24 @@ class OndeWebSocketClient(
 ) {
     interface Listener {
         fun onOpen()
+
         fun onTextMessage(text: String)
+
         fun onClosed(reason: String)
+
         fun onFailure(error: Throwable)
     }
 
     private val writeLock = Any()
     private val closed = AtomicBoolean(false)
 
-    @Volatile
-    private var socket: SSLSocket? = null
+    @Volatile private var socket: SSLSocket? = null
 
-    @Volatile
-    private var output: BufferedOutputStream? = null
+    @Volatile private var output: BufferedOutputStream? = null
 
     /**
-     * Connects, completes TLS pinning + HTTP/1.1 WebSocket Upgrade, notifies [Listener.onOpen],
-     * and blocks in the RFC 6455 frame read loop until closed or an I/O error occurs.
+     * Connects, completes TLS pinning + HTTP/1.1 WebSocket Upgrade, notifies [Listener.onOpen], and
+     * blocks in the RFC 6455 frame read loop until closed or an I/O error occurs.
      */
     fun connectAndRun(listener: Listener) {
         var opened = false
@@ -52,12 +53,13 @@ class OndeWebSocketClient(
             val pinned = TlsPinning.createPinnedConfig(fingerprint)
             val rawSocket = Socket()
             rawSocket.connect(InetSocketAddress(host, port), connectTimeoutMs)
-            val sslSocket = pinned.sslContext.socketFactory.createSocket(
-                rawSocket,
-                host,
-                port,
-                true,
-            ) as SSLSocket
+            val sslSocket =
+                pinned.sslContext.socketFactory.createSocket(
+                    rawSocket,
+                    host,
+                    port,
+                    true,
+                ) as SSLSocket
             TlsPinning.configureTls12Plus(sslSocket)
             sslSocket.soTimeout = connectTimeoutMs
             sslSocket.tcpNoDelay = true
@@ -113,7 +115,12 @@ class OndeWebSocketClient(
             val out = output
             if (out != null) {
                 synchronized(writeLock) {
-                    WebSocketFraming.writeFrame(out, WebSocketFraming.OPCODE_CLOSE, ByteArray(0), mask = true)
+                    WebSocketFraming.writeFrame(
+                        out,
+                        WebSocketFraming.OPCODE_CLOSE,
+                        ByteArray(0),
+                        mask = true,
+                    )
                 }
             }
         } catch (_: Exception) {
@@ -126,21 +133,22 @@ class OndeWebSocketClient(
     private fun performHandshake(input: InputStream, out: BufferedOutputStream) {
         val wsKey = WebSocketFraming.generateWebSocketKey()
         val formattedHost = if (host.contains(':') && !host.startsWith('[')) "[$host]" else host
-        val request = buildString(256) {
-            append("GET /api/v1/ws HTTP/1.1\r\n")
-            append("Host: ").append(formattedHost).append(':').append(port).append("\r\n")
-            append("Upgrade: websocket\r\n")
-            append("Connection: Upgrade\r\n")
-            append("Authorization: Bearer ").append(token).append("\r\n")
-            append("Sec-WebSocket-Key: ").append(wsKey).append("\r\n")
-            append("Sec-WebSocket-Version: 13\r\n")
-            append("\r\n")
-        }
+        val request =
+            buildString(256) {
+                append("GET /api/v1/ws HTTP/1.1\r\n")
+                append("Host: ").append(formattedHost).append(':').append(port).append("\r\n")
+                append("Upgrade: websocket\r\n")
+                append("Connection: Upgrade\r\n")
+                append("Authorization: Bearer ").append(token).append("\r\n")
+                append("Sec-WebSocket-Key: ").append(wsKey).append("\r\n")
+                append("Sec-WebSocket-Version: 13\r\n")
+                append("\r\n")
+            }
         out.write(request.toByteArray(Charsets.US_ASCII))
         out.flush()
 
-        val statusLine = readHeaderLine(input)
-            ?: throw EOFException("Empty response during WebSocket handshake")
+        val statusLine =
+            readHeaderLine(input) ?: throw EOFException("Empty response during WebSocket handshake")
         val statusCode = parseStatusCode(statusLine)
         if (statusCode == 401 || statusCode == 403) {
             throw UnauthorizedWebSocketException("WebSocket rejected: $statusLine")
@@ -195,7 +203,9 @@ class OndeWebSocketClient(
                 }
                 WebSocketFraming.OPCODE_CONTINUATION -> {
                     val buf = textBuffer ?: continue
-                    if (buf.size() + frame.payload.size > WebSocketFraming.DEFAULT_MAX_PAYLOAD_BYTES) {
+                    if (
+                        buf.size() + frame.payload.size > WebSocketFraming.DEFAULT_MAX_PAYLOAD_BYTES
+                    ) {
                         throw IOException("Fragmented WebSocket message exceeded size limit")
                     }
                     buf.write(frame.payload)
@@ -214,8 +224,7 @@ class OndeWebSocketClient(
                     if (closed.compareAndSet(false, true)) {
                         try {
                             sendFrame(WebSocketFraming.OPCODE_CLOSE, ByteArray(0))
-                        } catch (_: Exception) {
-                        }
+                        } catch (_: Exception) {}
                         listener.onClosed("server_close")
                     }
                     return
@@ -245,8 +254,7 @@ class OndeWebSocketClient(
         output = null
         try {
             s?.close()
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
     }
 
     private fun readHeaderLine(input: InputStream): String? {
@@ -258,11 +266,12 @@ class OndeWebSocketClient(
             }
             if (b == '\n'.code) {
                 val bytes = buf.toByteArray()
-                val end = if (bytes.isNotEmpty() && bytes[bytes.size - 1] == '\r'.code.toByte()) {
-                    bytes.size - 1
-                } else {
-                    bytes.size
-                }
+                val end =
+                    if (bytes.isNotEmpty() && bytes[bytes.size - 1] == '\r'.code.toByte()) {
+                        bytes.size - 1
+                    } else {
+                        bytes.size
+                    }
                 return String(bytes, 0, end, Charsets.US_ASCII)
             }
             if (buf.size() >= MAX_HEADER_LINE_BYTES) {

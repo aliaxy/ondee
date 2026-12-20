@@ -1,13 +1,13 @@
 package dev.ondee.panel.net
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 
 class WebSocketFramingTest {
     @Test
@@ -47,7 +47,10 @@ class WebSocketFramingTest {
         val out = ByteArrayOutputStream()
         WebSocketFraming.writeFrame(out, WebSocketFraming.OPCODE_TEXT, payload, mask = false)
         try {
-            WebSocketFraming.readFrame(ByteArrayInputStream(out.toByteArray()), maxPayloadBytes = 1024)
+            WebSocketFraming.readFrame(
+                ByteArrayInputStream(out.toByteArray()),
+                maxPayloadBytes = 1024,
+            )
             fail("Expected IOException for oversized payload")
         } catch (_: IOException) {
             // Expected

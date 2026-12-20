@@ -17,9 +17,10 @@ class ProtocolCodecTest {
         assertEquals("ondee.discover", discoverObj.getString("type"))
         assertEquals(1, discoverObj.getInt("v"))
 
-        val announce = ProtocolCodec.decodeAnnounce(
-            """{"type":"ondee.announce","v":1,"host_id":"h-1","name":"ALIAXY-WIN10","os":"windows","port":9091,"fp":"$validFp"}""",
-        )
+        val announce =
+            ProtocolCodec.decodeAnnounce(
+                """{"type":"ondee.announce","v":1,"host_id":"h-1","name":"ALIAXY-WIN10","os":"windows","port":9091,"fp":"$validFp"}"""
+            )
         assertNotNull(announce)
         assertEquals("h-1", announce!!.hostId)
         assertEquals("ALIAXY-WIN10", announce.name)
@@ -28,27 +29,42 @@ class ProtocolCodecTest {
         assertEquals(validFp, announce.fingerprint)
 
         // Wrong version or short fingerprint rejected.
-        assertNull(ProtocolCodec.decodeAnnounce("""{"type":"ondee.announce","v":2,"host_id":"h-1","fp":"$validFp"}"""))
-        assertNull(ProtocolCodec.decodeAnnounce("""{"type":"ondee.announce","v":1,"host_id":"h-1","fp":"short"}"""))
+        assertNull(
+            ProtocolCodec.decodeAnnounce(
+                """{"type":"ondee.announce","v":2,"host_id":"h-1","fp":"$validFp"}"""
+            )
+        )
+        assertNull(
+            ProtocolCodec.decodeAnnounce(
+                """{"type":"ondee.announce","v":1,"host_id":"h-1","fp":"short"}"""
+            )
+        )
     }
 
     @Test
     fun pairingAndActionCodecs() {
-        val reqJson = JSONObject(
-            ProtocolCodec.encodePairRequest(
-                PairRequest(deviceId = "dev-1", deviceName = "Xiaomi LX04", clientNonce = "cn-12345678"),
-            ),
-        )
+        val reqJson =
+            JSONObject(
+                ProtocolCodec.encodePairRequest(
+                    PairRequest(
+                        deviceId = "dev-1",
+                        deviceName = "Xiaomi LX04",
+                        clientNonce = "cn-12345678",
+                    )
+                )
+            )
         assertEquals("dev-1", reqJson.getString("device_id"))
         assertEquals("Xiaomi LX04", reqJson.getString("device_name"))
         assertEquals("cn-12345678", reqJson.getString("client_nonce"))
 
-        val pairResp = ProtocolCodec.decodePairResponse("""{"request_id":"r-1","server_nonce":"sn-1234"}""")
+        val pairResp =
+            ProtocolCodec.decodePairResponse("""{"request_id":"r-1","server_nonce":"sn-1234"}""")
         assertEquals(PairResponse("r-1", "sn-1234"), pairResp)
 
-        val status = ProtocolCodec.decodePairStatus(
-            """{"status":"approved","host_id":"h-1","host_name":"MAC","os":"darwin","token":"tok-abc"}""",
-        )
+        val status =
+            ProtocolCodec.decodePairStatus(
+                """{"status":"approved","host_id":"h-1","host_name":"MAC","os":"darwin","token":"tok-abc"}"""
+            )
         assertEquals(PairStatus.APPROVED, status!!.status)
         assertEquals("tok-abc", status.token)
         assertEquals("MAC", status.hostName)
@@ -74,20 +90,22 @@ class ProtocolCodecTest {
         val pingObj = JSONObject(ProtocolCodec.encodePing())
         assertEquals("ping", pingObj.getString("type"))
 
-        val layoutMsg = ProtocolCodec.decodeServerMessage(
-            """{
+        val layoutMsg =
+            ProtocolCodec.decodeServerMessage(
+                """{
                 "type":"layout","rev":3,
                 "host":{"id":"h-1","name":"ALIAXY-WIN10","os":"windows"},
                 "actions":[{"id":"vscode","label":"VS Code","icon":"a1b2c3d4","color":"#007ACC"}]
-            }""",
-        ) as ServerMessage.Layout
+            }"""
+            ) as ServerMessage.Layout
         assertEquals(3L, layoutMsg.rev)
         assertEquals("ALIAXY-WIN10", layoutMsg.host.name)
         assertEquals(1, layoutMsg.actions.size)
         assertEquals("a1b2c3d4", layoutMsg.actions[0].icon)
 
-        val frameMsg = ProtocolCodec.decodeServerMessage(
-            """{
+        val frameMsg =
+            ProtocolCodec.decodeServerMessage(
+                """{
                 "type":"frame","rev":12,"ts":1734567890,
                 "widgets":[
                     {"id":"cpu","kind":"metric","label":"CPU","value":"34","unit":"%","sub":"62°C","progress":0.34,"level":"ok"},
@@ -96,8 +114,8 @@ class ProtocolCodecTest {
                     {"id":"note","kind":"text","label":"WEATHER","body":"Clear 18°C","level":"warn"},
                     {"id":"future","kind":"sparkline","label":"IGNORED"}
                 ]
-            }""",
-        ) as ServerMessage.Frame
+            }"""
+            ) as ServerMessage.Frame
         assertEquals(12L, frameMsg.rev)
         assertEquals(4, frameMsg.widgets.size)
         assertEquals(0.34f, frameMsg.widgets[0].progress!!, 0.0001f)
@@ -108,10 +126,14 @@ class ProtocolCodecTest {
         assertEquals(WidgetKind.TEXT, frameMsg.widgets[3].kind)
         assertEquals("Clear 18°C", frameMsg.widgets[3].body)
 
-        val pong = ProtocolCodec.decodeServerMessage("""{"type":"pong","ts":1734567899}""") as ServerMessage.Pong
+        val pong =
+            ProtocolCodec.decodeServerMessage("""{"type":"pong","ts":1734567899}""")
+                as ServerMessage.Pong
         assertEquals(1734567899L, pong.ts)
 
-        val unknown = ProtocolCodec.decodeServerMessage("""{"type":"future.event"}""") as ServerMessage.Unknown
+        val unknown =
+            ProtocolCodec.decodeServerMessage("""{"type":"future.event"}""")
+                as ServerMessage.Unknown
         assertEquals("future.event", unknown.type)
         assertNull(ProtocolCodec.decodeServerMessage("not-json"))
     }

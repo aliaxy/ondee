@@ -7,9 +7,9 @@ import dev.ondee.panel.protocol.MetricLevel
 import dev.ondee.panel.state.HostStatus
 
 /**
- * ondée visual tokens: calm rain-night slate, moonlight white typography,
- * clear-sky blue normal state, dawn-amber warning, restrained coral critical,
- * and pure-black low-glare standby clock. Zero blur, zero drop-shadow.
+ * ondée visual tokens: calm rain-night slate, moonlight white typography, clear-sky blue normal
+ * state, dawn-amber warning, restrained coral critical, and pure-black low-glare standby clock.
+ * Zero blur, zero drop-shadow.
  */
 object OndeeTheme {
     const val BG = 0xFF0B0E14.toInt()

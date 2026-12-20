@@ -5,10 +5,7 @@ import org.json.JSONObject
 
 object ProtocolCodec {
     fun encodeDiscover(): String =
-        JSONObject()
-            .put("type", "ondee.discover")
-            .put("v", ProtocolConstants.VERSION)
-            .toString()
+        JSONObject().put("type", "ondee.discover").put("v", ProtocolConstants.VERSION).toString()
 
     fun decodeAnnounce(raw: String): AnnounceMessage? {
         val obj = parseObject(raw) ?: return null
@@ -59,9 +56,7 @@ object ProtocolCodec {
     }
 
     fun encodeActionExec(actionId: String): String =
-        JSONObject()
-            .put("action_id", actionId)
-            .toString()
+        JSONObject().put("action_id", actionId).toString()
 
     fun decodeActionExec(raw: String): ActionExecResponse? {
         val obj = parseObject(raw) ?: return null
@@ -74,15 +69,9 @@ object ProtocolCodec {
     }
 
     fun encodeClientState(page: PageState): String =
-        JSONObject()
-            .put("type", "client.state")
-            .put("page", page.wireValue)
-            .toString()
+        JSONObject().put("type", "client.state").put("page", page.wireValue).toString()
 
-    fun encodePing(): String =
-        JSONObject()
-            .put("type", "ping")
-            .toString()
+    fun encodePing(): String = JSONObject().put("type", "ping").toString()
 
     fun decodeServerMessage(raw: String): ServerMessage? {
         val obj = parseObject(raw) ?: return null
@@ -97,11 +86,12 @@ object ProtocolCodec {
 
     private fun decodeLayout(obj: JSONObject): ServerMessage.Layout? {
         val hostObj = obj.optJSONObject("host") ?: return null
-        val host = HostInfo(
-            id = hostObj.optString("id").trim(),
-            name = hostObj.optString("name").trim(),
-            os = hostObj.optString("os").trim(),
-        )
+        val host =
+            HostInfo(
+                id = hostObj.optString("id").trim(),
+                name = hostObj.optString("name").trim(),
+                os = hostObj.optString("os").trim(),
+            )
         val actions = decodeActions(obj.optJSONArray("actions"))
         return ServerMessage.Layout(
             rev = obj.optLong("rev", 0L),
@@ -172,7 +162,7 @@ object ProtocolCodec {
                     label = label,
                     icon = item.optString("icon").trim(),
                     color = item.optString("color").trim(),
-                ),
+                )
             )
         }
         return out

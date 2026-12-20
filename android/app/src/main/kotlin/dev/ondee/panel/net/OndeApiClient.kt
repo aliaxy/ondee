@@ -26,8 +26,8 @@ class ApiException(
 ) : IOException(message)
 
 /**
- * Zero-dependency HTTPS client over Android's native HttpsURLConnection (Conscrypt/BoringSSL)
- * with strict leaf-certificate DER SHA-256 pinning.
+ * Zero-dependency HTTPS client over Android's native HttpsURLConnection (Conscrypt/BoringSSL) with
+ * strict leaf-certificate DER SHA-256 pinning.
  */
 class OndeApiClient(
     private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
@@ -66,10 +66,13 @@ class OndeApiClient(
             if (code !in 200..299) {
                 throw ApiException(code, extractErrorMessage(respText, "HTTP $code"))
             }
-            val parsed = ProtocolCodec.decodePairResponse(respText)
-                ?: throw IOException("Malformed pair response")
-            val fp = expectedFingerprint ?: capturedConfig?.capturedFingerprint
-                ?: throw IOException("Missing peer TLS fingerprint")
+            val parsed =
+                ProtocolCodec.decodePairResponse(respText)
+                    ?: throw IOException("Malformed pair response")
+            val fp =
+                expectedFingerprint
+                    ?: capturedConfig?.capturedFingerprint
+                    ?: throw IOException("Missing peer TLS fingerprint")
             return PairStartResult(response = parsed, fingerprint = fp)
         } finally {
             conn.disconnect()
@@ -84,7 +87,8 @@ class OndeApiClient(
     ): PairStatusResponse {
         val encodedId = URLEncoder.encode(requestId, "UTF-8")
         val url = buildUrl(host, port, "/api/v1/pair/status?request_id=$encodedId")
-        val conn = openPinnedConnection(url, method = "GET", fingerprint = fingerprint, token = null)
+        val conn =
+            openPinnedConnection(url, method = "GET", fingerprint = fingerprint, token = null)
         try {
             val code = conn.responseCode
             val respText = readResponseText(conn, code)
@@ -104,7 +108,13 @@ class OndeApiClient(
 
         for (address in host.addresses) {
             val url = buildUrl(address, host.port, "/api/v1/actions/exec")
-            val conn = openPinnedConnection(url, method = "POST", fingerprint = host.fingerprint, token = host.token)
+            val conn =
+                openPinnedConnection(
+                    url,
+                    method = "POST",
+                    fingerprint = host.fingerprint,
+                    token = host.token,
+                )
             try {
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 conn.doOutput = true
@@ -117,7 +127,10 @@ class OndeApiClient(
                     return parsed
                 }
                 if (code !in 200..299) {
-                    return ActionExecResponse(ok = false, error = extractErrorMessage(respText, "HTTP $code"))
+                    return ActionExecResponse(
+                        ok = false,
+                        error = extractErrorMessage(respText, "HTTP $code"),
+                    )
                 }
                 return ActionExecResponse(ok = false, error = "Malformed response")
             } catch (e: IOException) {
@@ -133,7 +146,13 @@ class OndeApiClient(
         if (!isSafeIconHash(iconHash)) return null
         for (address in host.addresses) {
             val url = buildUrl(address, host.port, "/api/v1/icons/$iconHash.png")
-            val conn = openPinnedConnection(url, method = "GET", fingerprint = host.fingerprint, token = host.token)
+            val conn =
+                openPinnedConnection(
+                    url,
+                    method = "GET",
+                    fingerprint = host.fingerprint,
+                    token = host.token,
+                )
             try {
                 val code = conn.responseCode
                 if (code == 404) return null
@@ -150,7 +169,11 @@ class OndeApiClient(
         return null
     }
 
-    fun probeTcpReachable(address: String, port: Int, timeoutMs: Int = DEFAULT_PROBE_TIMEOUT_MS): Boolean =
+    fun probeTcpReachable(
+        address: String,
+        port: Int,
+        timeoutMs: Int = DEFAULT_PROBE_TIMEOUT_MS,
+    ): Boolean =
         try {
             Socket().use { socket ->
                 socket.connect(InetSocketAddress(address, port), timeoutMs)
@@ -224,7 +247,10 @@ class OndeApiClient(
     }
 
     private fun isSafeIconHash(hash: String): Boolean =
-        hash.length in 6..128 && hash.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == '_' || it == '-' }
+        hash.length in 6..128 &&
+            hash.all {
+                it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == '_' || it == '-'
+            }
 
     companion object {
         const val DEFAULT_CONNECT_TIMEOUT_MS = 4_000

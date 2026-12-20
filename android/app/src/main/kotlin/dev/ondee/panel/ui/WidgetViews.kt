@@ -21,18 +21,18 @@ import dev.ondee.panel.protocol.MetricLevel
 import dev.ondee.panel.protocol.Widget
 import dev.ondee.panel.protocol.WidgetKind
 
-/**
- * Zero-allocation Canvas horizontal rounded progress bar.
- */
+/** Zero-allocation Canvas horizontal rounded progress bar. */
 class MetricProgressBar(context: Context) : View(context) {
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = OndeeTheme.TRACK
-        style = Paint.Style.FILL
-    }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = OndeeTheme.LEVEL_OK
-        style = Paint.Style.FILL
-    }
+    private val trackPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OndeeTheme.TRACK
+            style = Paint.Style.FILL
+        }
+    private val fillPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OndeeTheme.LEVEL_OK
+            style = Paint.Style.FILL
+        }
     private val rect = RectF()
     private var progress = 0f
 
@@ -64,8 +64,8 @@ interface WidgetBindable {
 }
 
 /**
- * Native 'metric' primitive card: label + sub on top, large tabular value + unit in middle,
- * crisp horizontal rounded progress bar on bottom.
+ * Native 'metric' primitive card: label + sub on top, large tabular value + unit in middle, crisp
+ * horizontal rounded progress bar on bottom.
  */
 class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
@@ -82,26 +82,32 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         setPadding(padH, padV, padH, padV)
 
         // Header row: label (left) + sub (right)
-        val header = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        labelView = TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        subView = TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11.5f else 13f)
-            fontFeatureSettings = "tnum"
-            gravity = Gravity.END
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        header.addView(labelView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        val header =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        labelView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        subView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11.5f else 13f)
+                fontFeatureSettings = "tnum"
+                gravity = Gravity.END
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        header.addView(
+            labelView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
         header.addView(
             subView,
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -111,27 +117,33 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Middle value row (takes remaining vertical space, baseline aligned)
-        val valueRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.BOTTOM
-        }
-        valueView = TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 36f else 42f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            fontFeatureSettings = "tnum"
-            includeFontPadding = false
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        unitView = TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            includeFontPadding = false
-            maxLines = 1
-        }
-        valueRow.addView(valueView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        val valueRow =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.BOTTOM
+            }
+        valueView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 36f else 42f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        unitView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                includeFontPadding = false
+                maxLines = 1
+            }
+        valueRow.addView(
+            valueView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
         valueRow.addView(
             unitView,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
@@ -145,9 +157,10 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         progressBar = MetricProgressBar(context)
         addView(
             progressBar,
-            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, if (compact) 6f else 7f)).apply {
-                topMargin = OndeeTheme.dp(context, if (compact) 6f else 8f)
-            },
+            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, if (compact) 6f else 7f))
+                .apply {
+                    topMargin = OndeeTheme.dp(context, if (compact) 6f else 8f)
+                },
         )
     }
 
@@ -158,11 +171,12 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
         unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
 
-        val valueColor = when (widget.level) {
-            MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
-            MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
-            MetricLevel.OK -> OndeeTheme.TEXT_PRIMARY
-        }
+        val valueColor =
+            when (widget.level) {
+                MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
+                MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
+                MetricLevel.OK -> OndeeTheme.TEXT_PRIMARY
+            }
         if (valueView.currentTextColor != valueColor) {
             valueView.setTextColor(valueColor)
         }
@@ -177,9 +191,7 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
     }
 }
 
-/**
- * Native 'stat_pair' primitive card (e.g. NET live download/upload).
- */
+/** Native 'stat_pair' primitive card (e.g. NET live download/upload). */
 class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val aLabelView: TextView
@@ -194,18 +206,20 @@ class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(contex
         val padV = OndeeTheme.dp(context, if (compact) 8f else 11f)
         setPadding(padH, padV, padH, padV)
 
-        labelView = TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            maxLines = 1
-        }
+        labelView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+            }
         addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        val pairContainer = LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        val pairContainer =
+            LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
 
         val rowA = buildStatRow(context, compact, OndeeTheme.ACCENT_SKY)
         aLabelView = rowA.first
@@ -220,7 +234,10 @@ class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(contex
         val rowB = buildStatRow(context, compact, OndeeTheme.ACCENT_RAIN)
         bLabelView = rowB.first
         bValueView = rowB.second
-        pairContainer.addView(rowB.third, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        pairContainer.addView(
+            rowB.third,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+        )
 
         addView(pairContainer, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
     }
@@ -230,24 +247,27 @@ class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(contex
         compact: Boolean,
         arrowColor: Int,
     ): Triple<TextView, TextView, LinearLayout> {
-        val row = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val tag = TextView(context).apply {
-            setTextColor(arrowColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 18f else 21f)
-            typeface = Typeface.DEFAULT_BOLD
-            minWidth = OndeeTheme.dp(context, 20f)
-        }
-        val value = TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 19f else 22f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            fontFeatureSettings = "tnum"
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
+        val row =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        val tag =
+            TextView(context).apply {
+                setTextColor(arrowColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 18f else 21f)
+                typeface = Typeface.DEFAULT_BOLD
+                minWidth = OndeeTheme.dp(context, 20f)
+            }
+        val value =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 19f else 22f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
         row.addView(tag, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         row.addView(
             value,
@@ -267,9 +287,7 @@ class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(contex
     }
 }
 
-/**
- * Native 'text' primitive card (pushed alerts, notes, weather, quotas).
- */
+/** Native 'text' primitive card (pushed alerts, notes, weather, quotas). */
 class TextCardView(context: Context, compact: Boolean) : LinearLayout(context), WidgetBindable {
     private val dotView: View
     private val labelView: TextView
@@ -282,13 +300,15 @@ class TextCardView(context: Context, compact: Boolean) : LinearLayout(context), 
         val padV = OndeeTheme.dp(context, if (compact) 8f else 11f)
         setPadding(padH, padV, padH, padV)
 
-        val header = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        dotView = View(context).apply {
-            background = OndeeTheme.circleDrawable(OndeeTheme.LEVEL_OK)
-        }
+        val header =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        dotView =
+            View(context).apply {
+                background = OndeeTheme.circleDrawable(OndeeTheme.LEVEL_OK)
+            }
         val dotSize = OndeeTheme.dp(context, 7f)
         header.addView(
             dotView,
@@ -296,23 +316,25 @@ class TextCardView(context: Context, compact: Boolean) : LinearLayout(context), 
                 rightMargin = OndeeTheme.dp(context, 6f)
             },
         )
-        labelView = TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
+        labelView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
         header.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        bodyView = TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
-            maxLines = 3
-            ellipsize = TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        bodyView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
+                maxLines = 3
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_VERTICAL
+            }
         addView(
             bodyView,
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -328,9 +350,7 @@ class TextCardView(context: Context, compact: Boolean) : LinearLayout(context), 
     }
 }
 
-/**
- * Native 'action_grid' primitive card for pushed action widgets inside metric/pushed pages.
- */
+/** Native 'action_grid' primitive card for pushed action widgets inside metric/pushed pages. */
 class ActionGridCardView(
     context: Context,
     private val compact: Boolean,
@@ -346,19 +366,21 @@ class ActionGridCardView(
         val padV = OndeeTheme.dp(context, if (compact) 8f else 10f)
         setPadding(padH, padV, padH, padV)
 
-        labelView = TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
+        labelView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
         addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        buttonsRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        buttonsRow =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
         addView(
             buttonsRow,
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -372,34 +394,39 @@ class ActionGridCardView(
         buttonsRow.removeAllViews()
         val items = widget.items.take(4)
         for ((idx, item) in items.withIndex()) {
-            val btn = TextView(context).apply {
-                text = item.label
-                setTextColor(OndeeTheme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12.5f else 14f)
-                gravity = Gravity.CENTER
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                background = OndeeTheme.roundedCardDrawable(
-                    context = context,
-                    fillColor = OndeeTheme.SURFACE_ELEVATED,
-                    strokeColor = OndeeTheme.parseColorOrDefault(item.color, OndeeTheme.BORDER_ACTIVE),
-                    radiusDp = 7f,
-                )
-                val p = OndeeTheme.dp(context, 6f)
-                setPadding(p, p, p, p)
-                setOnClickListener { onActionClick(item) }
-            }
-            val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
-                if (idx > 0) leftMargin = OndeeTheme.dp(context, 6f)
-            }
+            val btn =
+                TextView(context).apply {
+                    text = item.label
+                    setTextColor(OndeeTheme.TEXT_PRIMARY)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12.5f else 14f)
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    background =
+                        OndeeTheme.roundedCardDrawable(
+                            context = context,
+                            fillColor = OndeeTheme.SURFACE_ELEVATED,
+                            strokeColor =
+                                OndeeTheme.parseColorOrDefault(
+                                    item.color,
+                                    OndeeTheme.BORDER_ACTIVE,
+                                ),
+                            radiusDp = 7f,
+                        )
+                    val p = OndeeTheme.dp(context, 6f)
+                    setPadding(p, p, p, p)
+                    setOnClickListener { onActionClick(item) }
+                }
+            val lp =
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (idx > 0) leftMargin = OndeeTheme.dp(context, 6f)
+                }
             buttonsRow.addView(btn, lp)
         }
     }
 }
 
-/**
- * Uniform fixed-grid ViewGroup for metric/pushed widgets with in-place diff updates.
- */
+/** Uniform fixed-grid ViewGroup for metric/pushed widgets with in-place diff updates. */
 class MetricsPageView(
     context: Context,
     private val onActionClick: (LayoutAction) -> Unit,
@@ -411,11 +438,12 @@ class MetricsPageView(
     private var padPx = OndeeTheme.dp(context, 8f)
     private var lastSignature: List<Pair<String, WidgetKind>> = emptyList()
 
-    private val emptyHint = TextView(context).apply {
-        setTextColor(OndeeTheme.TEXT_SECONDARY)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        gravity = Gravity.CENTER
-    }
+    private val emptyHint =
+        TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            gravity = Gravity.CENTER
+        }
 
     fun update(
         widgets: List<Widget>,
@@ -446,12 +474,14 @@ class MetricsPageView(
             removeAllViews()
             lastSignature = signature
             for (w in widgets) {
-                val card: View = when (w.kind) {
-                    WidgetKind.METRIC -> MetricCardView(context, compact)
-                    WidgetKind.STAT_PAIR -> StatPairCardView(context, compact)
-                    WidgetKind.TEXT -> TextCardView(context, compact)
-                    WidgetKind.ACTION_GRID -> ActionGridCardView(context, compact, onActionClick)
-                }
+                val card: View =
+                    when (w.kind) {
+                        WidgetKind.METRIC -> MetricCardView(context, compact)
+                        WidgetKind.STAT_PAIR -> StatPairCardView(context, compact)
+                        WidgetKind.TEXT -> TextCardView(context, compact)
+                        WidgetKind.ACTION_GRID ->
+                            ActionGridCardView(context, compact, onActionClick)
+                    }
                 (card as WidgetBindable).bind(w)
                 addView(card)
             }
@@ -509,8 +539,8 @@ class MetricsPageView(
 }
 
 /**
- * Single touch-friendly launcher button with cached 64x64 icon (or colored monogram fallback)
- * and instant hardware-accelerated press feedback.
+ * Single touch-friendly launcher button with cached 64x64 icon (or colored monogram fallback) and
+ * instant hardware-accelerated press feedback.
  */
 class ActionTileView(
     context: Context,
@@ -520,8 +550,15 @@ class ActionTileView(
 ) : LinearLayout(context) {
     private val iconImage: ImageView
     private val monogramView: TextView
-    private val normalBg = OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 10f)
-    private val pressedBg = OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE_PRESSED, OndeeTheme.ACCENT_MOON, 10f)
+    private val normalBg =
+        OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 10f)
+    private val pressedBg =
+        OndeeTheme.roundedCardDrawable(
+            context,
+            OndeeTheme.SURFACE_PRESSED,
+            OndeeTheme.ACCENT_MOON,
+            10f,
+        )
 
     init {
         orientation = VERTICAL
@@ -534,36 +571,41 @@ class ActionTileView(
         val iconBoxSize = OndeeTheme.dp(context, if (compact) 40f else 48f)
         val iconFrame = FrameLayout(context)
 
-        monogramView = TextView(context).apply {
-            text = action.label.trim().take(2).uppercase()
-            setTextColor(OndeeTheme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            background = OndeeTheme.roundedCardDrawable(
-                context = context,
-                fillColor = OndeeTheme.parseColorOrDefault(action.color, 0xFF1E3A5F.toInt()),
-                strokeColor = 0,
-                radiusDp = 10f,
-                strokeWidthDp = 0f,
-            )
-        }
-        iconImage = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            visibility = GONE
-        }
+        monogramView =
+            TextView(context).apply {
+                text = action.label.trim().take(2).uppercase()
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                gravity = Gravity.CENTER
+                background =
+                    OndeeTheme.roundedCardDrawable(
+                        context = context,
+                        fillColor =
+                            OndeeTheme.parseColorOrDefault(action.color, 0xFF1E3A5F.toInt()),
+                        strokeColor = 0,
+                        radiusDp = 10f,
+                        strokeWidthDp = 0f,
+                    )
+            }
+        iconImage =
+            ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                visibility = GONE
+            }
         iconFrame.addView(monogramView, FrameLayout.LayoutParams(iconBoxSize, iconBoxSize))
         iconFrame.addView(iconImage, FrameLayout.LayoutParams(iconBoxSize, iconBoxSize))
         addView(iconFrame, LayoutParams(iconBoxSize, iconBoxSize))
 
-        val labelView = TextView(context).apply {
-            text = action.label
-            setTextColor(OndeeTheme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
+        val labelView =
+            TextView(context).apply {
+                text = action.label
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
         addView(
             labelView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -592,7 +634,8 @@ class ActionTileView(
                 scaleX = 0.96f
                 scaleY = 0.96f
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
                 background = normalBg
                 scaleX = 1f
                 scaleY = 1f
@@ -602,9 +645,7 @@ class ActionTileView(
     }
 }
 
-/**
- * Uniform fixed-grid ViewGroup for launcher pages (4x2 on LX04, 5x2 medium, 6x3 tablet).
- */
+/** Uniform fixed-grid ViewGroup for launcher pages (4x2 on LX04, 5x2 medium, 6x3 tablet). */
 class LauncherPageView(
     context: Context,
     private val onTapAction: (LayoutAction) -> Unit,
