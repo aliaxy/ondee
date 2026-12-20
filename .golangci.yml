@@ -1,0 +1,63 @@
+%YAML 1.1
+---
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+linters:
+  default: standard
+  enable:
+  - durationcheck
+  - errname
+  - errorlint
+  - nilerr
+  - nilnil
+  - predeclared
+  - unconvert
+  - unparam
+  - bodyclose
+  - contextcheck
+  - fatcontext
+  - noctx
+  - gocritic
+  - gosec
+  - copyloopvar
+  - intrange
+  - misspell
+  - modernize
+  - nolintlint
+  - revive
+  exclusions:
+    generated: lax
+    presets:
+    - common-false-positives
+    - std-error-handling
+    rules:
+    - linters:
+      - bodyclose
+      - errcheck
+      - gosec
+      - noctx
+      - revive
+      path: _test\.go$
+  settings:
+    errcheck:
+      check-type-assertions: true
+    gocritic:
+      enabled-tags:
+      - diagnostic
+      - performance
+    gosec:
+      excludes:
+      - G104
+    govet:
+      enable:
+      - nilness
+      - unusedwrite
+    misspell:
+      locale: US
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+run:
+  relative-path-mode: gomod
+version: '2'

@@ -8,8 +8,6 @@ devenv.local.yaml
 .zed/settings.json
 .claude/settings.json
 .mcp.json
-.golangci.yml
-.detekt.yml
 biome.json
 local.properties
 .android/
