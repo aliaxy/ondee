@@ -41,7 +41,9 @@ Do **not** merge changes that violate these budgets without explicit user approv
 - Android shell (JDK + Android SDK + `adb`): `devenv --profile android shell`.
 - Stage new files with `git add -N` so `devenv` / `git-hooks` see them.
 - Keep `server/` and `android/` buildable with standard `go` and `./gradlew` for non-Nix contributors.
-- Never stage, commit, or push unless explicitly requested by the user.
+- After completing each cohesive logical part, immediately run its targeted tests/checks and create a clean atomic
+  commit (passing git-hooks).
+- Never `git push` or create/push release tags unless explicitly requested by the user.
 
 ## Reference Device (LX04)
 
