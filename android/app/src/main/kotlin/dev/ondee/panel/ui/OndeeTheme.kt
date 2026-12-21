@@ -2,7 +2,9 @@ package dev.ondee.panel.ui
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import dev.ondee.panel.protocol.MetricLevel
 import dev.ondee.panel.state.HostStatus
 
@@ -103,6 +105,69 @@ object OndeeTheme {
                 setStroke(dp(context, strokeWidthDp).coerceAtLeast(1), strokeColor)
             }
         }
+
+    /**
+     * Static frosted-glass tile drawable (subtle vertical tint gradient + delicate 1dp glass edge +
+     * top specular highlight). Zero runtime blur, zero per-frame allocations.
+     */
+    fun glassTileDrawable(
+        context: Context,
+        accentColor: Int?,
+        pressed: Boolean = false,
+        radiusDp: Float = 10f,
+    ): Drawable {
+        val baseTop = if (pressed) 0xFF253248.toInt() else 0xFF1D2638.toInt()
+        val baseBottom = if (pressed) 0xFF182132.toInt() else 0xFF121824.toInt()
+        val baseStroke = if (pressed) 0xFF476285.toInt() else 0xFF2B3850.toInt()
+
+        val topFill =
+            if (accentColor != null) {
+                blendColor(baseTop, accentColor, if (pressed) 0.28f else 0.18f)
+            } else {
+                baseTop
+            }
+        val bottomFill =
+            if (accentColor != null) {
+                blendColor(baseBottom, accentColor, if (pressed) 0.12f else 0.06f)
+            } else {
+                baseBottom
+            }
+        val strokeColor =
+            if (accentColor != null) {
+                blendColor(baseStroke, accentColor, if (pressed) 0.50f else 0.30f)
+            } else {
+                baseStroke
+            }
+
+        val radiusPx = dpF(context, radiusDp)
+        val strokePx = dp(context, 1f).coerceAtLeast(1)
+
+        val base =
+            GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(topFill, bottomFill),
+                )
+                .apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = radiusPx
+                    setStroke(strokePx, strokeColor)
+                }
+
+        val sheenTop = if (pressed) 0x22FFFFFF else 0x14FFFFFF
+        val sheen =
+            GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(sheenTop, 0x00FFFFFF),
+                )
+                .apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = (radiusPx - strokePx).coerceAtLeast(0f)
+                }
+
+        return LayerDrawable(arrayOf(base, sheen)).apply {
+            setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
+        }
+    }
 
     fun circleDrawable(color: Int): GradientDrawable =
         GradientDrawable().apply {

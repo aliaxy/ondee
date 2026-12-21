@@ -687,35 +687,8 @@ class ActionTileView(
     private val iconImage: ImageView
     private val monogramView: TextView
     private val accentColor = OndeeTheme.parseColorOrNull(action.color)
-    private val normalBg =
-        if (accentColor != null) {
-            OndeeTheme.roundedCardDrawable(
-                context = context,
-                fillColor = OndeeTheme.blendColor(OndeeTheme.SURFACE, accentColor, 0.16f),
-                strokeColor = OndeeTheme.blendColor(OndeeTheme.BORDER, accentColor, 0.72f),
-                radiusDp = 10f,
-                strokeWidthDp = 1.25f,
-            )
-        } else {
-            OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 10f)
-        }
-    private val pressedBg =
-        if (accentColor != null) {
-            OndeeTheme.roundedCardDrawable(
-                context = context,
-                fillColor = OndeeTheme.blendColor(OndeeTheme.SURFACE_PRESSED, accentColor, 0.28f),
-                strokeColor = accentColor,
-                radiusDp = 10f,
-                strokeWidthDp = 1.5f,
-            )
-        } else {
-            OndeeTheme.roundedCardDrawable(
-                context,
-                OndeeTheme.SURFACE_PRESSED,
-                OndeeTheme.ACCENT_MOON,
-                10f,
-            )
-        }
+    private val normalBg = OndeeTheme.glassTileDrawable(context, accentColor, pressed = false)
+    private val pressedBg = OndeeTheme.glassTileDrawable(context, accentColor, pressed = true)
 
     init {
         orientation = VERTICAL
@@ -749,10 +722,19 @@ class ActionTileView(
                     OndeeTheme.roundedCardDrawable(
                         context = context,
                         fillColor =
-                            OndeeTheme.parseColorOrDefault(action.color, 0xFF1E3A5F.toInt()),
-                        strokeColor = 0,
+                            OndeeTheme.blendColor(
+                                OndeeTheme.SURFACE_ELEVATED,
+                                accentColor ?: OndeeTheme.ACCENT_SKY,
+                                0.30f,
+                            ),
+                        strokeColor =
+                            OndeeTheme.blendColor(
+                                OndeeTheme.BORDER,
+                                accentColor ?: OndeeTheme.ACCENT_SKY,
+                                0.38f,
+                            ),
                         radiusDp = if (dense) 8f else 10f,
-                        strokeWidthDp = 0f,
+                        strokeWidthDp = 1f,
                     )
             }
         iconImage =
