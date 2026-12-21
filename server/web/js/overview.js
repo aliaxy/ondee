@@ -126,7 +126,8 @@ export function renderOverview(root, ctx) {
           <p class="hint">${esc(t("overview.livePulseHint"))}</p>
         </div>
         <div class="btn-group">
-          <button type="button" class="btn small primary" id="ov-go-monitor">${esc(t("overview.quickMonitor"))}</button>
+          <button type="button" class="btn small primary" id="ov-go-home">${esc(t("overview.quickHome"))}</button>
+          <button type="button" class="btn small" id="ov-go-monitor">${esc(t("overview.quickMonitor"))}</button>
           <button type="button" class="btn small" id="ov-go-launcher">${esc(t("overview.quickLauncher"))}</button>
         </div>
       </div>
@@ -171,6 +172,7 @@ export function renderOverview(root, ctx) {
     </section>
   `;
 
+  root.querySelector("#ov-go-home")?.addEventListener("click", () => navigate("home"));
   root.querySelector("#ov-go-monitor")?.addEventListener("click", () => navigate("monitor"));
   root.querySelector("#ov-go-launcher")?.addEventListener("click", () => navigate("launcher"));
   root.querySelector("#ov-go-devices")?.addEventListener("click", () => navigate("devices"));

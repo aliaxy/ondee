@@ -35,6 +35,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ kind, target }),
     }),
+  controlVolume: (payload) =>
+    requestJSON("/api/console/volume", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   setAutostart: (enabled) =>
     requestJSON("/api/console/autostart", { method: "PUT", body: JSON.stringify({ enabled }) }),
   diagnostics: () => requestJSON("/api/console/diagnostics"),

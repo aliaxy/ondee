@@ -1,12 +1,13 @@
 import { api } from "./js/api.js";
 import { renderDevices } from "./js/devices.js";
+import { patchHomePreview, renderHome } from "./js/home.js";
 import { getLang, setLang, t } from "./js/i18n.js";
 import { renderLauncher } from "./js/launcher.js";
 import { patchMonitorPreview, renderMonitor } from "./js/monitor.js";
 import { patchOverviewPulse, renderOverview } from "./js/overview.js";
 import { renderSettings } from "./js/settings.js";
 
-const ROUTES = ["overview", "monitor", "launcher", "devices", "settings"];
+const ROUTES = ["overview", "home", "monitor", "launcher", "devices", "settings"];
 
 const state = {
   route: "overview",
@@ -49,12 +50,18 @@ const el = {
   langToggle: document.getElementById("lang-toggle"),
   workspace: document.getElementById("workspace"),
   navPending: document.getElementById("nav-pending-badge"),
+  navHomeDirty: document.getElementById("nav-home-dirty"),
   navMonitorDirty: document.getElementById("nav-monitor-dirty"),
   navLauncherDirty: document.getElementById("nav-launcher-dirty"),
 };
 
 function deepClone(v) {
   return JSON.parse(JSON.stringify(v));
+}
+
+function isHomeDirty() {
+  if (!state.savedConfig || !state.draftConfig) return false;
+  return JSON.stringify(state.savedConfig.home) !== JSON.stringify(state.draftConfig.home);
 }
 
 function isMonitorDirty() {
@@ -126,6 +133,7 @@ function updateSidebarChrome() {
 
   el.navPending.hidden = state.pending.length === 0;
   el.navPending.textContent = String(state.pending.length);
+  if (el.navHomeDirty) el.navHomeDirty.hidden = !isHomeDirty();
   el.navMonitorDirty.hidden = !isMonitorDirty();
   el.navLauncherDirty.hidden = !isLauncherDirty();
 
@@ -135,7 +143,9 @@ function updateSidebarChrome() {
 }
 
 function reconcilePreviewStream() {
-  const needPreview = (state.route === "overview" || state.route === "monitor") && !document.hidden;
+  const needPreview =
+    (state.route === "overview" || state.route === "home" || state.route === "monitor") &&
+    !document.hidden;
   el.previewPill.hidden = !needPreview;
 
   if (needPreview && !previewES) {
@@ -148,6 +158,8 @@ function reconcilePreviewStream() {
       }
       if (state.route === "overview") {
         patchOverviewPulse(el.workspace, state.preview, state.status);
+      } else if (state.route === "home") {
+        patchHomePreview(el.workspace, buildHomeCtx());
       } else if (state.route === "monitor") {
         patchMonitorPreview(el.workspace, buildMonitorCtx());
       }
@@ -201,7 +213,7 @@ async function refreshServerState(preserveDraft = true) {
       api.pairing(),
       api.devices(),
     ]);
-    const hadDirty = isMonitorDirty() || isLauncherDirty();
+    const hadDirty = isHomeDirty() || isMonitorDirty() || isLauncherDirty();
     state.status = status;
     state.savedConfig = deepClone(cfg);
     if (!state.draftConfig || !preserveDraft || !hadDirty) {
@@ -264,6 +276,30 @@ async function handleRevoke(id) {
   }
 }
 
+function buildHomeCtx() {
+  return {
+    draft: state.draftConfig,
+    dirty: isHomeDirty(),
+    preview: state.preview,
+    getPreview: () => state.preview,
+    status: state.status,
+    uiState: state.uiState,
+    toast,
+    rerender: renderActivePage,
+    onMutate: (fn) => {
+      fn(state.draftConfig);
+      updateSidebarChrome();
+      renderActivePage();
+    },
+    onSave: () => saveDraftConfig(state.draftConfig),
+    onRevert: () => {
+      state.draftConfig.home = deepClone(state.savedConfig.home);
+      updateSidebarChrome();
+      renderActivePage();
+    },
+  };
+}
+
 function buildMonitorCtx() {
   return {
     draft: state.draftConfig,
@@ -316,6 +352,9 @@ function renderActivePage() {
         onApprove: handleApprove,
         onReject: handleReject,
       });
+      break;
+    case "home":
+      renderHome(el.workspace, buildHomeCtx());
       break;
     case "monitor":
       renderMonitor(el.workspace, buildMonitorCtx());

@@ -1,4 +1,4 @@
-import { t } from "./i18n.js";
+import { getLang, t } from "./i18n.js";
 
 export const TEMPLATES = [
   { id: "grid_2x2", slots: 4 },
@@ -466,9 +466,420 @@ function escapeHTML(str) {
     .replaceAll('"', "&quot;");
 }
 
-function clockNow() {
+export function renderSystemIconSVG(iconOrTarget, size = 18) {
+  const key = String(iconOrTarget || "").replace(/^sys:/, "");
+  const common = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`;
+  switch (key) {
+    case "lock_screen":
+      return `<svg ${common}><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+    case "display_off":
+      return `<svg ${common}><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`;
+    case "mute_toggle":
+      return `<svg ${common}><path d="M11 5L6 9H3v6h3l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>`;
+    case "volume_up":
+      return `<svg ${common}><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/></svg>`;
+    case "volume_down":
+      return `<svg ${common}><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>`;
+    case "media_play_pause":
+      return `<svg ${common}><polygon points="4 6 12 12 4 18 4 6"/><line x1="16" y1="6" x2="16" y2="18"/><line x1="20" y1="6" x2="20" y2="18"/></svg>`;
+    case "screenshot":
+      return `<svg ${common}><path d="M4 8V5a1 1 0 0 1 1-1h3"/><path d="M20 8V5a1 1 0 0 0-1-1h-3"/><path d="M4 16v3a1 1 0 0 0 1 1h3"/><path d="M20 16v3a1 1 0 0 1-1 1h-3"/><circle cx="12" cy="12" r="3"/></svg>`;
+    default:
+      return `<svg ${common}><circle cx="12" cy="12" r="8"/></svg>`;
+  }
+}
+
+function clockNow(showSeconds = false) {
   const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return showSeconds ? `${hm}:${String(d.getSeconds()).padStart(2, "0")}` : hm;
+}
+
+function dateNowFormatted() {
+  const d = new Date();
+  const locale = getLang() === "zh" ? "zh-CN" : "en-US";
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      month: "short",
+      day: "numeric",
+      weekday: "short",
+    }).format(d);
+  } catch {
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+}
+
+function formatRateCompact(bytesPerSec) {
+  const v = Number(bytesPerSec) || 0;
+  if (v >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(1)}G`;
+  if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)}M`;
+  if (v >= 1024) return `${Math.round(v / 1024)}K`;
+  return "0K";
+}
+
+function formatCompactUptime(sec) {
+  if (sec == null) return "—";
+  const s = Math.max(0, Math.floor(sec));
+  const days = Math.floor(s / 86400);
+  const hours = Math.floor((s % 86400) / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${Math.max(mins, 1)}m`;
+}
+
+function synthesizeQuadTile(metric, snap, thresholds) {
+  switch (metric) {
+    case "cpu": {
+      if (!snap) return { label: "CPU", value: "—", level: "ok" };
+      const pct = Math.round(snap.cpu_percent || 0);
+      return { label: "CPU", value: `${pct}%`, level: levelFor(pct, thresholds?.cpu) };
+    }
+    case "gpu": {
+      if (snap?.gpu_percent == null) return { label: "GPU", value: "—", level: "ok" };
+      const pct = Math.round(snap.gpu_percent);
+      return { label: "GPU", value: `${pct}%`, level: levelFor(pct, thresholds?.gpu) };
+    }
+    case "ram": {
+      if (!snap) return { label: "RAM", value: "—", level: "ok" };
+      const pct = Math.round(snap.ram_percent || 0);
+      return { label: "RAM", value: `${pct}%`, level: levelFor(pct, thresholds?.ram) };
+    }
+    case "net":
+      return {
+        label: "NET",
+        value: snap ? `↓${formatRateCompact(snap.net_rx_bytes_ps)}` : "—",
+        level: "ok",
+      };
+    case "disk": {
+      if (snap?.disk_percent == null) return { label: "DISK", value: "—", level: "ok" };
+      const pct = Math.round(snap.disk_percent);
+      return { label: "DISK", value: `${pct}%`, level: levelFor(pct, thresholds?.ram) };
+    }
+    case "battery": {
+      if (snap?.battery_pct == null) return { label: "BAT", value: "—", level: "ok" };
+      const pct = Math.round(snap.battery_pct);
+      const lvl = snap.battery_charging ? "ok" : pct <= 15 ? "crit" : pct <= 30 ? "warn" : "ok";
+      return { label: "BAT", value: `${pct}%`, level: lvl };
+    }
+    case "uptime":
+      return { label: "UP", value: formatCompactUptime(snap?.uptime_sec), level: "ok" };
+    default:
+      return { label: String(metric || "").toUpperCase(), value: "—", level: "ok" };
+  }
+}
+
+function resolveActionMeta(actionId, savedActions, sysPresets) {
+  const saved = (savedActions || []).find((a) => a.id === actionId);
+  if (saved) return saved;
+  if (String(actionId || "").startsWith("sys:")) {
+    const target = actionId.slice(4);
+    const preset = (sysPresets || []).find((p) => p.target === target);
+    const label =
+      getLang() === "zh"
+        ? preset?.label_zh || t(`sys.${target}`)
+        : preset?.label || t(`sys.${target}`);
+    return {
+      id: actionId,
+      label,
+      icon: actionId,
+      color: preset?.color || "#38bdf8",
+    };
+  }
+  return null;
+}
+
+function renderMetricWidgetInner(w, wide) {
+  if (w.kind === "stat_pair") {
+    return `
+      <div class="lx04-head">
+        <span>${escapeHTML(w.label)}</span>
+        <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
+      </div>
+      <div class="lx04-pair">
+        <div><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</div>
+        <div><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</div>
+      </div>`;
+  }
+  if (w.kind === "ring") {
+    const color = accentColorFor(w);
+    return `
+      <div class="lx04-head"><span>${escapeHTML(w.label)}</span></div>
+      <div class="lx04-ring-wrap">
+        ${buildRingSVG(w.progress, color)}
+        <div class="lx04-ring-center">
+          <span class="lx04-ring-val ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}</span>
+          <span class="lx04-ring-unit">${escapeHTML(w.unit || "")}</span>
+        </div>
+      </div>
+      ${w.sub ? `<div class="lx04-ring-sub">${escapeHTML(w.sub)}</div>` : ""}`;
+  }
+  if (w.kind === "sparkline" && w.a_value != null) {
+    const spark = buildSparkSVG(w.series, w.series_b, w.color || "#38bdf8", wide);
+    return `
+      <div class="lx04-head">
+        <span>${escapeHTML(w.label)}</span>
+        <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
+      </div>
+      <div class="lx04-pair-inline">
+        <span><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</span>
+        <span><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</span>
+      </div>
+      ${spark}`;
+  }
+  if (w.kind === "sparkline") {
+    const color = accentColorFor(w);
+    const spark = buildSparkSVG(w.series, w.series_b, color, wide);
+    return `
+      <div class="lx04-head">
+        <span>${escapeHTML(w.label)}</span>
+        <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
+      </div>
+      <div class="lx04-val-row">
+        <span class="lx04-val ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}</span>
+        <span class="lx04-unit">${escapeHTML(w.unit || "")}</span>
+      </div>
+      ${spark}`;
+  }
+  const color = accentColorFor(w);
+  const pct = Math.max(0, Math.min(100, Math.round((w.progress ?? 0) * 100)));
+  const bar =
+    w.progress != null
+      ? `<div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;background:${color}"></div></div>`
+      : "";
+  return `
+    <div class="lx04-head">
+      <span>${escapeHTML(w.label)}</span>
+      <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
+    </div>
+    <div class="lx04-val-row">
+      <span class="lx04-val ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}</span>
+      <span class="lx04-unit">${escapeHTML(w.unit || "")}</span>
+    </div>
+    ${bar}`;
+}
+
+export function renderHomePreview(container, opts) {
+  const {
+    hostName,
+    os,
+    home,
+    actions,
+    systemActions,
+    snap,
+    hist,
+    audio,
+    thresholds,
+    selectedCardId,
+    selectedEmptyCell,
+    onSelectCard,
+    onSelectEmpty,
+    onDropCard,
+    onVolumeOp,
+  } = opts;
+
+  const cols = home?.cols || 4;
+  const rows = home?.rows || 2;
+  const cards = home?.cards || [];
+
+  const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
+  for (const c of cards) {
+    for (let r = c.y; r < c.y + c.h; r++) {
+      for (let col = c.x; col < c.x + c.w; col++) {
+        if (r >= 0 && r < rows && col >= 0 && col < cols) occ[r][col] = true;
+      }
+    }
+  }
+
+  let dragCardId = null;
+
+  const cardEls = cards.map((c) => {
+    const sel = c.id === selectedCardId ? "selected" : "";
+    const accent = (c.color || "").trim();
+    const style = `grid-column:${c.x + 1} / span ${c.w};grid-row:${c.y + 1} / span ${c.h}${accent ? `;--card-accent:${escapeHTML(accent)}` : ""}`;
+    let inner = "";
+
+    if (c.type === "clock") {
+      const compact = c.w === 1;
+      inner = `
+        <div class="lx04-bento-clock ${compact ? "compact" : ""}">
+          <div class="lx04-bento-clock-time mono" style="${accent ? `color:${escapeHTML(accent)}` : ""}">${clockNow(Boolean(c.show_seconds))}</div>
+          <div class="lx04-bento-clock-date">${escapeHTML(dateNowFormatted())}</div>
+          ${c.title ? `<div class="lx04-bento-clock-sub">${escapeHTML(c.title)}</div>` : ""}
+        </div>`;
+    } else if (c.type === "stats_quad") {
+      const metrics = c.metrics?.length ? c.metrics : ["cpu", "gpu", "ram", "net"];
+      const tiles = metrics
+        .slice(0, 4)
+        .map((m) => {
+          const tile = synthesizeQuadTile(m, snap, thresholds);
+          return `
+            <div class="lx04-quad-item">
+              <span class="lx04-quad-lbl">${escapeHTML(tile.label)}</span>
+              <span class="lx04-quad-val mono ${escapeHTML(tile.level)}">${escapeHTML(tile.value)}</span>
+            </div>`;
+        })
+        .join("");
+      inner = `
+        ${c.title ? `<div class="lx04-head"><span>${escapeHTML(c.title)}</span></div>` : ""}
+        <div class="lx04-bento-quad">${tiles}</div>`;
+    } else if (c.type === "host") {
+      const up = formatCompactUptime(snap?.uptime_sec);
+      const hasBat = snap?.battery_pct != null;
+      const bLbl = hasBat ? "BAT" : "RAM";
+      const bVal = hasBat
+        ? `${Math.round(snap.battery_pct)}%${snap.battery_charging ? " ⚡" : ""}`
+        : snap
+          ? `${Math.round(snap.ram_percent || 0)}%`
+          : "—";
+      inner = `
+        <div class="lx04-head">
+          <span>${escapeHTML(c.title || "HOST")}</span>
+          <span class="lx04-sub">${escapeHTML(String(os || "").toUpperCase())}</span>
+        </div>
+        <div class="lx04-bento-host-name">${escapeHTML(hostName || "ondee")}</div>
+        <div class="lx04-bento-host-meta mono">
+          <span><strong>UP</strong> ${escapeHTML(up)}</span>
+          <span><strong>${escapeHTML(bLbl)}</strong> ${escapeHTML(bVal)}</span>
+        </div>`;
+    } else if (c.type === "volume") {
+      const avail = audio ? Boolean(audio.available) : true;
+      const vol = audio?.available ? Math.max(0, Math.min(100, Math.round(audio.volume))) : 65;
+      const muted = Boolean(audio?.muted);
+      const fillColor = muted ? "#f5b041" : accent || "#38bdf8";
+      inner = `
+        <div class="lx04-head">
+          <span>${escapeHTML(c.title || "VOLUME")}</span>
+          <span class="lx04-sub mono ${muted ? "warn" : ""}">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span>
+        </div>
+        <div class="lx04-bar" style="margin:3px 0 6px"><div class="lx04-bar-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div></div>
+        <div class="lx04-vol-btns">
+          <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">−</button>
+          <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 13)}</button>
+          <button type="button" class="lx04-vol-btn" data-vol-op="up" title="+5%">+</button>
+        </div>`;
+    } else if (c.type === "actions") {
+      const resolved = (c.action_ids || [])
+        .map((id) => resolveActionMeta(id, actions, systemActions))
+        .filter(Boolean)
+        .slice(0, 4);
+      const btnCols =
+        resolved.length <= 1
+          ? 1
+          : c.w === 1
+            ? 1
+            : resolved.length === 2
+              ? 2
+              : c.h >= 2
+                ? 2
+                : Math.min(resolved.length, 4);
+      const itemsHTML =
+        resolved.length > 0
+          ? resolved
+              .map((a) => {
+                const iconHTML = String(a.icon || "").startsWith("sys:")
+                  ? renderSystemIconSVG(a.icon, resolved.length >= 4 && c.h === 1 ? 14 : 16)
+                  : a.icon
+                    ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
+                    : escapeHTML((a.label || "?").slice(0, 2).toUpperCase());
+                return `
+                  <div class="lx04-mini-act" style="${a.color ? `--tile-accent:${escapeHTML(a.color)}` : ""}">
+                    <span class="lx04-mini-act-ico" style="${a.color ? `color:${escapeHTML(a.color)}` : ""}">${iconHTML}</span>
+                    <span class="lx04-mini-act-lbl">${escapeHTML(a.label)}</span>
+                  </div>`;
+              })
+              .join("")
+          : `<div class="lx04-sub" style="margin:auto">${escapeHTML(t("home.actionsEmpty"))}</div>`;
+      inner = `<div class="lx04-bento-actions" style="--act-cols:${btnCols}">${itemsHTML}</div>`;
+    } else if (c.type === "metric") {
+      const slot = {
+        metric: c.metric || "cpu",
+        style: c.style || "sparkline",
+        label: c.title || "",
+        fields: c.fields,
+        unit: c.unit || "",
+        color: c.color || "",
+        target: c.target || "",
+      };
+      const w = synthesizeSlotWidget(slot, snap, hist, thresholds);
+      inner = renderMetricWidgetInner(w, c.w >= 2);
+    }
+
+    return `<div class="lx04-slot lx04-bento-card ${sel}" draggable="true" data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${inner}</div>`;
+  });
+
+  const emptyEls = [];
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      if (occ[r][col]) continue;
+      const isSel = selectedEmptyCell && selectedEmptyCell.x === col && selectedEmptyCell.y === r;
+      emptyEls.push(
+        `<div class="lx04-slot lx04-bento-empty ${isSel ? "selected" : ""}" data-empty-x="${col}" data-empty-y="${r}" style="grid-column:${col + 1};grid-row:${r + 1}">+</div>`,
+      );
+    }
+  }
+
+  container.innerHTML = `
+    <div class="lx04-bezel">
+      <div class="lx04-screen">
+        <div class="lx04-topbar">
+          <span class="mono">${clockNow()}</span>
+          <span class="lx04-pill"><span>${escapeHTML(hostName || "ondee")}</span><span class="lx04-pill-dot"></span></span>
+        </div>
+        <div class="lx04-bento">${cardEls.join("")}${emptyEls.join("")}</div>
+        <div class="lx04-dots"><span class="active"></span><span></span><span></span></div>
+      </div>
+    </div>`;
+
+  container.querySelectorAll("[data-vol-op]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onVolumeOp?.(btn.dataset.volOp);
+    });
+  });
+
+  container.querySelectorAll("[data-card-id]").forEach((el) => {
+    const id = el.dataset.cardId;
+    const x = Number(el.dataset.x);
+    const y = Number(el.dataset.y);
+    el.addEventListener("click", () => onSelectCard?.(id));
+    el.addEventListener("dragstart", (e) => {
+      dragCardId = id;
+      e.dataTransfer.effectAllowed = "move";
+    });
+    el.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      el.classList.add("drag-over");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+    el.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.classList.remove("drag-over");
+      if (dragCardId && dragCardId !== id) {
+        onDropCard?.(dragCardId, x, y, id);
+      }
+      dragCardId = null;
+    });
+  });
+
+  container.querySelectorAll("[data-empty-x]").forEach((el) => {
+    const x = Number(el.dataset.emptyX);
+    const y = Number(el.dataset.emptyY);
+    el.addEventListener("click", () => onSelectEmpty?.(x, y));
+    el.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      el.classList.add("drag-over");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+    el.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.classList.remove("drag-over");
+      if (dragCardId) {
+        onDropCard?.(dragCardId, x, y, null);
+      }
+      dragCardId = null;
+    });
+  });
 }
 
 export function renderMonitorPreview(container, opts) {
@@ -661,14 +1072,18 @@ export function renderLauncherPreview(container, opts) {
     if (a) {
       const accent = (a.color || "").trim();
       const tileStyle = accent ? `--tile-accent:${escapeHTML(accent)}` : "";
-      const iconBg = a.icon
-        ? "transparent"
-        : accent
-          ? `color-mix(in srgb, ${escapeHTML(accent)} 34%, rgba(255,255,255,0.08))`
-          : "rgba(30, 58, 95, 0.72)";
-      const iconHTML = a.icon
-        ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
-        : escapeHTML((a.label || "?").trim().slice(0, 2).toUpperCase());
+      const isSysIcon = String(a.icon || "").startsWith("sys:");
+      const iconBg =
+        a.icon && !isSysIcon
+          ? "transparent"
+          : accent
+            ? `color-mix(in srgb, ${escapeHTML(accent)} 34%, rgba(255,255,255,0.08))`
+            : "rgba(30, 58, 95, 0.72)";
+      const iconHTML = isSysIcon
+        ? `<span style="display:flex;align-items:center;justify-content:center;color:${escapeHTML(accent || "#7dd3fc")}">${renderSystemIconSVG(a.icon, Math.max(16, Math.round(iconPx * 0.58)))}</span>`
+        : a.icon
+          ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
+          : escapeHTML((a.label || "?").trim().slice(0, 2).toUpperCase());
       cells.push(`
         <div class="lx04-tile ${accent ? "tinted" : ""} ${globalIdx === selectedIndex ? "selected" : ""}" draggable="true" data-tile-idx="${globalIdx}" style="${tileStyle}">
           <div class="lx04-tile-icon" style="background:${escapeHTML(iconBg)}">${iconHTML}</div>
