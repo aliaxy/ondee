@@ -30,7 +30,26 @@ Primary V1 targets:
 
 ## 3. V1 Functional Requirements
 
-### 3.1 Performance Monitor (Multi-Page Templates)
+### 3.1 Composable Home Dashboard (`4×2` Bento)
+
+- **Default landing page (`home.enabled`, default `true`)**: a safe `4×2` Bento grid (`517×258 dp` usable area on LX04,
+  ~`125×125 dp` per cell) where users freely add, drag-reposition, and resize non-overlapping cards (`1×1`, `2×1`,
+  `1×2`, `2×2`, `4×1`).
+- **Composable card pool**:
+  - **Clock (`clock`)**: local zero-traffic Android clock with large time (`HH:MM`, optional seconds) and date/weekday.
+  - **4-in-1 PC Stats (`stats_quad`)**: compact 2×2 hardware overview (default `CPU / GPU / RAM / NET`) with threshold
+    coloring.
+  - **System Volume (`volume`)**: live host master volume percentage bar + `−` / `Mute` / `+` touch buttons (no
+    horizontal slider gesture to avoid fighting page swipes), backed by in-process CoreAudio.
+  - **Host Info (`host`)**: hostname, OS badge, uptime, and battery/status summary.
+  - **Quick Actions (`actions`)**: 1–4 touch buttons referencing saved launcher `action_id`s or built-in `sys:<target>`
+    system controls.
+  - **Hardware Metric (`metric`)**: embeds any `CPU`, `GPU`, `RAM`, `NET`, `DISK`, `BATTERY`, or `UPTIME` card using
+    `sparkline`, `ring`, `metric`, or `stat_pair` styling.
+- **Default `4×2` preset**: top-left `2×1` Clock, bottom-left `2×1` 4-in-1 PC Stats, top-right `2×1` System Volume,
+  bottom-right `2×1` Quick Actions (`Lock`, `Display Off`, `Screenshot`, `Play/Pause`).
+
+### 3.2 Performance Monitor (Multi-Page Templates)
 
 - **Configurable multi-page monitor**: users configure 1–6 monitor pages in the local Web Console, picking a
   pixel-budgeted safe layout template per page (`grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`) so
@@ -45,17 +64,19 @@ Primary V1 targets:
   - Threshold color states: `ok` → `warn` → `crit`.
   - Zero-allocation Canvas area sparklines, 270° circular ring gauges, and crisp progress bars without frame drops.
 
-### 3.2 App & Action Launcher (Page 2+)
+### 3.3 App & System Action Launcher
 
 - Grid of large touch-friendly buttons with configurable grid size (`3×2`, `4×2`, `3×3`, `4×3`, `5×2`, synced from the
   Web Console WYSIWYG grid canvas with automatic icon/font scaling and auto-pagination).
-- Supports four action kinds configured locally: installed **apps** (automatic `64×64` PNG icon extraction & caching
-  with smart focus-or-launch), **URLs** (`http`/`https`), **folders**, and detached local **commands** (LAN panels can
-  only invoke pre-saved `action_id`s).
+- Supports five action kinds configured locally: installed **apps** (automatic `64×64` PNG icon extraction & caching
+  with smart focus-or-launch), **URLs** (`http`/`https`), **folders**, detached local **commands**, and built-in
+  **system controls** (`kind: "system"`: `lock_screen`, `display_off`, `mute_toggle`, `volume_up`, `volume_down`,
+  `media_play_pause`, `screenshot`). LAN panels can only invoke pre-saved `action_id`s or `sys:<target>` items
+  explicitly configured on an enabled Home page.
 - Instant tactile & visual feedback (press highlight/scale + short haptic vibration if supported) and brief
   success/error toast.
 
-### 3.3 Standby Clock & Power Behavior
+### 3.4 Standby Clock & Power Behavior
 
 - **Online**: keep screen awake (`FLAG_KEEP_SCREEN_ON`).
 - **All paired hosts offline**: after ~5 seconds, switch to a dim, minimal full-screen clock + offline indicator.
@@ -68,7 +89,7 @@ Primary V1 targets:
 - **Autostart**: launch panel on `BOOT_COMPLETED` (on LX04, keep `MicoLauncher` and `MiVpmService` untouched so voice
   wake continues working).
 
-### 3.4 Multi-Host Switching
+### 3.5 Multi-Host Switching
 
 - Top status bar shows current time and a tappable host pill (e.g. `ALIAXY-WIN10 ●`).
 - Tapping the pill opens a lightweight overlay listing all paired hosts with live online/offline dots for instant manual
@@ -96,12 +117,13 @@ Primary V1 targets:
   - Bound strictly to `127.0.0.1` (default port `9090`, configurable).
   - Decoupled HTTP JSON API (`/api/console/*` with `/api/admin/*` aliases + SSE `/api/console/events` & on-demand
     `/api/console/preview`) so a future native desktop shell can replace the web UI without changing core logic.
-  - 5-page sidebar navigation (**Overview**, **Monitor**, **Launcher**, **Devices**, **Settings & Diagnostics**),
-    bilingual `zh`/`en` toggle, and `dark`/`light`/`system` themes.
-  - Features: interactive LX04 `533×320` live preview (click-slot inspector, drag-swap, Save & Push + Revert),
-    on-demand telemetry preview SSE (stops polling when tab is hidden/closed to preserve `0.0%` idle CPU), scanned apps
-    - custom URL/folder/command launcher actions with one-click test-run, 6-digit pairing approvals + live device page
-    status, active sensor source diagnostics, Windows `lhm_url` config, and bounded `ondee.log` tail viewer.
+  - 6-page sidebar navigation (**Overview**, **Home**, **Monitor**, **Launcher**, **Devices**,
+    **Settings & Diagnostics**), bilingual `zh`/`en` toggle, and `dark`/`light`/`system` themes.
+  - Features: interactive LX04 `533×320` live preview (WYSIWYG `4×2` Home Bento drag-and-drop & span editor, Monitor
+    click-slot inspector & drag-swap, Save & Push + Revert), on-demand telemetry & audio preview SSE (stops polling
+    when tab is hidden/closed to preserve `0.0%` idle CPU), scanned apps + custom URL/folder/command/system launcher
+    actions with one-click test-run, 6-digit pairing approvals + live device page status, active sensor source
+    diagnostics, Windows `lhm_url` config, and bounded `ondee.log` tail viewer.
 - **Configuration & runtime state** (`os.UserConfigDir()/ondee`, overrideable via `--config-dir` / `ONDEE_CONFIG_DIR`):
   - `config.yaml`: human-editable configuration with event-driven `fsnotify` hot reload (updates connected clients over
     WebSocket within ~1s).
@@ -111,8 +133,10 @@ Primary V1 targets:
 ### 4.2 Performance Optimizations
 
 1. **Zero-poll when idle**: stop all collectors when WebSocket client count drops to 0.
-2. **Page-aware polling**: client reports its active page/visibility; pause metric collectors when no client is viewing
-   metrics (or when sleeping).
+2. **Page-aware polling**: client reports its active page/visibility (`home`, `metrics`, `launcher`, `clock`, `asleep`);
+   telemetry collectors run only when a client views `metrics`, preview SSE is open, or a client views `home` with at
+   least one telemetry/host card; host audio sampling runs only when a client views `home` with a `volume` card (or
+   preview SSE is open). A Home page with only `clock` + `actions` stays at `0.0%` CPU.
 3. **Diff-only push**: only emit frames when rounded values or layout change.
 4. **No per-tick subprocesses**: stream GPU stats or call `nvml.dll` directly instead of `exec`'ing `nvidia-smi` every second.
 
@@ -136,6 +160,9 @@ Primary V1 targets:
     `QueryFullProcessImageName` + hardened foreground activation (`AttachThreadInput` + `SetForegroundWindow` +
     `SwitchToThisWindow` fallback) or spawn via `ShellExecuteW`, login autostart via
     `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`--background`).
+  - System volume & controls (`CGO_ENABLED=0`, `-H=windowsgui`, zero console flash): in-process COM CoreAudio WASAPI
+    (`IMMDeviceEnumerator` / `IAudioEndpointVolume`) for master volume/mute, `LockWorkStation`, `PostMessageW`
+    `SC_MONITORPOWER` display sleep, and `SendInput` (`VK_MEDIA_PLAY_PAUSE`, `Win+Shift+S`).
 - **macOS (`darwin`, zero `sudo`, zero `CGO_ENABLED=0` subprocess polling)**:
   - CPU load / RAM / Network: in-process `purego` bindings to Mach `host_statistics` / `host_statistics64` + BSD
     `sysctl` (`hw.memsize`, `NET_RT_IFLIST2` physical NIC counters).
@@ -151,6 +178,10 @@ Primary V1 targets:
     hash; focus/launch via `/usr/bin/open -a` with `proc_pidpath` running detection; login autostart via
     `~/Library/LaunchAgents/dev.ondee.server.plist` (`--background` + `launchctl enable/disable`, plus
     `scripts/macos/ondee-launchagent.sh`).
+  - System volume & controls (`CGO_ENABLED=0`, zero per-tick subprocesses): in-process `purego` CoreAudio
+    (`AudioObjectGetPropertyData`/`AudioObjectSetPropertyData` for master volume & mute), `login.framework`
+    `SACLockScreenImmediate`, IOKit `IODisplayWrangler` `IORequestIdle` display sleep, IOKit `IOHIDPostEvent`
+    `NX_KEYTYPE_PLAY`, and on-demand `/usr/bin/open -b com.apple.screenshot.launcher` for screenshots.
 - **Linux (`linux`)**: stubbed for post-V1 using the same interface.
 
 ### 4.4 Security & Pairing
@@ -171,8 +202,8 @@ Primary V1 targets:
   - Medium (`600–840 dp`): `2×2` or `3×2` metrics, `5×2` launcher.
   - Large (`> 840 dp` tablets): `4×2` metrics, `6×3` launcher.
   - Portrait: adaptive vertical stacking.
-- Native primitive renderer: `metric`, `ring`, `sparkline`, `stat_pair`, `action_grid`, `text`, `empty`, `clock`
-  (post-V1: `media`).
+- Native primitive renderer: `metric`, `ring`, `sparkline`, `stat_pair`, `stats_quad`, `host`, `volume`,
+  `action_grid`, `text`, `empty`, `clock` (post-v0.3: `media`).
 - Persistent local store (`SharedPreferences` / JSON file) for paired hosts (host ID, name, last IPs, port, SHA-256
   fingerprint, bearer token) + cached `64×64` icons on internal storage.
 
@@ -201,13 +232,14 @@ Primary V1 targets:
    sub-fields/units/colors, 5 safe monitor templates, WYSIWYG drag-and-drop frosted-glass launcher grid (`3×2`–`5×2`),
    and redesigned 5-page bilingual/multi-theme Web Console with on-demand LX04 live preview (`87.2 KB` signed Release
    APK).
-7. **v0.3.0 — Composable Home Page, Media Playback & System Quick Controls** *(Planned)*: a customizable PhoneBox-style
-   **Home** dashboard where users freely mix and arrange cards on a safe Bento/grid canvas (local zero-traffic **Clock
-   card**, **PC info & battery/telemetry cards**, native **`media` playback & volume card** via Windows SMTC/CoreAudio
-   and macOS media/CoreAudio, and **Quick Action / built-in `system` control cards** such as lock, sleep, mute, volume,
-   and screenshot), all configurable with WYSIWYG drag-and-drop preview in the Web Console.
-8. **v0.4.0 — Standby Clock Styles & Push Plugin Ecosystem** *(Planned)*: multiple fullscreen standby clock layouts
-   (date, weekday, weather, custom status line), official lightweight Push API example plugins (weather, Pomodoro, AI
-   quota, Home Assistant) usable both on Home and dedicated pages, and a Web Console Push widgets manager.
+7. **v0.3.0 — Composable Home Page, System Volume & Quick Controls** *(In Progress)*: a customizable PhoneBox-style
+   **Home** dashboard on a safe `4×2` Bento grid (local zero-traffic **Clock card**, **4-in-1 PC Stats**, **Host Info**,
+   lightweight CoreAudio **System Volume** card with `−`/`Mute`/`+` controls, **Quick Actions** & built-in
+   `kind: "system"` controls including lock, display off, mute, volume ±, play/pause, and screenshot, plus embedded
+   hardware metric cards), all configurable via a dedicated WYSIWYG `Home` editor in the Web Console.
+8. **v0.4.0 — Media Now-Playing, Standby Clock Styles & Push Plugin Ecosystem** *(Planned)*: native `media` now-playing
+   card (Windows SMTC / macOS MediaRemote + optional hashed album art), multiple fullscreen standby clock layouts (date,
+   weekday, weather, custom status line), official lightweight Push API example plugins (weather, Pomodoro, AI quota,
+   Home Assistant) usable both on Home Bento slots and dedicated pages, and a Web Console Push widgets manager.
 9. **Backlog**: unprivileged native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), Linux server
    adapter, scheduled LX04 night-dimming/sleep rules, and extra panel color themes.

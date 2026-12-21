@@ -80,15 +80,26 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 
 - `GET /api/v1/ws` — WebSocket stream for snapshots, layout updates, and client state.
 
-- `POST /api/v1/actions/exec` — Execute a configured action (e.g. launch/focus app):
+- `POST /api/v1/actions/exec` — Execute a configured action (app, URL, folder, command, or built-in `system` control;
+  also accepts `sys:<target>` when explicitly configured in an enabled Home `actions` card):
 
   ```json
   { "action_id": "vscode" }
   ```
 
-  Response: `{ "ok": true, "mode": "focused" | "launched" }` or `{ "ok": false, "error": "..." }`.
+  Response: `{ "ok": true, "mode": "focused" | "launched" | "executed" }` or `{ "ok": false, "error": "..." }`.
 
-- `GET /api/v1/icons/{hash}.png` — Cached `64×64` PNG icon (immutable; client caches on disk by `hash`).
+- `POST /api/v1/system/volume` — Adjust or toggle host master audio volume (allowed when a Home `volume` card or
+  configured volume system action is enabled):
+
+  ```json
+  { "op": "up" | "down" | "mute_toggle" | "set", "step": 5, "level": 65 }
+  ```
+
+  Response: `{ "ok": true, "volume": 65, "muted": false, "available": true }` or `{ "ok": false, "error": "..." }`.
+
+- `GET /api/v1/icons/{hash}.png` — Cached `64×64` PNG icon (immutable; client caches on disk by `hash`). Built-in system
+  actions use the `"sys:<target>"` icon token rendered natively on clients without HTTP fetches.
 
 ## 5. WebSocket Messages
 
@@ -97,7 +108,7 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 - **Visibility / page hint** (enables page-aware polling):
 
   ```json
-  { "type": "client.state", "page": "metrics" | "launcher" | "clock" | "asleep" }
+  { "type": "client.state", "page": "home" | "metrics" | "launcher" | "clock" | "asleep" }
   ```
 
 - **Heartbeat**: `{ "type": "ping" }` → server replies `{ "type": "pong", "ts": 1734567890 }`.
@@ -165,22 +176,30 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
   }
   ```
 
-  `pages[]` is an additive field carrying template-aware monitor pages (`grid_2x2`, `grid_3x2`, `hero_left_2`,
-  `hero_left_3`, `wide_2x1`). Older clients can ignore `pages[]` and fall back to the flat `widgets[]` list. External
-  widgets pushed via `/api/push/{id}` are appended as trailing `grid_2x2` pages and also included in `widgets[]`.
+  `pages[]` is an additive field carrying template-aware pages: when `home.enabled` is true, Page 0 is a composable
+  `bento_4x2` page (`cols: 4, rows: 2`) whose widgets carry `x`, `y`, `w`, `h` cell coordinates, followed by monitor
+  pages (`grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`). Older clients can ignore `pages[]` and fall
+  back to the flat `widgets[]` list. External widgets pushed via `/api/push/{id}` are appended as trailing `grid_2x2`
+  pages and also included in `widgets[]`.
 
 ## 6. Native UI Primitives (v1)
 
-| `kind`        | Fields                                                                                                                                           | Purpose                                                         |
-| :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------- |
-| `metric`      | `label`, `value`, `unit`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                  | Single primary metric with optional bar & subtitle              |
-| `ring`        | `label`, `value`, `unit`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                  | 270° Canvas circular ring gauge with centered readout           |
-| `sparkline`   | `label`, `value`/`unit`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `color?`, `series[]` (`0..100`), `series_b[]?` | Single or dual-series real-time Canvas area trend chart         |
-| `stat_pair`   | `label`, `sub?`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`, `color?`                                                                  | Dual compact values (e.g. network `↑`/`↓` + Ping, disk `R`/`W`) |
-| `action_grid` | `items[]` (`id`, `label`, `icon?`, `color?`)                                                                                                     | Touch button grid (paginated on client)                         |
-| `text`        | `label`, `body`, `level?`                                                                                                                        | Status line, alert, or pushed note                              |
-| `empty`       | `id`                                                                                                                                             | Deliberately blank slot preserving template geometry            |
-| `clock`       | *(rendered locally on client)*                                                                                                                   | Offline/standby clock (zero network traffic)                    |
+On `bento_4x2` pages, every widget also carries optional grid placement fields: `x` (`0..3`), `y` (`0..1`), `w`
+(`1..4`), `h` (`1..2`).
+
+| `kind`        | Fields                                                                                                                                           | Purpose                                                           |
+| :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------- |
+| `metric`      | `label`, `value`, `unit`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                  | Single primary metric with optional bar & subtitle                |
+| `ring`        | `label`, `value`, `unit`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                  | 270° Canvas circular ring gauge with centered readout             |
+| `sparkline`   | `label`, `value`/`unit`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `color?`, `series[]` (`0..100`), `series_b[]?` | Single or dual-series real-time Canvas area trend chart           |
+| `stat_pair`   | `label`, `sub?`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`, `color?`                                                                  | Dual compact values (e.g. network `↑`/`↓` + Ping, disk `R`/`W`)   |
+| `stats_quad`  | `label?`, `stats[]` (`label`, `value`, `level?`, `color?`), `color?`                                                                             | PhoneBox-style 2×2 compact hardware summary (`CPU/GPU/RAM/NET`)   |
+| `host`        | `label`, `value` (hostname), `sub?` (OS), `a_label`/`a_value` (uptime), `b_label`/`b_value` (battery/status), `color?`                           | Compact PC identity, uptime, and battery/status card              |
+| `volume`      | `label`, `value` (`0..100`), `unit` (`%`), `progress?` (`0..1`), `muted?`, `available?`, `color?`                                                | Live host master volume indicator + `−` / `Mute` / `+` buttons    |
+| `action_grid` | `label?`, `items[]` (`id`, `label`, `icon?`, `color?`)                                                                                           | Touch button grid (1–4 quick tiles on Home, or paginated grid)    |
+| `text`        | `label`, `body`, `level?`                                                                                                                        | Status line, alert, or pushed note                                |
+| `empty`       | `id`                                                                                                                                             | Deliberately blank slot preserving template geometry              |
+| `clock`       | `label?`, `sub?`, `show_seconds?`, `color?` *(time rendered locally on client)*                                                                  | Local zero-traffic Home clock card & offline standby clock        |
 
 ## 7. Local Push API (`127.0.0.1:9090`, no TLS)
 
