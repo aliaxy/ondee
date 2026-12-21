@@ -86,6 +86,36 @@ func (a *stubTestAutostart) SetEnabled(v bool) error {
 	return nil
 }
 
+type stubTestSystem struct {
+	vol     int
+	muted   bool
+	actions []string
+}
+
+func (s *stubTestSystem) GetAudioState(context.Context) (platform.AudioState, error) {
+	return platform.AudioState{Volume: s.vol, Muted: s.muted, Available: true}, nil
+}
+
+func (s *stubTestSystem) AdjustVolume(_ context.Context, delta int) (platform.AudioState, error) {
+	s.vol = min(max(s.vol+delta, 0), 100)
+	return platform.AudioState{Volume: s.vol, Muted: s.muted, Available: true}, nil
+}
+
+func (s *stubTestSystem) SetVolume(_ context.Context, level int) (platform.AudioState, error) {
+	s.vol = min(max(level, 0), 100)
+	return platform.AudioState{Volume: s.vol, Muted: s.muted, Available: true}, nil
+}
+
+func (s *stubTestSystem) ToggleMute(context.Context) (platform.AudioState, error) {
+	s.muted = !s.muted
+	return platform.AudioState{Volume: s.vol, Muted: s.muted, Available: true}, nil
+}
+
+func (s *stubTestSystem) ExecuteSystemAction(_ context.Context, target string) error {
+	s.actions = append(s.actions, target)
+	return nil
+}
+
 func TestEndToEndPairingWSPushActionAndRevoke(t *testing.T) {
 	cfgDir := t.TempDir()
 	icons, err := platform.NewIconCache(filepath.Join(cfgDir, "cache", "icons"))
@@ -102,12 +132,14 @@ func TestEndToEndPairingWSPushActionAndRevoke(t *testing.T) {
 	}
 
 	launcher := &stubTestLauncher{}
+	sysCtrl := &stubTestSystem{vol: 50, muted: false}
 	app, err := New(Options{
 		ConfigDir:  cfgDir,
 		DisableUDP: true,
 		Platform: &platform.Provider{
 			Collector: stubTestCollector{},
 			Launcher:  launcher,
+			System:    sysCtrl,
 			Autostart: &stubTestAutostart{},
 			Icons:     icons,
 		},
@@ -245,6 +277,49 @@ func TestEndToEndPairingWSPushActionAndRevoke(t *testing.T) {
 		t.Fatalf("unexpected action exec response: %+v", execOut)
 	}
 
+	// 6b. Execute configured Home inline system action ("sys:lock_screen") vs unconfigured ("sys:volume_up").
+	sysReq, _ := http.NewRequest(http.MethodPost, tlsBase+"/api/v1/actions/exec", strings.NewReader(`{"action_id":"sys:lock_screen"}`))
+	sysReq.Header.Set("Authorization", "Bearer "+st.Token)
+	sysResp, err := tlsClient.Do(sysReq)
+	if err != nil || sysResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST sys:lock_screen: err=%v status=%v", err, sysResp)
+	}
+	_ = sysResp.Body.Close()
+
+	unconfReq, _ := http.NewRequest(http.MethodPost, tlsBase+"/api/v1/actions/exec", strings.NewReader(`{"action_id":"sys:volume_up"}`))
+	unconfReq.Header.Set("Authorization", "Bearer "+st.Token)
+	unconfResp, err := tlsClient.Do(unconfReq)
+	if err != nil || unconfResp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for unconfigured sys:volume_up, got err=%v status=%v", err, unconfResp)
+	}
+	_ = unconfResp.Body.Close()
+
+	// 6c. Volume control endpoint via authenticated TLS API.
+	volReq, _ := http.NewRequest(http.MethodPost, tlsBase+"/api/v1/system/volume", strings.NewReader(`{"op":"up","step":10}`))
+	volReq.Header.Set("Authorization", "Bearer "+st.Token)
+	volResp, err := tlsClient.Do(volReq)
+	if err != nil || volResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST system/volume: err=%v status=%v", err, volResp)
+	}
+	var volOut protocol.VolumeControlResponse
+	_ = json.NewDecoder(volResp.Body).Decode(&volOut)
+	_ = volResp.Body.Close()
+	if !volOut.OK || volOut.Volume != 60 || volOut.Muted {
+		t.Fatalf("unexpected volume response: %+v", volOut)
+	}
+
+	// Console loopback volume control endpoint.
+	adminVolResp, err := adminClient.Post(app.AdminURL()+"/api/console/volume", "application/json", strings.NewReader(`{"op":"mute_toggle"}`))
+	if err != nil || adminVolResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST console/volume: err=%v status=%v", err, adminVolResp)
+	}
+	var adminVolOut protocol.VolumeControlResponse
+	_ = json.NewDecoder(adminVolResp.Body).Decode(&adminVolOut)
+	_ = adminVolResp.Body.Close()
+	if !adminVolOut.OK || !adminVolOut.Muted {
+		t.Fatalf("expected muted=true after console mute_toggle, got %+v", adminVolOut)
+	}
+
 	iconReq, _ := http.NewRequest(http.MethodGet, tlsBase+"/api/v1/icons/"+iconHash+".png", http.NoBody)
 	iconReq.Header.Set("Authorization", "Bearer "+st.Token)
 	iconResp, err := tlsClient.Do(iconReq)
@@ -257,7 +332,7 @@ func TestEndToEndPairingWSPushActionAndRevoke(t *testing.T) {
 		t.Fatal("fetched icon PNG mismatch")
 	}
 
-	// 7. Revoke device -> WS closes and token is rejected.
+	// 7. Revoke device -> WS closes (after draining any frames queued before revoke) and token is rejected.
 	revReq, _ := http.NewRequest(http.MethodDelete, app.AdminURL()+"/api/admin/devices/lx04-1", http.NoBody)
 	revResp, err := adminClient.Do(revReq)
 	if err != nil || revResp.StatusCode != http.StatusOK {
@@ -265,7 +340,14 @@ func TestEndToEndPairingWSPushActionAndRevoke(t *testing.T) {
 	}
 	_ = revResp.Body.Close()
 
-	if _, _, err := wsConn.Read(ctx); err == nil {
+	wsClosed := false
+	for range 8 {
+		if _, _, readErr := wsConn.Read(ctx); readErr != nil {
+			wsClosed = true
+			break
+		}
+	}
+	if !wsClosed {
 		t.Fatal("expected WS closed after device revoke")
 	}
 	unauthReq, _ := http.NewRequest(http.MethodGet, tlsBase+"/api/v1/icons/"+iconHash+".png", http.NoBody)

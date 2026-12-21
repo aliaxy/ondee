@@ -50,6 +50,7 @@ func (a *App) adminHandler() http.Handler {
 		mux.HandleFunc("POST "+prefix+"/pairing/{id}/reject", a.handleAdminPairingReject)
 		mux.HandleFunc("GET "+prefix+"/apps/scan", a.handleAdminAppsScan)
 		mux.HandleFunc("POST "+prefix+"/actions/test", a.handleAdminActionTest)
+		mux.HandleFunc("POST "+prefix+"/volume", a.handleAdminVolumeControl)
 		mux.HandleFunc("GET "+prefix+"/icons/{file}", a.handleAdminIconGet)
 		mux.HandleFunc("PUT "+prefix+"/autostart", a.handleAdminAutostartPut)
 		mux.HandleFunc("GET "+prefix+"/events", a.handleAdminEventsSSE)
@@ -134,6 +135,7 @@ func (a *App) handleAdminStatus(w http.ResponseWriter, _ *http.Request) {
 		"push_count":             len(a.pushStore.Snapshot()),
 		"autostart_supported":    autoSupported,
 		"autostart_enabled":      autoEnabled,
+		"system_actions":         config.SystemActionPresets(),
 	})
 }
 
@@ -147,6 +149,7 @@ func (a *App) handleAdminConfigPut(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	//nolint:contextcheck // hub collector lifetime outlives this HTTP config save request
 	saved, err := a.updateConfigFromAdmin(&next)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
@@ -251,7 +254,16 @@ func (a *App) handleAdminActionTest(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if body.Kind == config.ActionKindSystem && isAudioSystemTarget(body.Target) && a.plat.System != nil {
+		if st, stErr := a.plat.System.GetAudioState(r.Context()); stErr == nil {
+			a.hub.NotifyAudioState(st)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": mode})
+}
+
+func (a *App) handleAdminVolumeControl(w http.ResponseWriter, r *http.Request) {
+	a.executeVolumeControl(w, r)
 }
 
 func (a *App) handleAdminIconGet(w http.ResponseWriter, r *http.Request) {

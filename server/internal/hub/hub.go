@@ -25,10 +25,11 @@ const (
 )
 
 // PreviewPayload is streamed over loopback SSE to the Web Console live preview
-// only while an overview/monitor tab is actively open.
+// only while an overview/home/monitor tab is actively open.
 type PreviewPayload struct {
 	TS       int64                 `json:"ts"`
 	Snapshot *platform.Snapshot    `json:"snapshot"`
+	Audio    *platform.AudioState  `json:"audio,omitempty"`
 	History  HistorySnapshot       `json:"history"`
 	Frame    protocol.FrameMessage `json:"frame"`
 }
@@ -47,6 +48,7 @@ type Hub struct {
 	baseCancel       context.CancelFunc
 	hostID           string
 	collector        platform.Collector
+	system           platform.SystemController
 	pushStore        *push.Store
 	logger           *slog.Logger
 	onClientsChanged func()
@@ -61,6 +63,7 @@ type Hub struct {
 	layoutRev       uint64
 	frameRev        uint64
 	lastSnap        *platform.Snapshot
+	lastAudio       *platform.AudioState
 	lastDigest      [32]byte
 	hasLastDigest   bool
 	lastFrameJSON   []byte
@@ -105,13 +108,39 @@ func New(
 	}
 }
 
-// Stats returns the total connected client count and the count actively viewing metrics.
+// SetSystemController attaches a platform SystemController for on-demand host audio state.
+func (h *Hub) SetSystemController(sys platform.SystemController) {
+	h.mu.Lock()
+	h.system = sys
+	h.mu.Unlock()
+}
+
+// NotifyAudioState updates the cached host audio state and broadcasts a diff frame immediately.
+func (h *Hub) NotifyAudioState(st platform.AudioState) {
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	cp := st
+	h.lastAudio = &cp
+	hasViewers := h.frameViewerCountLocked() > 0
+	snap := h.lastSnap
+	h.mu.Unlock()
+
+	if hasViewers {
+		h.emitFrame(snap, &cp)
+	}
+}
+
+// Stats returns the total connected client count and the count actively viewing telemetry or live Home data.
 func (h *Hub) Stats() (total, activeMetrics int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	total = len(h.clients)
+	homeActive := h.cfg.Home.NeedsTelemetry() || h.cfg.Home.NeedsAudio()
 	for c := range h.clients {
-		if c.page == protocol.PageMetrics {
+		if c.page == protocol.PageMetrics || (c.page == protocol.PageHome && homeActive) {
 			activeMetrics++
 		}
 	}
@@ -183,26 +212,29 @@ func (h *Hub) UpdateConfig(cfg *config.Config) {
 		default:
 		}
 	}
-	hasMetrics := h.metricsClientCountLocked() > 0
+	h.recomputeCollectorLocked()
+	hasViewers := h.frameViewerCountLocked() > 0
 	snap := h.lastSnap
+	audio := h.lastAudio
 	h.mu.Unlock()
 
-	if hasMetrics && snap != nil {
-		h.emitFrame(snap)
+	if hasViewers {
+		h.emitFrame(snap, audio)
 	}
 }
 
 // NotifyPushChanged recomputes and broadcasts a diff frame when local Push API widgets change.
 func (h *Hub) NotifyPushChanged() {
 	h.mu.Lock()
-	if h.closed || h.metricsClientCountLocked() == 0 {
+	if h.closed || h.frameViewerCountLocked() == 0 {
 		h.mu.Unlock()
 		return
 	}
 	snap := h.lastSnap
+	audio := h.lastAudio
 	h.mu.Unlock()
 
-	h.emitFrame(snap)
+	h.emitFrame(snap, audio)
 }
 
 // DisconnectDevice immediately closes all active WebSocket connections for deviceID.
@@ -278,9 +310,14 @@ func (h *Hub) ServeClient(ctx context.Context, conn *websocket.Conn, deviceID st
 	if len(h.lastFrameJSON) > 0 {
 		h.enqueueLocked(c, h.lastFrameJSON)
 	}
+	needStatic := len(h.lastFrameJSON) == 0 && !h.needCollectorLoopLocked()
 	//nolint:contextcheck // collector lifetime is scoped to Hub, not a single client request
 	h.recomputeCollectorLocked()
 	h.mu.Unlock()
+
+	if needStatic {
+		h.emitFrame(nil, nil)
+	}
 
 	if h.onDeviceSeen != nil {
 		h.onDeviceSeen(deviceID)
@@ -345,7 +382,7 @@ func (h *Hub) readLoop(ctx context.Context, conn *websocket.Conn, c *clientConn)
 			changed := c.page != msg.Page
 			if changed {
 				c.page = msg.Page
-				if c.page == protocol.PageMetrics && len(h.lastFrameJSON) > 0 {
+				if h.pageReceivesFramesLocked(c.page) && len(h.lastFrameJSON) > 0 {
 					h.enqueueLocked(c, h.lastFrameJSON)
 				}
 				//nolint:contextcheck // collector lifetime is scoped to Hub, not a single client request
@@ -377,7 +414,7 @@ func (h *Hub) writeLoop(ctx context.Context, conn *websocket.Conn, c *clientConn
 }
 
 func (h *Hub) recomputeCollectorLocked() {
-	need := !h.closed && h.metricsClientCountLocked() > 0
+	need := !h.closed && h.needCollectorLoopLocked()
 	if need && h.collectorCancel == nil {
 		ctx, cancel := context.WithCancel(h.baseCtx)
 		done := make(chan struct{})
@@ -391,6 +428,7 @@ func (h *Hub) recomputeCollectorLocked() {
 		h.collectorCancel = nil
 		h.collectorDone = nil
 		h.lastSnap = nil
+		h.lastAudio = nil
 		h.lastFrameJSON = nil
 		h.lastPreviewJSON = nil
 		h.hasLastDigest = false
@@ -431,29 +469,50 @@ func (h *Hub) runCollector(ctx context.Context, done chan struct{}) {
 }
 
 func (h *Hub) sampleAndEmit(ctx context.Context) {
-	snap, err := h.collector.Collect(ctx)
-	if err != nil {
-		if ctx.Err() == nil {
-			h.logger.Debug("telemetry collect error", "err", err)
+	h.mu.Lock()
+	wantTel := h.needTelemetryLocked()
+	wantAud := h.needAudioLocked()
+	sysCtrl := h.system
+	h.mu.Unlock()
+
+	var snapPtr *platform.Snapshot
+	if wantTel {
+		snap, err := h.collector.Collect(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				h.logger.Debug("telemetry collect error", "err", err)
+			}
+		} else {
+			if pr := h.ping.Sample(ctx); !pr.Disabled {
+				snap.PingMs = pr.Ms
+				snap.PingLossPct = pr.LossPct
+				snap.PingTarget = pr.Target
+			}
+			snapPtr = &snap
 		}
+	}
+
+	var audioPtr *platform.AudioState
+	if wantAud && sysCtrl != nil {
+		if st, err := sysCtrl.GetAudioState(ctx); err == nil {
+			audioPtr = &st
+		}
+	}
+
+	if snapPtr == nil && audioPtr == nil {
 		return
 	}
-	if pr := h.ping.Sample(ctx); !pr.Disabled {
-		snap.PingMs = pr.Ms
-		snap.PingLossPct = pr.LossPct
-		snap.PingTarget = pr.Target
-	}
-	h.emitFrame(&snap)
+	h.emitFrame(snapPtr, audioPtr)
 }
 
-func (h *Hub) emitFrame(snap *platform.Snapshot) {
+func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 	var pushed []protocol.Widget
 	if h.pushStore != nil {
 		pushed = h.pushStore.Snapshot()
 	}
 
 	h.mu.Lock()
-	if h.closed || h.metricsClientCountLocked() == 0 {
+	if h.closed || h.frameViewerCountLocked() == 0 {
 		h.mu.Unlock()
 		return
 	}
@@ -462,14 +521,19 @@ func (h *Hub) emitFrame(snap *platform.Snapshot) {
 		h.lastSnap = &cp
 		h.history.Push(&cp)
 	}
+	if audio != nil {
+		cp := *audio
+		h.lastAudio = &cp
+	}
 	histSnap := h.history.Snapshot()
-	pages, widgets := BuildFramePages(h.lastSnap, &histSnap, &h.cfg, pushed)
+	pages, widgets := BuildFramePagesWithAudio(h.lastSnap, &histSnap, h.lastAudio, &h.cfg, pushed)
 	nowUnix := time.Now().Unix()
 
 	if len(h.previewSubs) > 0 {
 		previewBytes, pErr := json.Marshal(PreviewPayload{
 			TS:       nowUnix,
 			Snapshot: h.lastSnap,
+			Audio:    h.lastAudio,
 			History:  histSnap,
 			Frame: protocol.FrameMessage{
 				Type:    "frame",
@@ -513,7 +577,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot) {
 	h.lastFrameJSON = frameBytes
 
 	for c := range h.clients {
-		if c.page == protocol.PageMetrics {
+		if h.pageReceivesFramesLocked(c.page) {
 			h.enqueueLocked(c, frameBytes)
 		}
 	}
@@ -530,14 +594,53 @@ func (h *Hub) currentInterval() time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
-func (h *Hub) metricsClientCountLocked() int {
+func (h *Hub) pageReceivesFramesLocked(page string) bool {
+	return page == protocol.PageMetrics || page == protocol.PageHome
+}
+
+func (h *Hub) frameViewerCountLocked() int {
 	n := len(h.previewSubs)
 	for c := range h.clients {
-		if c.page == protocol.PageMetrics {
+		if h.pageReceivesFramesLocked(c.page) {
 			n++
 		}
 	}
 	return n
+}
+
+func (h *Hub) needTelemetryLocked() bool {
+	if len(h.previewSubs) > 0 {
+		return true
+	}
+	homeTel := h.cfg.Home.NeedsTelemetry()
+	for c := range h.clients {
+		if c.page == protocol.PageMetrics || (c.page == protocol.PageHome && homeTel) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Hub) needAudioLocked() bool {
+	if h.system == nil {
+		return false
+	}
+	if len(h.previewSubs) > 0 {
+		return true
+	}
+	if !h.cfg.Home.NeedsAudio() {
+		return false
+	}
+	for c := range h.clients {
+		if c.page == protocol.PageHome {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Hub) needCollectorLoopLocked() bool {
+	return h.needTelemetryLocked() || h.needAudioLocked()
 }
 
 func (h *Hub) marshalLayoutLocked() ([]byte, error) {

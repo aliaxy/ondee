@@ -237,6 +237,8 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	hist.Push(snap)
 
 	cfg := config.Default()
+	homeOff := false
+	cfg.Home.Enabled = &homeOff
 	cfg.Monitor.Pages = []config.MonitorPage{
 		{
 			ID:       "p1",
@@ -301,6 +303,7 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 
 	// Verify ring style, selective fields, RAM pct unit, NET bits (Mbps), and unified disk card.
 	cfg2 := config.Default()
+	cfg2.Home.Enabled = &homeOff
 	cfg2.Monitor.Pages = []config.MonitorPage{
 		{
 			ID:       "custom",
@@ -352,6 +355,7 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	histSnap2 := hist.Snapshot()
 
 	cfg3 := config.Default()
+	cfg3.Home.Enabled = &homeOff
 	cfg3.Monitor.Pages = []config.MonitorPage{
 		{
 			ID:       "extra",
@@ -387,5 +391,123 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	}
 	if pages3[1].Widgets[0].Value != "3d 5h" {
 		t.Fatalf("unexpected uptime widget: %+v", pages3[1].Widgets[0])
+	}
+}
+
+func TestBuildFramePagesWithHomeBento(t *testing.T) {
+	cfg := config.Default()
+	cfg.HostName = "DESK-RIG"
+	cfg.UI.Lang = "en"
+
+	gpuPct := 55.0
+	upSec := uint64(2*3600 + 15*60)
+	batPct := 76.0
+	batChg := true
+	snap := &platform.Snapshot{
+		CPUPercent:      28.0,
+		GPUPercent:      &gpuPct,
+		RAMUsedGB:       12.0,
+		RAMTotalGB:      32.0,
+		RAMPercent:      37.5,
+		NetRxBytesPS:    5 * 1024 * 1024,
+		NetTxBytesPS:    1 * 1024 * 1024,
+		UptimeSec:       &upSec,
+		BatteryPct:      &batPct,
+		BatteryCharging: &batChg,
+	}
+	audio := &platform.AudioState{Volume: 64, Muted: false, Available: true}
+
+	pages, flat := BuildFramePagesWithAudio(snap, nil, audio, &cfg, nil)
+	if len(pages) != 2 {
+		t.Fatalf("expected Home + 1 monitor page, got %d", len(pages))
+	}
+	home := pages[0]
+	if home.ID != "home" || home.Template != protocol.TemplateBento4x2 || home.Cols != 4 || home.Rows != 2 {
+		t.Fatalf("unexpected home page metadata: %+v", home)
+	}
+	if len(home.Widgets) != 4 {
+		t.Fatalf("expected 4 default home widgets, got %d", len(home.Widgets))
+	}
+	// Legacy flat widgets should remain purely monitor metrics (4 items).
+	if len(flat) != 4 {
+		t.Fatalf("expected 4 flat monitor widgets, got %d", len(flat))
+	}
+	if home.Widgets[0].Kind != protocol.WidgetKindClock || home.Widgets[0].W != 2 || home.Widgets[0].H != 1 {
+		t.Fatalf("unexpected clock widget: %+v", home.Widgets[0])
+	}
+	if home.Widgets[1].Kind != protocol.WidgetKindStatsQuad || len(home.Widgets[1].Stats) != 4 {
+		t.Fatalf("unexpected stats_quad widget: %+v", home.Widgets[1])
+	}
+	if home.Widgets[1].Stats[0].Value != "28%" || home.Widgets[1].Stats[3].Value != "↓5.0M" {
+		t.Fatalf("unexpected stats_quad values: %+v", home.Widgets[1].Stats)
+	}
+	if home.Widgets[2].Kind != protocol.WidgetKindVolume || home.Widgets[2].Value != "64" || home.Widgets[2].Available == nil || !*home.Widgets[2].Available {
+		t.Fatalf("unexpected volume widget: %+v", home.Widgets[2])
+	}
+	if home.Widgets[3].Kind != protocol.WidgetKindActionGrid || len(home.Widgets[3].Items) != 4 || home.Widgets[3].Items[0].Icon != "sys:lock_screen" {
+		t.Fatalf("unexpected home actions widget: %+v", home.Widgets[3])
+	}
+
+	// Host & metric cards on custom Home layout.
+	cfg.Home.Cards = []config.HomeCard{
+		{ID: "h1", Type: config.HomeCardHost, X: 0, Y: 0, W: 2, H: 1},
+		{ID: "m1", Type: config.HomeCardMetric, X: 2, Y: 0, W: 2, H: 1, Metric: config.MetricCPU, Style: config.SlotStyleRing},
+	}
+	pages2, _ := BuildFramePagesWithAudio(snap, nil, audio, &cfg, nil)
+	hostW := pages2[0].Widgets[0]
+	if hostW.Kind != protocol.WidgetKindHost || hostW.Value != "DESK-RIG" || hostW.AValue != "2h 15m" || hostW.BValue != "76% ⚡" {
+		t.Fatalf("unexpected host widget: %+v", hostW)
+	}
+	metricW := pages2[0].Widgets[1]
+	if metricW.Kind != protocol.WidgetKindRing || metricW.X != 2 || metricW.W != 2 {
+		t.Fatalf("unexpected metric home widget: %+v", metricW)
+	}
+}
+
+func TestHubZeroPollOnClockOnlyHome(t *testing.T) {
+	cfg := config.Default()
+	cfg.IntervalMS = 250
+	cfg.PingTarget = "off"
+	enabled := true
+	cfg.Home = config.HomeConfig{
+		Enabled: &enabled,
+		Cols:    4,
+		Rows:    2,
+		Cards: []config.HomeCard{
+			{ID: "c1", Type: config.HomeCardClock, X: 0, Y: 0, W: 2, H: 2},
+			{ID: "a1", Type: config.HomeCardActions, X: 2, Y: 0, W: 2, H: 2, ActionIDs: []string{"sys:lock_screen"}},
+		},
+	}
+
+	fc := &fakeCollector{snap: platform.Snapshot{CPUPercent: 10}}
+	h := New("host-1", &cfg, fc, nil, nil, nil, nil)
+	defer h.Close()
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		h.ServeClient(r.Context(), conn, "dev-home")
+	}))
+	defer ts.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("Dial ws: %v", err)
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "")
+
+	// Switch to home page -> clock+actions only -> collector MUST stop polling!
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"client.state","page":"home"}`)); err != nil {
+		t.Fatalf("write home state: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	pausedCalls := fc.calls.Load()
+	time.Sleep(550 * time.Millisecond)
+	if later := fc.calls.Load(); later != pausedCalls {
+		t.Fatalf("collector polled on clock-only Home page: before=%d after=%d", pausedCalls, later)
 	}
 }

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/aliaxy/ondee/server/internal/config"
@@ -17,12 +19,23 @@ import (
 
 const pushedWidgetsPerPage = 4
 
-// BuildFramePages builds template-arranged monitor pages and a backward-compatible
-// flat widget list from a telemetry snapshot, ring-buffer history, config, and
-// external pushed widgets.
+// BuildFramePages builds template-arranged pages (optional Bento Home + monitor pages + pushed pages)
+// and a backward-compatible flat widget list without live audio state.
 func BuildFramePages(
 	snap *platform.Snapshot,
 	hist *HistorySnapshot,
+	cfg *config.Config,
+	pushed []protocol.Widget,
+) ([]protocol.MonitorPageFrame, []protocol.Widget) {
+	return BuildFramePagesWithAudio(snap, hist, nil, cfg, pushed)
+}
+
+// BuildFramePagesWithAudio builds template-arranged pages (including optional 4x2 Bento Home
+// with live audio state) and a backward-compatible flat widget list for older clients.
+func BuildFramePagesWithAudio(
+	snap *platform.Snapshot,
+	hist *HistorySnapshot,
+	audio *platform.AudioState,
 	cfg *config.Config,
 	pushed []protocol.Widget,
 ) ([]protocol.MonitorPageFrame, []protocol.Widget) {
@@ -34,8 +47,16 @@ func BuildFramePages(
 		cfgPages = config.DefaultMonitorConfig().Pages
 	}
 
-	pages := make([]protocol.MonitorPageFrame, 0, len(cfgPages)+1)
+	extraCap := len(cfgPages) + 1
+	if cfg.Home.IsEnabled() {
+		extraCap++
+	}
+	pages := make([]protocol.MonitorPageFrame, 0, extraCap)
 	flat := make([]protocol.Widget, 0, len(cfgPages)*4+len(pushed))
+
+	if cfg.Home.IsEnabled() {
+		pages = append(pages, buildHomePage(snap, hist, audio, cfg))
+	}
 
 	for pIdx := range cfgPages {
 		pageCfg := &cfgPages[pIdx]
@@ -72,6 +93,282 @@ func BuildFramePages(
 	}
 
 	return pages, flat
+}
+
+func buildHomePage(
+	snap *platform.Snapshot,
+	hist *HistorySnapshot,
+	audio *platform.AudioState,
+	cfg *config.Config,
+) protocol.MonitorPageFrame {
+	cols := cfg.Home.Cols
+	if cols == 0 {
+		cols = config.HomeGridCols
+	}
+	rows := cfg.Home.Rows
+	if rows == 0 {
+		rows = config.HomeGridRows
+	}
+	widgets := make([]protocol.Widget, 0, len(cfg.Home.Cards))
+	for i := range cfg.Home.Cards {
+		card := &cfg.Home.Cards[i]
+		w := buildHomeCardWidget(card, snap, hist, audio, cfg)
+		w.X = card.X
+		w.Y = card.Y
+		w.W = card.W
+		w.H = card.H
+		widgets = append(widgets, w)
+	}
+	return protocol.MonitorPageFrame{
+		ID:       "home",
+		Title:    "Home",
+		Template: protocol.TemplateBento4x2,
+		Cols:     cols,
+		Rows:     rows,
+		Widgets:  widgets,
+	}
+}
+
+func buildHomeCardWidget(
+	card *config.HomeCard,
+	snap *platform.Snapshot,
+	hist *HistorySnapshot,
+	audio *platform.AudioState,
+	cfg *config.Config,
+) protocol.Widget {
+	switch card.Type {
+	case config.HomeCardClock:
+		return protocol.Widget{
+			ID:          card.ID,
+			Kind:        protocol.WidgetKindClock,
+			Label:       card.Title,
+			Sub:         cfg.HostName,
+			Color:       card.Color,
+			ShowSeconds: card.ShowSeconds,
+		}
+	case config.HomeCardStatsQuad:
+		metrics := card.Metrics
+		if len(metrics) == 0 {
+			metrics = []string{config.MetricCPU, config.MetricGPU, config.MetricRAM, config.MetricNet}
+		}
+		tiles := make([]protocol.StatTile, 0, len(metrics))
+		for _, m := range metrics {
+			tiles = append(tiles, buildQuadStatTile(m, snap, cfg.Thresholds))
+		}
+		return protocol.Widget{
+			ID:    card.ID,
+			Kind:  protocol.WidgetKindStatsQuad,
+			Label: card.Title,
+			Color: card.Color,
+			Stats: tiles,
+		}
+	case config.HomeCardHost:
+		aVal := "—"
+		if snap != nil && snap.UptimeSec != nil {
+			aVal = formatCompactUptime(*snap.UptimeSec)
+		}
+		bLabel := "RAM"
+		bVal := "—"
+		if snap != nil {
+			if snap.BatteryPct != nil {
+				bLabel = "BAT"
+				pct := math.Round(clampPercent(*snap.BatteryPct))
+				if snap.BatteryCharging != nil && *snap.BatteryCharging {
+					bVal = fmt.Sprintf("%.0f%% ⚡", pct)
+				} else {
+					bVal = fmt.Sprintf("%.0f%%", pct)
+				}
+			} else {
+				bVal = fmt.Sprintf("%.0f%%", math.Round(clampPercent(snap.RAMPercent)))
+			}
+		}
+		return protocol.Widget{
+			ID:     card.ID,
+			Kind:   protocol.WidgetKindHost,
+			Label:  slotLabel(card.Title, "HOST"),
+			Value:  cfg.HostName,
+			Sub:    strings.ToUpper(runtime.GOOS),
+			ALabel: "UP",
+			AValue: aVal,
+			BLabel: bLabel,
+			BValue: bVal,
+			Color:  card.Color,
+		}
+	case config.HomeCardVolume:
+		label := slotLabel(card.Title, "VOLUME")
+		if audio == nil || !audio.Available {
+			avail := false
+			return protocol.Widget{
+				ID:        card.ID,
+				Kind:      protocol.WidgetKindVolume,
+				Label:     label,
+				Value:     "—",
+				Available: &avail,
+				Color:     card.Color,
+			}
+		}
+		avail := true
+		vol := min(max(audio.Volume, 0), 100)
+		prog := float64(vol) / 100.0
+		return protocol.Widget{
+			ID:        card.ID,
+			Kind:      protocol.WidgetKindVolume,
+			Label:     label,
+			Value:     strconv.Itoa(vol),
+			Unit:      "%",
+			Progress:  &prog,
+			Muted:     audio.Muted,
+			Available: &avail,
+			Color:     card.Color,
+		}
+	case config.HomeCardActions:
+		return protocol.Widget{
+			ID:    card.ID,
+			Kind:  protocol.WidgetKindActionGrid,
+			Label: card.Title,
+			Color: card.Color,
+			Items: resolveHomeActionItems(card.ActionIDs, cfg.Actions, cfg.UI.Lang),
+		}
+	case config.HomeCardMetric:
+		slot := config.MonitorSlot{
+			Metric: card.Metric,
+			Style:  card.Style,
+			Label:  card.Title,
+			Fields: card.Fields,
+			Unit:   card.Unit,
+			Color:  card.Color,
+			Target: card.Target,
+		}
+		return buildSlotWidget(card.ID, &slot, snap, hist, cfg.Thresholds)
+	default:
+		return protocol.Widget{ID: card.ID, Kind: protocol.WidgetKindEmpty}
+	}
+}
+
+func buildQuadStatTile(metric string, snap *platform.Snapshot, th config.Thresholds) protocol.StatTile {
+	switch metric {
+	case config.MetricCPU:
+		if snap == nil {
+			return protocol.StatTile{Label: "CPU", Value: "—", Level: protocol.LevelOK}
+		}
+		pct := math.Round(clampPercent(snap.CPUPercent))
+		return protocol.StatTile{Label: "CPU", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.CPU)}
+	case config.MetricGPU:
+		if snap == nil || snap.GPUPercent == nil {
+			return protocol.StatTile{Label: "GPU", Value: "—", Level: protocol.LevelOK}
+		}
+		pct := math.Round(clampPercent(*snap.GPUPercent))
+		return protocol.StatTile{Label: "GPU", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.GPU)}
+	case config.MetricRAM:
+		if snap == nil {
+			return protocol.StatTile{Label: "RAM", Value: "—", Level: protocol.LevelOK}
+		}
+		pct := math.Round(clampPercent(snap.RAMPercent))
+		return protocol.StatTile{Label: "RAM", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.RAM)}
+	case config.MetricNet:
+		if snap == nil {
+			return protocol.StatTile{Label: "NET", Value: "—", Level: protocol.LevelOK}
+		}
+		return protocol.StatTile{Label: "NET", Value: "↓" + FormatRateCompact(snap.NetRxBytesPS), Level: protocol.LevelOK}
+	case config.MetricDisk:
+		if snap == nil || snap.DiskPercent == nil {
+			return protocol.StatTile{Label: "DISK", Value: "—", Level: protocol.LevelOK}
+		}
+		pct := math.Round(clampPercent(*snap.DiskPercent))
+		return protocol.StatTile{Label: "DISK", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.RAM)}
+	case config.MetricBattery:
+		if snap == nil || snap.BatteryPct == nil {
+			return protocol.StatTile{Label: "BAT", Value: "—", Level: protocol.LevelOK}
+		}
+		pct := math.Round(clampPercent(*snap.BatteryPct))
+		lvl := protocol.LevelOK
+		if snap.BatteryCharging == nil || !*snap.BatteryCharging {
+			if pct <= 15 {
+				lvl = protocol.LevelCrit
+			} else if pct <= 30 {
+				lvl = protocol.LevelWarn
+			}
+		}
+		return protocol.StatTile{Label: "BAT", Value: fmt.Sprintf("%.0f%%", pct), Level: lvl}
+	case config.MetricUptime:
+		if snap == nil || snap.UptimeSec == nil {
+			return protocol.StatTile{Label: "UP", Value: "—", Level: protocol.LevelOK}
+		}
+		return protocol.StatTile{Label: "UP", Value: formatCompactUptime(*snap.UptimeSec), Level: protocol.LevelOK}
+	default:
+		return protocol.StatTile{Label: strings.ToUpper(metric), Value: "—", Level: protocol.LevelOK}
+	}
+}
+
+// FormatRateCompact formats bytes/sec concisely for dense Bento mini-tiles.
+func FormatRateCompact(bytesPerSec float64) string {
+	bytesPerSec = sanitizeNonNegative(bytesPerSec)
+	const (
+		kb = 1024.0
+		mb = kb * 1024.0
+		gb = mb * 1024.0
+	)
+	switch {
+	case bytesPerSec >= gb:
+		return fmt.Sprintf("%.1fG", bytesPerSec/gb)
+	case bytesPerSec >= mb:
+		return fmt.Sprintf("%.1fM", bytesPerSec/mb)
+	case bytesPerSec >= kb:
+		return fmt.Sprintf("%.0fK", math.Round(bytesPerSec/kb))
+	default:
+		return "0K"
+	}
+}
+
+func formatCompactUptime(sec uint64) string {
+	days := sec / 86400
+	hours := (sec % 86400) / 3600
+	mins := (sec % 3600) / 60
+	switch {
+	case days > 0:
+		return fmt.Sprintf("%dd %dh", days, hours)
+	case hours > 0:
+		return fmt.Sprintf("%dh %dm", hours, mins)
+	default:
+		return fmt.Sprintf("%dm", max(mins, 1))
+	}
+}
+
+func resolveHomeActionItems(ids []string, saved []config.Action, lang string) []protocol.LayoutAction {
+	if len(ids) == 0 {
+		return nil
+	}
+	byID := make(map[string]config.Action, len(saved))
+	for i := range saved {
+		byID[saved[i].ID] = saved[i]
+	}
+	items := make([]protocol.LayoutAction, 0, len(ids))
+	for _, id := range ids {
+		if a, ok := byID[id]; ok {
+			items = append(items, protocol.LayoutAction{
+				ID:    a.ID,
+				Label: a.Label,
+				Icon:  a.Icon,
+				Color: a.Color,
+			})
+			continue
+		}
+		if target, ok := config.ParseSystemActionID(id); ok {
+			if preset, found := config.LookupSystemActionPreset(target); found {
+				lbl := preset.Label
+				if lang == "zh" {
+					lbl = preset.LabelZH
+				}
+				items = append(items, protocol.LayoutAction{
+					ID:    id,
+					Label: lbl,
+					Icon:  preset.Icon,
+					Color: preset.Color,
+				})
+			}
+		}
+	}
+	return items
 }
 
 // BuildWidgets converts a telemetry Snapshot, configured thresholds, and custom

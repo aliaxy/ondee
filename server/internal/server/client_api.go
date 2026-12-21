@@ -22,6 +22,7 @@ func (a *App) clientHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/pair/status", a.handlePairStatus)
 	mux.HandleFunc("GET /api/v1/ws", a.requireBearer(a.handleClientWS))
 	mux.HandleFunc("POST /api/v1/actions/exec", a.requireBearer(a.handleActionExec))
+	mux.HandleFunc("POST /api/v1/system/volume", a.requireBearer(a.handleClientVolumeControl))
 	mux.HandleFunc("GET /api/v1/icons/{file}", a.requireBearer(a.handleIconGet))
 	return mux
 }
@@ -101,6 +102,13 @@ func (a *App) handleActionExec(w http.ResponseWriter, r *http.Request, _ *config
 			break
 		}
 	}
+	if !found {
+		if sysTarget, ok := config.ParseSystemActionID(req.ActionID); ok && cfg.Home.HasSystemActionID(req.ActionID) {
+			found = true
+			kind = config.ActionKindSystem
+			target = sysTarget
+		}
+	}
 	if !found || target == "" {
 		writeJSON(w, http.StatusNotFound, protocol.ActionExecResponse{OK: false, Error: "unknown action_id"})
 		return
@@ -111,7 +119,89 @@ func (a *App) handleActionExec(w http.ResponseWriter, r *http.Request, _ *config
 		writeJSON(w, http.StatusInternalServerError, protocol.ActionExecResponse{OK: false, Error: err.Error()})
 		return
 	}
+	if kind == config.ActionKindSystem && isAudioSystemTarget(target) && a.plat.System != nil {
+		if st, stErr := a.plat.System.GetAudioState(r.Context()); stErr == nil {
+			a.hub.NotifyAudioState(st)
+		}
+	}
 	writeJSON(w, http.StatusOK, protocol.ActionExecResponse{OK: true, Mode: string(mode)})
+}
+
+func (a *App) handleClientVolumeControl(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
+	cfg := a.getConfig()
+	if !cfg.Home.AllowsVolumeControl(cfg.Actions) {
+		writeJSON(w, http.StatusForbidden, protocol.VolumeControlResponse{
+			OK:    false,
+			Error: "volume control is not enabled on this host",
+		})
+		return
+	}
+	a.executeVolumeControl(w, r)
+}
+
+func (a *App) executeVolumeControl(w http.ResponseWriter, r *http.Request) {
+	if a.plat == nil || a.plat.System == nil {
+		writeJSON(w, http.StatusNotImplemented, protocol.VolumeControlResponse{
+			OK:    false,
+			Error: "system volume control unavailable",
+		})
+		return
+	}
+	var req protocol.VolumeControlRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, protocol.VolumeControlResponse{OK: false, Error: err.Error()})
+		return
+	}
+
+	step := req.Step
+	if step <= 0 {
+		step = platform.DefaultVolumeStep
+	}
+	if step > 25 {
+		step = 25
+	}
+
+	var (
+		st  platform.AudioState
+		err error
+	)
+	switch strings.TrimSpace(req.Op) {
+	case protocol.VolumeOpUp:
+		st, err = a.plat.System.AdjustVolume(r.Context(), step)
+	case protocol.VolumeOpDown:
+		st, err = a.plat.System.AdjustVolume(r.Context(), -step)
+	case protocol.VolumeOpMuteToggle:
+		st, err = a.plat.System.ToggleMute(r.Context())
+	case protocol.VolumeOpSet:
+		if req.Level == nil || *req.Level < 0 || *req.Level > 100 {
+			writeJSON(w, http.StatusBadRequest, protocol.VolumeControlResponse{OK: false, Error: "level must be 0..100"})
+			return
+		}
+		st, err = a.plat.System.SetVolume(r.Context(), *req.Level)
+	default:
+		writeJSON(w, http.StatusBadRequest, protocol.VolumeControlResponse{OK: false, Error: "unsupported volume op"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, protocol.VolumeControlResponse{OK: false, Error: err.Error()})
+		return
+	}
+	a.hub.NotifyAudioState(st)
+	writeJSON(w, http.StatusOK, protocol.VolumeControlResponse{
+		OK:        true,
+		Volume:    st.Volume,
+		Muted:     st.Muted,
+		Available: st.Available,
+	})
+}
+
+func isAudioSystemTarget(target string) bool {
+	switch strings.TrimSpace(target) {
+	case config.SystemTargetMuteToggle, config.SystemTargetVolumeUp, config.SystemTargetVolumeDown:
+		return true
+	default:
+		return false
+	}
 }
 
 func (a *App) handleIconGet(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
