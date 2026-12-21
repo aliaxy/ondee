@@ -589,6 +589,15 @@ function resolveActionMeta(actionId, savedActions, sysPresets) {
   return null;
 }
 
+function renderPairValueHTML(raw) {
+  const s = String(raw ?? "").trim();
+  const sp = s.indexOf(" ");
+  if (sp <= 0 || sp >= s.length - 1) {
+    return `<span class="lx04-pair-num">${escapeHTML(s)}</span>`;
+  }
+  return `<span class="lx04-pair-num">${escapeHTML(s.slice(0, sp))}</span><span class="lx04-pair-unit">${escapeHTML(s.slice(sp + 1))}</span>`;
+}
+
 function renderMetricWidgetInner(w, wide) {
   if (w.kind === "stat_pair") {
     return `
@@ -622,8 +631,8 @@ function renderMetricWidgetInner(w, wide) {
         <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
       </div>
       <div class="lx04-pair-inline">
-        <span><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</span>
-        <span><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</span>
+        <span class="lx04-pair-cell"><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${renderPairValueHTML(w.a_value)}</span>
+        <span class="lx04-pair-cell"><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${renderPairValueHTML(w.b_value)}</span>
       </div>
       ${spark}`;
   }
@@ -961,8 +970,8 @@ export function renderMonitorPreview(container, opts) {
               <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
             </div>
             <div class="lx04-pair-inline">
-              <span><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</span>
-              <span><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</span>
+              <span class="lx04-pair-cell"><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${renderPairValueHTML(w.a_value)}</span>
+              <span class="lx04-pair-cell"><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${renderPairValueHTML(w.b_value)}</span>
             </div>
             ${spark}
           </div>`;

@@ -7,7 +7,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -326,19 +330,25 @@ class SparklineCardView(
         pairRow =
             LinearLayout(context).apply {
                 orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                gravity = Gravity.BOTTOM
                 visibility = GONE
             }
-        val pairSz =
+        val pairValSz =
             when {
-                hero -> if (compact) 20f else 23f
-                dense -> if (compact) 11.5f else 13f
-                else -> if (compact) 15.5f else 18f
+                hero -> if (compact) 30f else 34f
+                dense -> if (compact) 16f else 18f
+                else -> if (compact) 23f else 27f
             }
-        aLabelView = makePairText(context, pairSz, OndeeTheme.ACCENT_SKY)
-        aValueView = makePairText(context, pairSz, OndeeTheme.TEXT_PRIMARY)
-        bLabelView = makePairText(context, pairSz, OndeeTheme.ACCENT_RAIN)
-        bValueView = makePairText(context, pairSz, OndeeTheme.TEXT_PRIMARY)
+        val pairArrowSz =
+            when {
+                hero -> if (compact) 19f else 22f
+                dense -> if (compact) 12f else 13.5f
+                else -> if (compact) 16f else 18f
+            }
+        aLabelView = makePairText(context, pairArrowSz, OndeeTheme.ACCENT_SKY)
+        aValueView = makePairText(context, pairValSz, OndeeTheme.TEXT_PRIMARY)
+        bLabelView = makePairText(context, pairArrowSz, OndeeTheme.ACCENT_RAIN)
+        bValueView = makePairText(context, pairValSz, OndeeTheme.TEXT_PRIMARY)
 
         pairRow.addView(
             wrapPairLine(context, aLabelView, aValueView),
@@ -376,9 +386,13 @@ class SparklineCardView(
             if (subView.text.toString() != widget.sub) subView.text = widget.sub
             pairRow.visibility = VISIBLE
             if (aLabelView.text.toString() != widget.aLabel) aLabelView.text = widget.aLabel
-            if (aValueView.text.toString() != widget.aValue) aValueView.text = widget.aValue
+            if (aValueView.text.toString() != widget.aValue) {
+                aValueView.text = formatPairValue(widget.aValue)
+            }
             if (bLabelView.text.toString() != widget.bLabel) bLabelView.text = widget.bLabel
-            if (bValueView.text.toString() != widget.bValue) bValueView.text = widget.bValue
+            if (bValueView.text.toString() != widget.bValue) {
+                bValueView.text = formatPairValue(widget.bValue)
+            }
             val aColor =
                 if (widget.color.isNotEmpty()) {
                     OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.ACCENT_SKY)
@@ -440,15 +454,39 @@ class SparklineCardView(
             ellipsize = TextUtils.TruncateAt.END
         }
 
+    private fun formatPairValue(raw: String): CharSequence {
+        val spaceIdx = raw.indexOf(' ')
+        if (spaceIdx <= 0 || spaceIdx >= raw.length - 1) return raw
+        return SpannableString(raw).apply {
+            setSpan(
+                RelativeSizeSpan(0.50f),
+                spaceIdx,
+                raw.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            setSpan(
+                ForegroundColorSpan(OndeeTheme.TEXT_SECONDARY),
+                spaceIdx,
+                raw.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+    }
+
     private fun wrapPairLine(context: Context, tag: TextView, value: TextView): LinearLayout =
         LinearLayout(context).apply {
             orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(tag, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            gravity = Gravity.BOTTOM
+            addView(
+                tag,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = OndeeTheme.dp(context, 2f)
+                },
+            )
             addView(
                 value,
                 LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                    leftMargin = OndeeTheme.dp(context, 4f)
+                    leftMargin = OndeeTheme.dp(context, 3f)
                 },
             )
         }
