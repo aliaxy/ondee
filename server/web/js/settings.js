@@ -12,142 +12,136 @@ function esc(s) {
 export function renderSettings(root, ctx) {
   const { draft, status, uiState, onSaveGeneral, onThemeChange, onLangChange, toast, rerender } =
     ctx;
+  const tab = uiState.settingsTab || "general";
   const diag = uiState.diagnostics || null;
   const logsData = uiState.logsData || null;
   const logLines = uiState.logLines || 200;
 
-  const sources = diag?.sources || [];
-  const sourceRowsHTML =
-    sources.length === 0
-      ? `<tr><td colspan="4" class="muted">—</td></tr>`
-      : sources
-          .map(
-            (s) => `
-          <tr>
-            <td class="mono" style="font-weight:600">${esc(s.key)}</td>
-            <td class="mono">${esc(s.source)}</td>
-            <td><span class="badge ${s.available ? "ok" : ""}">${esc(t(s.available ? "common.available" : "common.unavailable"))}</span></td>
-            <td class="muted mono" style="font-size:12px">${esc(s.detail || "—")}</td>
-          </tr>`,
-          )
-          .join("");
+  const tabsHTML = `
+    <div class="sub-tabs" role="tablist">
+      ${["general", "sensors", "logs"]
+        .map(
+          (id) =>
+            `<button type="button" class="sub-tab ${tab === id ? "active" : ""}" data-st-tab="${id}">${esc(t(`settings.tab.${id}`))}</button>`,
+        )
+        .join("")}
+    </div>`;
 
-  const logText =
-    logsData?.lines && logsData.lines.length > 0
-      ? logsData.lines.join("\n")
-      : t("settings.logsEmpty");
-
-  const lhmVal = draft.windows?.lhm_url || "";
-
-  root.innerHTML = `
-    <section class="card stack">
-      <div class="card-head" style="margin-bottom:0">
-        <h2>${esc(t("settings.general"))}</h2>
-        <button type="button" class="btn small primary" id="st-save">${esc(t("common.save"))}</button>
-      </div>
-      <div class="grid-2">
-        <label class="field">
-          <span>${esc(t("settings.hostName"))}</span>
-          <input type="text" id="st-hostname" value="${esc(draft.host_name || "")}" maxlength="64" />
-        </label>
-        <label class="field">
-          <span>${esc(t("settings.interval"))}</span>
-          <input type="number" id="st-interval" min="250" max="10000" step="50" value="${esc(draft.interval_ms ?? 1000)}" />
-        </label>
-        <label class="field">
-          <span>${esc(t("settings.lang"))}</span>
-          <select id="st-lang">
-            <option value="zh" ${(draft.ui?.lang || "zh") === "zh" ? "selected" : ""}>简体中文</option>
-            <option value="en" ${draft.ui?.lang === "en" ? "selected" : ""}>English</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>${esc(t("settings.theme"))}</span>
-          <select id="st-theme">
-            <option value="dark" ${(draft.ui?.theme || "dark") === "dark" ? "selected" : ""}>${esc(t("theme.dark"))}</option>
-            <option value="light" ${draft.ui?.theme === "light" ? "selected" : ""}>${esc(t("theme.light"))}</option>
-            <option value="system" ${draft.ui?.theme === "system" ? "selected" : ""}>${esc(t("theme.system"))}</option>
-          </select>
-        </label>
-      </div>
-    </section>
-
-    <section class="card stack">
-      <div class="card-head" style="margin-bottom:0">
-        <div>
-          <h2>${esc(t("settings.sensors"))}</h2>
-          <p class="hint">${esc(t("settings.sensorsHint"))}</p>
+  let bodyHTML = "";
+  if (tab === "general") {
+    bodyHTML = `
+      <section class="card stack">
+        <div class="card-head" style="margin-bottom:0">
+          <h2>${esc(t("settings.general"))}</h2>
+          <button type="button" class="btn small primary" id="st-save">${esc(t("common.save"))}</button>
         </div>
-        <div class="btn-group">
-          <button type="button" class="btn small" id="st-refresh-diag">${esc(t("common.refresh"))}</button>
-          <button type="button" class="btn small" id="st-copy-diag">${esc(t("settings.copyDiag"))}</button>
+        <div class="grid-2">
+          <label class="field">
+            <span>${esc(t("settings.hostName"))}</span>
+            <input type="text" id="st-hostname" value="${esc(draft.host_name || "")}" maxlength="64" />
+          </label>
+          <label class="field">
+            <span>${esc(t("settings.interval"))}</span>
+            <input type="number" id="st-interval" min="250" max="10000" step="50" value="${esc(draft.interval_ms ?? 1000)}" />
+          </label>
+          <label class="field">
+            <span>${esc(t("settings.lang"))}</span>
+            <select id="st-lang">
+              <option value="zh" ${(draft.ui?.lang || "zh") === "zh" ? "selected" : ""}>简体中文</option>
+              <option value="en" ${draft.ui?.lang === "en" ? "selected" : ""}>English</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>${esc(t("settings.theme"))}</span>
+            <select id="st-theme">
+              <option value="dark" ${(draft.ui?.theme || "dark") === "dark" ? "selected" : ""}>${esc(t("theme.dark"))}</option>
+              <option value="light" ${draft.ui?.theme === "light" ? "selected" : ""}>${esc(t("theme.light"))}</option>
+              <option value="system" ${draft.ui?.theme === "system" ? "selected" : ""}>${esc(t("theme.system"))}</option>
+            </select>
+          </label>
         </div>
-      </div>
-
-      <div style="overflow-x:auto">
-        <table class="diag-table">
-          <thead>
+      </section>`;
+  } else if (tab === "sensors") {
+    const sources = diag?.sources || [];
+    const sourceRowsHTML =
+      sources.length === 0
+        ? `<tr><td colspan="4" class="muted">—</td></tr>`
+        : sources
+            .map(
+              (s) => `
             <tr>
-              <th>${esc(t("settings.col.domain"))}</th>
-              <th>${esc(t("settings.col.source"))}</th>
-              <th>${esc(t("settings.col.status"))}</th>
-              <th>${esc(t("settings.col.detail"))}</th>
-            </tr>
-          </thead>
-          <tbody>${sourceRowsHTML}</tbody>
-        </table>
-      </div>
+              <td class="mono" style="font-weight:600">${esc(s.key)}</td>
+              <td class="mono">${esc(s.source)}</td>
+              <td><span class="badge ${s.available ? "ok" : ""}">${esc(t(s.available ? "common.available" : "common.unavailable"))}</span></td>
+              <td class="muted mono" style="font-size:12px">${esc(s.detail || "—")}</td>
+            </tr>`,
+            )
+            .join("");
+    const lhmVal = draft.windows?.lhm_url || "";
+    bodyHTML = `
+      <section class="card stack">
+        <div class="card-head" style="margin-bottom:0">
+          <div>
+            <h2>${esc(t("settings.sensors"))}</h2>
+            <p class="hint">${esc(t("settings.sensorsHint"))}</p>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn small" id="st-refresh-diag">${esc(t("common.refresh"))}</button>
+            <button type="button" class="btn small" id="st-copy-diag">${esc(t("settings.copyDiag"))}</button>
+          </div>
+        </div>
 
-      <div class="field" style="margin-top:6px">
-        <span>${esc(t("settings.lhmLabel"))}</span>
-        <div class="btn-group" style="width:100%">
-          <input type="text" id="st-lhm-url" value="${esc(lhmVal)}" placeholder="http://127.0.0.1:8085/data.json" style="flex:1;min-width:220px" />
-          <button type="button" class="btn small" id="st-lhm-default">${esc(t("settings.lhmDefault"))}</button>
-          <button type="button" class="btn small" id="st-lhm-off">${esc(t("settings.lhmDisable"))}</button>
+        <div style="overflow-x:auto">
+          <table class="diag-table">
+            <thead>
+              <tr>
+                <th>${esc(t("settings.col.domain"))}</th>
+                <th>${esc(t("settings.col.source"))}</th>
+                <th>${esc(t("settings.col.status"))}</th>
+                <th>${esc(t("settings.col.detail"))}</th>
+              </tr>
+            </thead>
+            <tbody>${sourceRowsHTML}</tbody>
+          </table>
         </div>
-      </div>
-    </section>
 
-    <section class="card stack">
-      <div class="card-head" style="margin-bottom:0">
-        <div>
-          <h2>${esc(t("settings.logs"))}</h2>
-          <p class="hint mono">${esc(logsData?.path || diag?.log_path || "ondee.log")}</p>
+        <div class="field" style="margin-top:6px">
+          <span>${esc(t("settings.lhmLabel"))}</span>
+          <div class="btn-group" style="width:100%">
+            <input type="text" id="st-lhm-url" value="${esc(lhmVal)}" placeholder="http://127.0.0.1:8085/data.json" style="flex:1;min-width:220px" />
+            <button type="button" class="btn small" id="st-lhm-default">${esc(t("settings.lhmDefault"))}</button>
+            <button type="button" class="btn small" id="st-lhm-off">${esc(t("settings.lhmDisable"))}</button>
+            <button type="button" class="btn small primary" id="st-lhm-save">${esc(t("settings.lhmSave"))}</button>
+          </div>
         </div>
-        <div class="btn-group">
-          <select id="st-log-lines" style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:4px 8px;font-size:12px">
-            ${[100, 200, 500].map((n) => `<option value="${n}" ${logLines === n ? "selected" : ""}>${n} lines</option>`).join("")}
-          </select>
-          <button type="button" class="btn small" id="st-refresh-logs">${esc(t("common.refresh"))}</button>
+      </section>`;
+  } else {
+    const logText =
+      logsData?.lines && logsData.lines.length > 0
+        ? logsData.lines.join("\n")
+        : t("settings.logsEmpty");
+    bodyHTML = `
+      <section class="card stack" style="flex:1;min-height:0">
+        <div class="card-head" style="margin-bottom:0">
+          <div>
+            <h2>${esc(t("settings.logs"))}</h2>
+            <p class="hint mono">${esc(logsData?.path || diag?.log_path || "ondee.log")}</p>
+          </div>
+          <div class="btn-group">
+            <select id="st-log-lines" style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:4px 8px;font-size:12px">
+              ${[100, 200, 500].map((n) => `<option value="${n}" ${logLines === n ? "selected" : ""}>${n} lines</option>`).join("")}
+            </select>
+            <button type="button" class="btn small" id="st-refresh-logs">${esc(t("common.refresh"))}</button>
+          </div>
         </div>
-      </div>
-      <pre class="log-box mono" id="st-log-box">${esc(logText)}</pre>
-    </section>
-  `;
+        <pre class="log-box mono" id="st-log-box">${esc(logText)}</pre>
+      </section>`;
+  }
+
+  root.innerHTML = `${tabsHTML}${bodyHTML}`;
 
   const box = root.querySelector("#st-log-box");
   if (box) box.scrollTop = box.scrollHeight;
-
-  root.querySelector("#st-lang")?.addEventListener("change", (e) => onLangChange(e.target.value));
-  root.querySelector("#st-theme")?.addEventListener("change", (e) => onThemeChange(e.target.value));
-
-  root.querySelector("#st-lhm-default")?.addEventListener("click", () => {
-    const inp = root.querySelector("#st-lhm-url");
-    if (inp) inp.value = "";
-  });
-  root.querySelector("#st-lhm-off")?.addEventListener("click", () => {
-    const inp = root.querySelector("#st-lhm-url");
-    if (inp) inp.value = "off";
-  });
-
-  root.querySelector("#st-save")?.addEventListener("click", () => {
-    const hostName = root.querySelector("#st-hostname")?.value.trim();
-    const interval = Number(root.querySelector("#st-interval")?.value);
-    const lhmURL = root.querySelector("#st-lhm-url")?.value.trim() ?? "";
-    const lang = root.querySelector("#st-lang")?.value || "zh";
-    const theme = root.querySelector("#st-theme")?.value || "dark";
-    onSaveGeneral({ host_name: hostName, interval_ms: interval, lhm_url: lhmURL, lang, theme });
-  });
 
   const refreshDiag = async () => {
     try {
@@ -165,6 +159,51 @@ export function renderSettings(root, ctx) {
       toast(err.message, true);
     }
   };
+
+  root.querySelectorAll("[data-st-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      uiState.settingsTab = btn.dataset.stTab;
+      rerender();
+      if (uiState.settingsTab === "sensors") refreshDiag();
+      if (uiState.settingsTab === "logs") refreshLogs();
+    });
+  });
+
+  root.querySelector("#st-lang")?.addEventListener("change", (e) => onLangChange(e.target.value));
+  root.querySelector("#st-theme")?.addEventListener("change", (e) => onThemeChange(e.target.value));
+
+  root.querySelector("#st-save")?.addEventListener("click", () => {
+    const hostName = root.querySelector("#st-hostname")?.value.trim();
+    const interval = Number(root.querySelector("#st-interval")?.value);
+    const lang = root.querySelector("#st-lang")?.value || "zh";
+    const theme = root.querySelector("#st-theme")?.value || "dark";
+    onSaveGeneral({
+      host_name: hostName,
+      interval_ms: interval,
+      lhm_url: draft.windows?.lhm_url ?? "",
+      lang,
+      theme,
+    });
+  });
+
+  root.querySelector("#st-lhm-default")?.addEventListener("click", () => {
+    const inp = root.querySelector("#st-lhm-url");
+    if (inp) inp.value = "";
+  });
+  root.querySelector("#st-lhm-off")?.addEventListener("click", () => {
+    const inp = root.querySelector("#st-lhm-url");
+    if (inp) inp.value = "off";
+  });
+  root.querySelector("#st-lhm-save")?.addEventListener("click", () => {
+    const lhmURL = root.querySelector("#st-lhm-url")?.value.trim() ?? "";
+    onSaveGeneral({
+      host_name: draft.host_name,
+      interval_ms: draft.interval_ms,
+      lhm_url: lhmURL,
+      lang: draft.ui?.lang || "zh",
+      theme: draft.ui?.theme || "dark",
+    });
+  });
 
   root.querySelector("#st-refresh-diag")?.addEventListener("click", refreshDiag);
   root.querySelector("#st-refresh-logs")?.addEventListener("click", refreshLogs);

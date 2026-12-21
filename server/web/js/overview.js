@@ -15,11 +15,24 @@ function tlsPortFromAddr(addr) {
   return idx >= 0 ? addr.slice(idx + 1) : "9091";
 }
 
+function maskFingerprint(fp) {
+  if (!fp || fp.length < 16) return fp || "—";
+  return `${fp.slice(0, 8)} •••••••••••••••• ${fp.slice(-8)}`;
+}
+
+function normalizedLanAddrs(status) {
+  if (Array.isArray(status?.lan_addrs) && status.lan_addrs.length > 0) {
+    return status.lan_addrs;
+  }
+  return (status?.lan_ips || []).map((ip) => ({ ip, label: "LAN" }));
+}
+
 export function renderOverview(root, ctx) {
-  const { status, pending, preview, navigate, toast, onApprove, onReject } = ctx;
+  const { status, pending, preview, uiState, navigate, toast, onApprove, onReject, rerender } = ctx;
   const snap = preview?.snapshot || null;
-  const lanIPs = status?.lan_ips || [];
+  const lanAddrs = normalizedLanAddrs(status);
   const tlsPort = tlsPortFromAddr(status?.tls_addr);
+  const fpVisible = Boolean(uiState?.showFingerprint);
 
   const bannerHTML =
     pending.length > 0
@@ -50,8 +63,8 @@ export function renderOverview(root, ctx) {
   const ramSub = snap
     ? `${Math.round(snap.ram_percent || 0)}% / ${Math.round(snap.ram_total_gb || 0)} GB`
     : "—";
-  const netVal = snap ? `↑ ${formatRate(snap.net_tx_bytes_ps)}` : "—";
-  const netSub = snap ? `↓ ${formatRate(snap.net_rx_bytes_ps)}` : "—";
+  const netTx = snap ? formatRate(snap.net_tx_bytes_ps) : "—";
+  const netRx = snap ? formatRate(snap.net_rx_bytes_ps) : "—";
 
   const extraChips = [];
   if (snap?.disk_percent != null) {
@@ -69,14 +82,16 @@ export function renderOverview(root, ctx) {
   }
 
   const lanHTML =
-    lanIPs.length > 0
-      ? lanIPs
+    lanAddrs.length > 0
+      ? lanAddrs
           .map(
-            (ip) =>
-              `<span class="badge mono" style="margin-right:6px">${esc(ip)}:${esc(tlsPort)}</span>`,
+            (a) =>
+              `<span class="badge mono" style="margin-right:6px"><strong>${esc(a.label)}</strong> ${esc(a.ip)}:${esc(tlsPort)}</span>`,
           )
           .join("")
       : `<span class="muted">—</span>`;
+
+  const fpText = fpVisible ? status?.fingerprint || "—" : maskFingerprint(status?.fingerprint);
 
   root.innerHTML = `
     ${bannerHTML}
@@ -84,7 +99,7 @@ export function renderOverview(root, ctx) {
     <div class="grid-4">
       <div class="kpi-card">
         <div class="kpi-label">${esc(t("overview.host"))}</div>
-        <div class="kpi-value" style="font-size:18px">${esc(status?.host_name || "—")}</div>
+        <div class="kpi-value" style="font-size:17px">${esc(status?.host_name || "—")}</div>
         <div class="kpi-sub mono">${esc(status?.os || "—")} · ${esc(status?.version || "")}</div>
       </div>
       <div class="kpi-card">
@@ -99,7 +114,7 @@ export function renderOverview(root, ctx) {
       </div>
       <div class="kpi-card">
         <div class="kpi-label">${esc(t("overview.ports"))}</div>
-        <div class="kpi-value mono" style="font-size:17px">:${esc(tlsPort)} / UDP ${esc(status?.udp_port ?? 9092)}</div>
+        <div class="kpi-value mono" style="font-size:16px">:${esc(tlsPort)} / UDP ${esc(status?.udp_port ?? 9092)}</div>
         <div class="kpi-sub mono">${esc(status?.console_addr || "127.0.0.1:9090")}</div>
       </div>
     </div>
@@ -119,7 +134,13 @@ export function renderOverview(root, ctx) {
         <div class="kpi-card"><div class="kpi-label">CPU</div><div class="kpi-value mono" id="ov-cpu">${esc(cpuVal)}</div><div class="kpi-sub mono" id="ov-cpu-sub">${esc(cpuSub)}</div></div>
         <div class="kpi-card"><div class="kpi-label">GPU</div><div class="kpi-value mono" id="ov-gpu">${esc(gpuVal)}</div><div class="kpi-sub mono" id="ov-gpu-sub">${esc(gpuSub)}</div></div>
         <div class="kpi-card"><div class="kpi-label">RAM</div><div class="kpi-value mono" id="ov-ram">${esc(ramVal)}</div><div class="kpi-sub mono" id="ov-ram-sub">${esc(ramSub)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">NET</div><div class="kpi-value mono" style="font-size:16px" id="ov-net-tx">${esc(netVal)}</div><div class="kpi-sub mono" id="ov-net-rx">${esc(netSub)}</div></div>
+        <div class="kpi-card">
+          <div class="kpi-label">NET</div>
+          <div class="net-pair-kpi mono">
+            <div class="net-pair-row"><span class="net-arrow-up">↑</span><span id="ov-net-tx">${esc(netTx)}</span></div>
+            <div class="net-pair-row"><span class="net-arrow-down">↓</span><span id="ov-net-rx">${esc(netRx)}</span></div>
+          </div>
+        </div>
       </div>
       <div id="ov-extra-chips" style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">${extraChips.join("")}</div>
     </section>
@@ -134,14 +155,17 @@ export function renderOverview(root, ctx) {
             <div class="kpi-label">${esc(t("overview.lanIPs"))}</div>
             <div style="margin-top:4px">${lanHTML}</div>
           </div>
-          ${lanIPs[0] ? `<button type="button" class="btn small" id="ov-copy-lan">${esc(t("common.copy"))}</button>` : ""}
+          ${lanAddrs[0] ? `<button type="button" class="btn small" id="ov-copy-lan">${esc(t("common.copy"))}</button>` : ""}
         </div>
         <div class="row-between">
           <div style="min-width:0;flex:1">
             <div class="kpi-label">${esc(t("overview.fingerprint"))}</div>
-            <code class="mono" style="font-size:12px;word-break:break-all">${esc(status?.fingerprint || "—")}</code>
+            <code class="mono" style="font-size:12px;word-break:break-all">${esc(fpText)}</code>
           </div>
-          <button type="button" class="btn small" id="ov-copy-fp">${esc(t("common.copy"))}</button>
+          <div class="btn-group">
+            <button type="button" class="btn small" id="ov-toggle-fp">${esc(t(fpVisible ? "common.hide" : "common.show"))}</button>
+            <button type="button" class="btn small" id="ov-copy-fp">${esc(t("common.copy"))}</button>
+          </div>
         </div>
       </div>
     </section>
@@ -156,13 +180,17 @@ export function renderOverview(root, ctx) {
   root
     .querySelector("#ov-reject-first")
     ?.addEventListener("click", () => onReject(pending[0].request_id));
+  root.querySelector("#ov-toggle-fp")?.addEventListener("click", () => {
+    uiState.showFingerprint = !uiState.showFingerprint;
+    rerender();
+  });
   root.querySelector("#ov-copy-fp")?.addEventListener("click", async () => {
     if (!status?.fingerprint) return;
     await navigator.clipboard.writeText(status.fingerprint);
     toast(t("common.copied"));
   });
   root.querySelector("#ov-copy-lan")?.addEventListener("click", async () => {
-    await navigator.clipboard.writeText(`${lanIPs[0]}:${tlsPort}`);
+    await navigator.clipboard.writeText(`${lanAddrs[0].ip}:${tlsPort}`);
     toast(t("common.copied"));
   });
 }
@@ -193,8 +221,8 @@ export function patchOverviewPulse(root, preview, status) {
     "#ov-ram-sub",
     `${Math.round(snap.ram_percent || 0)}% / ${Math.round(snap.ram_total_gb || 0)} GB`,
   );
-  set("#ov-net-tx", `↑ ${formatRate(snap.net_tx_bytes_ps)}`);
-  set("#ov-net-rx", `↓ ${formatRate(snap.net_rx_bytes_ps)}`);
+  set("#ov-net-tx", formatRate(snap.net_tx_bytes_ps));
+  set("#ov-net-rx", formatRate(snap.net_rx_bytes_ps));
 
   const chipsEl = root.querySelector("#ov-extra-chips");
   if (chipsEl) {

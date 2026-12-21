@@ -21,9 +21,16 @@ function tlsPortFromAddr(addr) {
   return idx >= 0 ? addr.slice(idx + 1) : "9091";
 }
 
+function normalizedLanAddrs(status) {
+  if (Array.isArray(status?.lan_addrs) && status.lan_addrs.length > 0) {
+    return status.lan_addrs;
+  }
+  return (status?.lan_ips || []).map((ip) => ({ ip, label: "LAN" }));
+}
+
 export function renderDevices(root, ctx) {
   const { pending, devices, status, onApprove, onReject, onRevoke, toast } = ctx;
-  const lanIPs = status?.lan_ips || [];
+  const lanAddrs = normalizedLanAddrs(status);
   const tlsPort = tlsPortFromAddr(status?.tls_addr);
 
   const pendingHTML =
@@ -78,13 +85,16 @@ export function renderDevices(root, ctx) {
           .join("");
 
   const addrsHTML =
-    lanIPs.length > 0
-      ? lanIPs
+    lanAddrs.length > 0
+      ? lanAddrs
           .map(
-            (ip) => `
+            (a) => `
           <div class="list-row">
-            <code class="mono">${esc(ip)}:${esc(tlsPort)}</code>
-            <button type="button" class="btn small" data-copy-addr="${esc(`${ip}:${tlsPort}`)}">${esc(t("common.copy"))}</button>
+            <div class="btn-group">
+              <span class="badge ${a.label === "Tailscale" ? "accent" : "ok"}">${esc(a.label)}</span>
+              <code class="mono">${esc(a.ip)}:${esc(tlsPort)}</code>
+            </div>
+            <button type="button" class="btn small" data-copy-addr="${esc(`${a.ip}:${tlsPort}`)}">${esc(t("common.copy"))}</button>
           </div>`,
           )
           .join("")

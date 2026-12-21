@@ -304,8 +304,10 @@ function renderActivePage() {
         status: state.status,
         pending: state.pending,
         preview: state.preview,
+        uiState: state.uiState,
         navigate,
         toast,
+        rerender: renderActivePage,
         onApprove: handleApprove,
         onReject: handleReject,
       });

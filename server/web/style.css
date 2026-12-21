@@ -50,11 +50,16 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
-  height: 100%;
+  height: 100vh;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family:
@@ -77,7 +82,8 @@ body {
 .app-shell {
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr);
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -86,9 +92,8 @@ body {
   display: flex;
   flex-direction: column;
   padding: 18px 12px 14px;
-  position: sticky;
-  top: 0;
   height: 100vh;
+  overflow-y: auto;
   z-index: 20;
 }
 
@@ -211,17 +216,18 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .topbar {
-  position: sticky;
-  top: 0;
+  flex-shrink: 0;
   z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 24px;
+  padding: 10px 22px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
@@ -261,13 +267,180 @@ body {
 }
 
 .workspace {
-  padding: 20px 24px 40px;
-  max-width: 1240px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 22px 20px;
+  max-width: 1260px;
   width: 100%;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
+}
+
+/* Equal-hierarchy NET KPI pair on Overview */
+.net-pair-kpi {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.net-pair-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.net-arrow-up {
+  color: var(--accent-2);
+  width: 12px;
+}
+
+.net-arrow-down {
+  color: var(--ok);
+  width: 12px;
+}
+
+/* Inner Sub-Tabs (Settings) */
+.sub-tabs {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+  align-self: flex-start;
+}
+
+.sub-tab {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 6px 14px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sub-tab:hover {
+  color: var(--text);
+}
+
+.sub-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Field Checkbox Pills (Monitor Inspector) */
+.field-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.field-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.field-check input {
+  margin: 0;
+}
+
+.field-check.checked {
+  border-color: var(--accent-2);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Ring Gauge Preview inside LX04 Card */
+.lx04-ring-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.lx04-ring-svg {
+  height: 100%;
+  max-height: 92px;
+  aspect-ratio: 1 / 1;
+  display: block;
+}
+
+.lx04-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.lx04-ring-val {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lx04-ring-unit {
+  font-size: 10px;
+  color: #8b9bb4;
+  margin-top: 2px;
+}
+
+.lx04-ring-sub {
+  text-align: center;
+  font-size: 10px;
+  color: #8b9bb4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Modal Dialog (Thresholds) */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 8, 13, 0.65);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-card {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 18px 20px;
+  width: min(560px, 100%);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 /* Cards & Common Components */
@@ -922,14 +1095,15 @@ body {
   background: #7dd3fc;
 }
 
-/* Launcher 4x2 Preview */
+/* Interactive WYSIWYG Launcher Grid Preview */
 .lx04-launcher-grid {
   flex: 1;
+  min-height: 0;
   padding: 7px 8px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(var(--lc-cols, 4), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--lc-rows, 2), minmax(0, 1fr));
+  gap: 6px;
 }
 
 .lx04-tile {
@@ -940,22 +1114,55 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 6px;
+  gap: 4px;
+  padding: 5px;
   min-width: 0;
+  min-height: 0;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    transform 0.12s ease;
+}
+
+.lx04-tile:hover {
+  border-color: #466085;
+}
+
+.lx04-tile.selected {
+  border-color: #7dd3fc;
+  box-shadow: inset 0 0 0 1px #7dd3fc;
+}
+
+.lx04-tile.drag-over {
+  border-color: #34d399;
+  border-style: dashed;
+}
+
+.lx04-tile.empty-add {
+  background: rgba(19, 24, 35, 0.45);
+  border-style: dashed;
+  color: #6b7d99;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.lx04-tile.empty-add:hover {
+  border-color: #7dd3fc;
+  color: #7dd3fc;
 }
 
 .lx04-tile-icon {
-  width: 34px;
-  height: 34px;
+  width: var(--lc-icon, 34px);
+  height: var(--lc-icon, 34px);
   border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 13px;
+  font-size: 12px;
   color: #ffffff;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .lx04-tile-icon img {
@@ -965,7 +1172,7 @@ body {
 }
 
 .lx04-tile-label {
-  font-size: 11px;
+  font-size: var(--lc-font, 11px);
   color: #edf2f9;
   max-width: 100%;
   overflow: hidden;
@@ -1131,7 +1338,9 @@ body {
   border: 1px solid var(--border);
   border-radius: 9px;
   padding: 12px;
-  max-height: 300px;
+  flex: 1;
+  min-height: 280px;
+  max-height: calc(100vh - 280px);
   overflow: auto;
   font-size: 12px;
   line-height: 1.5;
