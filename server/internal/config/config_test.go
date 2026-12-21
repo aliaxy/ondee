@@ -158,6 +158,109 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 	}
 }
 
+func TestHomeConfigAndSystemActions(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Default()
+	if !cfg.Home.IsEnabled() || cfg.Home.Cols != HomeGridCols || cfg.Home.Rows != HomeGridRows || len(cfg.Home.Cards) != 4 {
+		t.Fatalf("unexpected default home config: %+v", cfg.Home)
+	}
+	if !cfg.Home.NeedsTelemetry() || !cfg.Home.NeedsAudio() {
+		t.Fatalf("default home should need both telemetry and audio")
+	}
+	if !cfg.Home.AllowsVolumeControl(cfg.Actions) {
+		t.Fatalf("default home volume card should authorize volume control")
+	}
+
+	// System action kind normalization & validation.
+	cfg.Actions = []Action{
+		{ID: "lock", Kind: ActionKindSystem, Target: SystemTargetLockScreen},
+	}
+	cfg.Normalize()
+	if cfg.Actions[0].Label == "" || cfg.Actions[0].Icon != "sys:lock_screen" {
+		t.Fatalf("expected system action defaults filled, got %+v", cfg.Actions[0])
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid system action failed: %v", err)
+	}
+
+	badSys := cfg.Clone()
+	badSys.Actions = []Action{{ID: "bad", Kind: ActionKindSystem, Label: "Bad", Target: "format_c"}}
+	if err := badSys.Validate(); err == nil {
+		t.Fatal("expected unknown system action target to fail validation")
+	}
+
+	// Overlapping cards must fail validation.
+	overlap := cfg.Clone()
+	overlap.Home.Cards = []HomeCard{
+		{ID: "a", Type: HomeCardClock, X: 0, Y: 0, W: 2, H: 1},
+		{ID: "b", Type: HomeCardVolume, X: 1, Y: 0, W: 2, H: 1},
+	}
+	if err := overlap.Validate(); err == nil {
+		t.Fatal("expected overlapping home cards to fail validation")
+	}
+
+	// Out-of-bounds card must fail validation.
+	oob := cfg.Clone()
+	oob.Home.Cards = []HomeCard{
+		{ID: "a", Type: HomeCardClock, X: 3, Y: 0, W: 2, H: 1},
+	}
+	if err := oob.Validate(); err == nil {
+		t.Fatal("expected out-of-bounds home card to fail validation")
+	}
+
+	// Explicit enabled=false, explicit empty cards=[], and metric card explicit empty fields=[] survive save/reload.
+	custom := cfg.Clone()
+	disabled := false
+	custom.Home = HomeConfig{
+		Enabled: &disabled,
+		Cols:    HomeGridCols,
+		Rows:    HomeGridRows,
+		Cards:   []HomeCard{},
+	}
+	if err := SaveAtomic(dir, &custom); err != nil {
+		t.Fatalf("SaveAtomic empty disabled home: %v", err)
+	}
+	reloaded, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load empty disabled home: %v", err)
+	}
+	if reloaded.Home.IsEnabled() {
+		t.Fatal("expected home.enabled=false to survive reload")
+	}
+	if reloaded.Home.Cards == nil || len(reloaded.Home.Cards) != 0 {
+		t.Fatalf("expected explicit empty home.cards [] to survive reload, got %#v", reloaded.Home.Cards)
+	}
+
+	// Pure clock+actions home requires zero telemetry and zero audio.
+	enabled := true
+	clockOnly := cfg.Clone()
+	clockOnly.Home = HomeConfig{
+		Enabled: &enabled,
+		Cols:    HomeGridCols,
+		Rows:    HomeGridRows,
+		Cards: []HomeCard{
+			{ID: "c", Type: HomeCardClock, X: 0, Y: 0, W: 2, H: 2},
+			{ID: "m", Type: HomeCardMetric, X: 2, Y: 0, W: 2, H: 1, Metric: MetricCPU, Style: SlotStyleRing, Fields: []string{}},
+		},
+	}
+	if err := SaveAtomic(dir, &clockOnly); err != nil {
+		t.Fatalf("SaveAtomic metric home: %v", err)
+	}
+	reloadedMetric, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load metric home: %v", err)
+	}
+	if reloadedMetric.Home.Cards[1].Fields == nil || len(reloadedMetric.Home.Cards[1].Fields) != 0 {
+		t.Fatalf("expected explicit empty HomeCard.Fields [] preserved, got %#v", reloadedMetric.Home.Cards[1].Fields)
+	}
+	if reloadedMetric.Home.NeedsAudio() {
+		t.Fatal("home without volume card should not need audio")
+	}
+	if !reloadedMetric.Home.NeedsTelemetry() {
+		t.Fatal("home with metric card should need telemetry")
+	}
+}
+
 func TestStateStoreAuthAndRevoke(t *testing.T) {
 	dir := t.TempDir()
 	store, err := LoadOrCreateState(dir)

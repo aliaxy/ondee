@@ -46,6 +46,7 @@ const (
 	ActionKindURL     = "url"
 	ActionKindFolder  = "folder"
 	ActionKindCommand = "command"
+	ActionKindSystem  = "system"
 )
 
 // Monitor metric identifiers supported in MonitorSlot.Metric.
@@ -158,6 +159,7 @@ type Config struct {
 	IntervalMS int                `yaml:"interval_ms" json:"interval_ms"`
 	PingTarget string             `yaml:"ping_target,omitempty" json:"ping_target,omitempty"`
 	Thresholds Thresholds         `yaml:"thresholds" json:"thresholds"`
+	Home       HomeConfig         `yaml:"home,omitempty" json:"home"`
 	Monitor    MonitorConfig      `yaml:"monitor,omitempty" json:"monitor"`
 	Launcher   LauncherGridConfig `yaml:"launcher,omitempty" json:"launcher"`
 	Actions    []Action           `yaml:"actions" json:"actions"`
@@ -218,6 +220,7 @@ func Default() Config {
 			GPU: Threshold{Warn: 75, Crit: 90},
 			RAM: Threshold{Warn: 80, Crit: 92},
 		},
+		Home:     DefaultHomeConfig(),
 		Monitor:  DefaultMonitorConfig(),
 		Launcher: LauncherGridConfig{Cols: 4, Rows: 2},
 		Actions:  []Action{},
@@ -278,7 +281,22 @@ func (c *Config) Normalize() {
 		if strings.TrimSpace(c.Actions[i].Kind) == "" {
 			c.Actions[i].Kind = ActionKindApp
 		}
+		if c.Actions[i].Kind == ActionKindSystem {
+			c.Actions[i].Target = strings.TrimSpace(c.Actions[i].Target)
+			if preset, ok := LookupSystemActionPreset(c.Actions[i].Target); ok {
+				if strings.TrimSpace(c.Actions[i].Icon) == "" {
+					c.Actions[i].Icon = preset.Icon
+				}
+				if strings.TrimSpace(c.Actions[i].Color) == "" {
+					c.Actions[i].Color = preset.Color
+				}
+				if strings.TrimSpace(c.Actions[i].Label) == "" {
+					c.Actions[i].Label = preset.Label
+				}
+			}
+		}
 	}
+	normalizeHomeConfig(&c.Home)
 	if len(c.Monitor.Pages) == 0 {
 		c.Monitor = DefaultMonitorConfig()
 	} else {
@@ -349,6 +367,9 @@ func (c *Config) Validate() error {
 	if err := validateLHMURL(c.Windows.LHMURL); err != nil {
 		return fmt.Errorf("%w: windows.lhm_url: %w", ErrInvalidConfig, err)
 	}
+	if err := validateHomeConfig(&c.Home); err != nil {
+		return err
+	}
 	if err := validateMonitorConfig(&c.Monitor); err != nil {
 		return err
 	}
@@ -377,6 +398,9 @@ func (c *Config) Validate() error {
 		if strings.TrimSpace(a.Target) == "" {
 			return fmt.Errorf("%w: action %q missing target", ErrInvalidConfig, a.ID)
 		}
+		if a.Kind == ActionKindSystem && !IsValidSystemTarget(a.Target) {
+			return fmt.Errorf("%w: action %q has unknown system target %q", ErrInvalidConfig, a.ID, a.Target)
+		}
 	}
 	return nil
 }
@@ -384,6 +408,7 @@ func (c *Config) Validate() error {
 // Clone returns a deep copy of Config.
 func (c *Config) Clone() Config {
 	out := *c
+	out.Home = cloneHomeConfig(&c.Home)
 	out.Actions = slices.Clone(c.Actions)
 	if out.Actions == nil {
 		out.Actions = []Action{}
@@ -520,7 +545,7 @@ func validateThreshold(name string, t Threshold) error {
 
 func isValidActionKind(kind string) bool {
 	switch strings.TrimSpace(kind) {
-	case "", ActionKindApp, ActionKindURL, ActionKindFolder, ActionKindCommand:
+	case "", ActionKindApp, ActionKindURL, ActionKindFolder, ActionKindCommand, ActionKindSystem:
 		return true
 	default:
 		return false
