@@ -30,23 +30,29 @@ Primary V1 targets:
 
 ## 3. V1 Functional Requirements
 
-### 3.1 Performance Overview (Page 1)
+### 3.1 Performance Monitor (Multi-Page Templates)
 
-- **CPU**: total utilization (%) + temperature (°C, hidden gracefully when unavailable).
-- **GPU**: utilization (%) + temperature (°C) + VRAM used/total (GB).
-- **Memory**: used/total (GB) + percentage.
-- **Network**: live download/upload speed (auto-scaled units: KB/s, MB/s).
+- **Configurable multi-page monitor**: users configure 1–6 monitor pages in the local Web Console, picking a
+  pixel-budgeted safe layout template per page (`grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`) so
+  small `533×320 dp` displays never clip or overflow.
+- **Hybrid metric pool**:
+  - **CPU**: total utilization (%) + smart subtitle (`°C · clock · W`) + optional 60-sample area sparkline.
+  - **GPU**: utilization (%) + smart subtitle (`°C · VRAM · W/clock`) + optional 60-sample area sparkline.
+  - **Memory**: used/total (GB) + percentage + optional sparkline.
+  - **Network**: live upload (`↑`, top) / download (`↓`, bottom) speed with auto-scaled units + optional dual sparkline.
+  - **Optional standalone cards**: Disk R/W I/O (`R`/`W`), Disk Space (used/total GB + %), Battery (% + charging state),
+    Power & Fan (`W` / `RPM`), and Temperatures overview (`CPU`/`GPU °C`), plus blank slots to preserve geometry.
 - **UX quality bar (exceeding PhoneBox on small screens)**:
   - High-contrast dark theme readable from arm's length.
   - Threshold color states: `ok` → `warn` → `crit`.
-  - Crisp progress bars and smooth value updates without frame drops.
+  - Zero-allocation Canvas area sparklines and crisp progress bars without frame drops.
 
-### 3.2 App Launcher (Page 2+)
+### 3.2 App & Action Launcher (Page 2+)
 
 - Grid of large touch-friendly buttons (auto-paginated; `4×2` = 8 buttons/page on `533×320 dp`).
-- Automatic icon extraction & caching (`64×64` PNG with content hash).
-- **Smart launch / focus**: if the target application is already running, bring its window to the foreground instead of
-  spawning a duplicate instance.
+- Supports four action kinds configured locally: installed **apps** (automatic `64×64` PNG icon extraction & caching
+  with smart focus-or-launch), **URLs** (`http`/`https`), **folders**, and detached local **commands** (LAN panels can
+  only invoke pre-saved `action_id`s).
 - Instant tactile & visual feedback (press highlight/scale + short haptic vibration if supported) and brief
   success/error toast.
 
@@ -87,13 +93,16 @@ Primary V1 targets:
     `scripts/macos/ondee-launchagent.sh` for `launchctl` lifecycle management.
   - Per-config-dir OS file lock (`ondee.lock`): interactive re-launches probe the live loopback dashboard, open it in
     the default browser, and exit `0`; background autostart launches (`--background`) exit quietly when already running.
-- **Embedded Web Admin UI** (`server/web/`, zero-build vanilla HTML/CSS/JS via `go:embed`):
+- **Embedded Web Console (`server/web/`, zero-build vanilla HTML/CSS/ES modules via `go:embed`)**:
   - Bound strictly to `127.0.0.1` (default port `9090`, configurable).
-  - Decoupled HTTP JSON API (`/api/admin/*` + SSE `/api/admin/events`) so a future native desktop shell can replace the
-    web UI without changing core logic.
-  - Features: scan installed apps (Start Menu `.lnk`/`.exe` on Windows; `/Applications` on macOS),
-    select/remove/drag-reorder launcher items, tweak refresh interval & thresholds, approve/reject pending 6-digit
-    pairing requests, manage/revoke paired devices.
+  - Decoupled HTTP JSON API (`/api/console/*` with `/api/admin/*` aliases + SSE `/api/console/events` & on-demand
+    `/api/console/preview`) so a future native desktop shell can replace the web UI without changing core logic.
+  - 5-page sidebar navigation (**Overview**, **Monitor**, **Launcher**, **Devices**, **Settings & Diagnostics**),
+    bilingual `zh`/`en` toggle, and `dark`/`light`/`system` themes.
+  - Features: interactive LX04 `533×320` live preview (click-slot inspector, drag-swap, Save & Push + Revert),
+    on-demand telemetry preview SSE (stops polling when tab is hidden/closed to preserve `0.0%` idle CPU), scanned apps
+    - custom URL/folder/command launcher actions with one-click test-run, 6-digit pairing approvals + live device page
+    status, active sensor source diagnostics, Windows `lhm_url` config, and bounded `ondee.log` tail viewer.
 - **Configuration & runtime state** (`os.UserConfigDir()/ondee`, overrideable via `--config-dir` / `ONDEE_CONFIG_DIR`):
   - `config.yaml`: human-editable configuration with event-driven `fsnotify` hot reload (updates connected clients over
     WebSocket within ~1s).
@@ -113,12 +122,14 @@ Primary V1 targets:
 - **Windows (`windows`, pure Go `CGO_ENABLED=0`)**:
   - CPU load / RAM / Network: pure Win32 APIs (`GetSystemTimes`, `GlobalMemoryStatusEx`, IP Helper `GetIfTable2`
     filtering loopback, tunnel, filter miniports, and virtual adapters).
-  - GPU load / temp / VRAM: priority fallback `nvml.dll` → LibreHardwareMonitor local HTTP (shared single fetch per
-    tick) → lazy Windows native `PDH` (`PdhAddEnglishCounterW`) + `D3DKMT` (`gdi32.dll`).
-  - CPU temp: priority fallback **LibreHardwareMonitor** local HTTP (PawnIO-signed build; optional loopback-only
-    `windows.lhm_url` in `config.yaml`, default `http://127.0.0.1:8085/data.json`, exponential backoff when absent,
-    helper scripts in `scripts/windows/`) → **MSI Afterburner** shared memory (`MAHMSharedMemory`) → **HWiNFO** shared
-    memory (`Global\HWiNFO_SENS_SM2`) → omit (`null`).
+  - GPU load / temp / VRAM / clock / power / fan: priority fallback `nvml.dll` → LibreHardwareMonitor local HTTP (shared
+    single fetch per tick) → lazy Windows native `PDH` (`PdhAddEnglishCounterW`) + `D3DKMT` (`gdi32.dll`).
+  - CPU temp / clock / power / fan: priority fallback **LibreHardwareMonitor** local HTTP (PawnIO-signed build; optional
+    loopback-only `windows.lhm_url` in `config.yaml`, default `http://127.0.0.1:8085/data.json`, exponential backoff when
+    absent, helper scripts in `scripts/windows/`) → **MSI Afterburner** shared memory (`MAHMSharedMemory`) → **HWiNFO**
+    shared memory (`Global\HWiNFO_SENS_SM2`) → omit (`null`).
+  - Disk & Battery: `GetDiskFreeSpaceExW` (30s cached system drive space), lazy PDH `\PhysicalDisk(_Total)` read/write
+    rates, and `GetSystemPowerStatus` (omitted on desktops without a battery).
   - Launcher, icons & autostart: scan Start Menu via `KnownFolderPath` (`FOLDERID_CommonPrograms` / `FOLDERID_Programs`)
     with a pure-Go MS-SHLLINK `.lnk` parser, extract icons via `PrivateExtractIconsW` / `ExtractIconExW` /
     `SHGetFileInfoW` scaled to `64×64` PNG in `IconCache`, focus existing window via `EnumWindows` (filtering
@@ -131,6 +142,8 @@ Primary V1 targets:
     `sysctl` (`hw.memsize`, `NET_RT_IFLIST2` physical NIC counters).
   - GPU load & memory: in-process `purego` IOKit single-key `PerformanceStatistics` lookup on `IOAccelerator` (Apple
     Silicon); temperature omitted (`null`) unless readable without `sudo`.
+  - Disk & Battery: `unix.Statfs("/")` (30s cached), `purego` IOKit `IOBlockStorageDriver` `Statistics` (`Bytes (Read)` /
+    `Bytes (Write)`), and `AppleSmartBattery` (omitted on desktop Macs).
   - Launcher, icons & autostart: scan `/Applications`, `/System/Applications`, and `~/Applications` (depth 0 and
     1-level subdirectories such as `Utilities`, never descending into `.app` internals); on cache miss only,
     batch uncached `.app` bundles into a single JXA (`osascript -l JavaScript`) invocation using
@@ -159,7 +172,8 @@ Primary V1 targets:
   - Medium (`600–840 dp`): `2×2` or `3×2` metrics, `5×2` launcher.
   - Large (`> 840 dp` tablets): `4×2` metrics, `6×3` launcher.
   - Portrait: adaptive vertical stacking.
-- Native primitive renderer: `metric`, `stat_pair`, `action_grid`, `text`, `clock` (post-V1: `sparkline`, `media`).
+- Native primitive renderer: `metric`, `sparkline`, `stat_pair`, `action_grid`, `text`, `empty`, `clock` (post-V1:
+  `media`).
 - Persistent local store (`SharedPreferences` / JSON file) for paired hosts (host ID, name, last IPs, port, SHA-256
   fingerprint, bearer token) + cached `64×64` icons on internal storage.
 
@@ -181,3 +195,8 @@ Primary V1 targets:
    cross-platform single-instance lock & bounded `ondee.log`, bidirectional tray autostart sync, Windows
    `DWMWA_CLOAKED` + foreground activation hardening, macOS 1-level `Utilities` scan & `ondee-launchagent.sh`, GitHub
    Actions CI/Release workflows (desktop artifacts), and local signed APK upload helper (`scripts/release-upload-apk.sh`).
+6. **v0.2.0 — Rich Telemetry, Multi-Page Templates & Web Console Redesign** *(Done)*: network `↑`/`↓` ordering fix,
+   zero-driver disk space/I/O, laptop battery, Windows NVML/LHM/HWiNFO clock/power/fan sensors + diagnostics, custom
+   launcher actions (`app`/`url`/`folder`/`command`), 60-sample ring buffer + native Canvas `sparkline` & 5 safe
+   monitor templates on Android, and redesigned 5-page bilingual/multi-theme Web Console with on-demand LX04 live
+   preview.

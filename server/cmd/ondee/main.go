@@ -23,7 +23,7 @@ import (
 	"github.com/aliaxy/ondee/server/internal/tray"
 )
 
-var version = "0.1.0-dev"
+var version = "0.2.0-dev"
 
 func main() {
 	if err := run(); err != nil {
