@@ -201,12 +201,13 @@ Primary V1 targets:
    sub-fields/units/colors, 5 safe monitor templates, WYSIWYG drag-and-drop frosted-glass launcher grid (`3×2`–`5×2`),
    and redesigned 5-page bilingual/multi-theme Web Console with on-demand LX04 live preview (`87.2 KB` signed Release
    APK).
-7. **v0.3.0 — Media Playback & System Quick Controls** *(Planned)*: native `media` UI primitive (embeddable in
-   `hero_left_*` / `wide_2x1` monitor templates or a dedicated full-page template) for Now Playing, play/pause/next/prev,
-   and volume control (Windows SMTC/CoreAudio, macOS media/CoreAudio), plus built-in `system` launcher actions
-   (lock screen, display sleep, mute, volume +/-, screenshot) reusing the frosted-glass launcher grid.
-8. **v0.4.0 — Standby Clock Refinement & Push Plugin Ecosystem** *(Planned)*: multiple standby clock layouts (date,
-   weekday, weather, custom status line), official lightweight Push API example plugins (weather, Pomodoro, AI quota,
-   Home Assistant), and a Web Console Push widgets manager.
+7. **v0.3.0 — Composable Home Page, Media Playback & System Quick Controls** *(Planned)*: a customizable PhoneBox-style
+   **Home** dashboard where users freely mix and arrange cards on a safe Bento/grid canvas (local zero-traffic **Clock
+   card**, **PC info & battery/telemetry cards**, native **`media` playback & volume card** via Windows SMTC/CoreAudio
+   and macOS media/CoreAudio, and **Quick Action / built-in `system` control cards** such as lock, sleep, mute, volume,
+   and screenshot), all configurable with WYSIWYG drag-and-drop preview in the Web Console.
+8. **v0.4.0 — Standby Clock Styles & Push Plugin Ecosystem** *(Planned)*: multiple fullscreen standby clock layouts
+   (date, weekday, weather, custom status line), official lightweight Push API example plugins (weather, Pomodoro, AI
+   quota, Home Assistant) usable both on Home and dedicated pages, and a Web Console Push widgets manager.
 9. **Backlog**: unprivileged native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), Linux server
    adapter, scheduled LX04 night-dimming/sleep rules, and extra panel color themes.
