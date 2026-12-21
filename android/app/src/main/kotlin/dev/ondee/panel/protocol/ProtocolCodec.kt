@@ -93,10 +93,20 @@ object ProtocolCodec {
                 os = hostObj.optString("os").trim(),
             )
         val actions = decodeActions(obj.optJSONArray("actions"))
+        val launcherObj = obj.optJSONObject("launcher")
+        val launcherGrid =
+            if (launcherObj != null) {
+                val c = launcherObj.optInt("cols", 0)
+                val r = launcherObj.optInt("rows", 0)
+                if (c in 2..6 && r in 1..4) LauncherGrid(cols = c, rows = r) else null
+            } else {
+                null
+            }
         return ServerMessage.Layout(
             rev = obj.optLong("rev", 0L),
             host = host,
             actions = actions,
+            launcherGrid = launcherGrid,
         )
     }
 
@@ -163,6 +173,7 @@ object ProtocolCodec {
             sub = obj.optString("sub"),
             progress = progress,
             level = MetricLevel.fromWire(obj.optString("level")),
+            color = obj.optString("color").trim(),
             aLabel = obj.optString("a_label"),
             aValue = obj.optString("a_value"),
             bLabel = obj.optString("b_label"),

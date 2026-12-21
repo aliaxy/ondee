@@ -95,11 +95,13 @@ class ProtocolCodecTest {
                 """{
                 "type":"layout","rev":3,
                 "host":{"id":"h-1","name":"ALIAXY-WIN10","os":"windows"},
+                "launcher":{"cols":3,"rows":3},
                 "actions":[{"id":"vscode","label":"VS Code","icon":"a1b2c3d4","color":"#007ACC"}]
             }"""
             ) as ServerMessage.Layout
         assertEquals(3L, layoutMsg.rev)
         assertEquals("ALIAXY-WIN10", layoutMsg.host.name)
+        assertEquals(LauncherGrid(3, 3), layoutMsg.launcherGrid)
         assertEquals(1, layoutMsg.actions.size)
         assertEquals("a1b2c3d4", layoutMsg.actions[0].icon)
 
@@ -109,7 +111,7 @@ class ProtocolCodecTest {
                 "type":"frame","rev":12,"ts":1734567890,
                 "widgets":[
                     {"id":"cpu","kind":"metric","label":"CPU","value":"34","unit":"%","sub":"62°C","progress":0.34,"level":"ok"},
-                    {"id":"gpu","kind":"metric","label":"GPU","value":"88","unit":"%","sub":"74°C · 6.2/12 GB","progress":1.5,"level":"crit"},
+                    {"id":"gpu","kind":"ring","label":"GPU","value":"88","unit":"%","sub":"74°C · 6.2/12 GB","progress":1.5,"level":"crit","color":"#34D399"},
                     {"id":"net","kind":"stat_pair","label":"NET","a_label":"↑","a_value":"1.2 MB/s","b_label":"↓","b_value":"12.4 MB/s"},
                     {"id":"note","kind":"text","label":"WEATHER","body":"Clear 18°C","level":"warn"},
                     {"id":"spark","kind":"sparkline","label":"CPU","value":"34","unit":"%","series":[10,20,34],"series_b":[5,12,25]},
@@ -131,6 +133,8 @@ class ProtocolCodecTest {
         assertEquals(6, frameMsg.widgets.size)
         assertEquals(0.34f, frameMsg.widgets[0].progress!!, 0.0001f)
         assertEquals(1.0f, frameMsg.widgets[1].progress!!, 0.0001f) // clamped
+        assertEquals(WidgetKind.RING, frameMsg.widgets[1].kind)
+        assertEquals("#34D399", frameMsg.widgets[1].color)
         assertEquals(MetricLevel.CRIT, frameMsg.widgets[1].level)
         assertEquals(WidgetKind.STAT_PAIR, frameMsg.widgets[2].kind)
         assertEquals("1.2 MB/s", frameMsg.widgets[2].aValue)

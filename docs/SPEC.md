@@ -35,21 +35,20 @@ Primary V1 targets:
 - **Configurable multi-page monitor**: users configure 1–6 monitor pages in the local Web Console, picking a
   pixel-budgeted safe layout template per page (`grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`) so
   small `533×320 dp` displays never clip or overflow.
-- **Hybrid metric pool**:
-  - **CPU**: total utilization (%) + smart subtitle (`°C · clock · W`) + optional 60-sample area sparkline.
-  - **GPU**: utilization (%) + smart subtitle (`°C · VRAM · W/clock`) + optional 60-sample area sparkline.
-  - **Memory**: used/total (GB) + percentage + optional sparkline.
+- **Unified 6-hardware metric pool** (`CPU`, `GPU`, `RAM`, `NET`, `DISK`, `BATTERY` + blank):
+  - Per-card configurable sub-fields (e.g. CPU temp/clock/power/fan, GPU temp/VRAM/power/clock/fan, RAM
+    used/free/percent, DISK space/R·W, BATTERY status), visual style (`sparkline` / `ring` / `metric` / `stat_pair`),
+    unit preference (`GB` vs `%`, `MB/s` vs `Mbps`), and custom accent color.
   - **Network**: live upload (`↑`, top) / download (`↓`, bottom) speed with auto-scaled units + optional dual sparkline.
-  - **Optional standalone cards**: Disk R/W I/O (`R`/`W`), Disk Space (used/total GB + %), Battery (% + charging state),
-    Power & Fan (`W` / `RPM`), and Temperatures overview (`CPU`/`GPU °C`), plus blank slots to preserve geometry.
 - **UX quality bar (exceeding PhoneBox on small screens)**:
   - High-contrast dark theme readable from arm's length.
   - Threshold color states: `ok` → `warn` → `crit`.
-  - Zero-allocation Canvas area sparklines and crisp progress bars without frame drops.
+  - Zero-allocation Canvas area sparklines, 270° circular ring gauges, and crisp progress bars without frame drops.
 
 ### 3.2 App & Action Launcher (Page 2+)
 
-- Grid of large touch-friendly buttons (auto-paginated; `4×2` = 8 buttons/page on `533×320 dp`).
+- Grid of large touch-friendly buttons with configurable grid size (`3×2`, `4×2`, `3×3`, `4×3`, `5×2`, synced from the
+  Web Console WYSIWYG grid canvas with automatic icon/font scaling and auto-pagination).
 - Supports four action kinds configured locally: installed **apps** (automatic `64×64` PNG icon extraction & caching
   with smart focus-or-launch), **URLs** (`http`/`https`), **folders**, and detached local **commands** (LAN panels can
   only invoke pre-saved `action_id`s).
@@ -172,8 +171,8 @@ Primary V1 targets:
   - Medium (`600–840 dp`): `2×2` or `3×2` metrics, `5×2` launcher.
   - Large (`> 840 dp` tablets): `4×2` metrics, `6×3` launcher.
   - Portrait: adaptive vertical stacking.
-- Native primitive renderer: `metric`, `sparkline`, `stat_pair`, `action_grid`, `text`, `empty`, `clock` (post-V1:
-  `media`).
+- Native primitive renderer: `metric`, `ring`, `sparkline`, `stat_pair`, `action_grid`, `text`, `empty`, `clock`
+  (post-V1: `media`).
 - Persistent local store (`SharedPreferences` / JSON file) for paired hosts (host ID, name, last IPs, port, SHA-256
   fingerprint, bearer token) + cached `64×64` icons on internal storage.
 

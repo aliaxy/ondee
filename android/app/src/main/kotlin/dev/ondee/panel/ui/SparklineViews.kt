@@ -5,11 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.ondee.panel.protocol.MetricLevel
@@ -393,7 +395,12 @@ class SparklineCardView(
             sparklineView.setData(
                 seriesA = widget.series,
                 seriesB = widget.seriesB,
-                colorA = OndeeTheme.ACCENT_SKY,
+                colorA =
+                    if (widget.color.isNotEmpty()) {
+                        OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.ACCENT_SKY)
+                    } else {
+                        OndeeTheme.ACCENT_SKY
+                    },
                 colorB = OndeeTheme.ACCENT_RAIN,
                 grid = hero,
             )
@@ -415,10 +422,17 @@ class SparklineCardView(
             if (valueView.currentTextColor != valueColor) {
                 valueView.setTextColor(valueColor)
             }
+            val accent =
+                if (widget.level == MetricLevel.OK && widget.color.isNotEmpty()) {
+                    OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
+                } else {
+                    OndeeTheme.levelColor(widget.level)
+                }
             sparklineView.setData(
                 seriesA = widget.series,
-                seriesB = emptyList(),
-                colorA = OndeeTheme.levelColor(widget.level),
+                seriesB = widget.seriesB,
+                colorA = accent,
+                colorB = OndeeTheme.ACCENT_RAIN,
                 grid = hero,
             )
         }
@@ -446,6 +460,174 @@ class SparklineCardView(
                 },
             )
         }
+}
+
+/** Zero-allocation Canvas 270-degree open-bottom circular ring gauge. */
+class RingGaugeView(context: Context, dense: Boolean) : View(context) {
+    private val strokePx = OndeeTheme.dpF(context, if (dense) 5.5f else 7f)
+    private val trackPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokePx
+            strokeCap = Paint.Cap.ROUND
+            color = OndeeTheme.TRACK
+        }
+    private val fillPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokePx
+            strokeCap = Paint.Cap.ROUND
+            color = OndeeTheme.LEVEL_OK
+        }
+    private val arcRect = RectF()
+    private var progress = 0f
+
+    fun setProgress(value: Float, color: Int) {
+        val clamped = value.coerceIn(0f, 1f)
+        if (progress == clamped && fillPaint.color == color) return
+        progress = clamped
+        fillPaint.color = color
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val diameter = minOf(w, h) - strokePx * 1.4f
+        if (diameter <= 4f) return
+        val left = (w - diameter) / 2f
+        val top = (h - diameter) / 2f
+        arcRect.set(left, top, left + diameter, top + diameter)
+        canvas.drawArc(arcRect, 135f, 270f, false, trackPaint)
+        if (progress > 0f) {
+            canvas.drawArc(arcRect, 135f, 270f * progress, false, fillPaint)
+        }
+    }
+}
+
+/** Native 'ring' primitive card: header + centered 270° Canvas ring gauge + optional subtitle. */
+class RingCardView(
+    context: Context,
+    compact: Boolean,
+    hero: Boolean,
+    dense: Boolean,
+) : LinearLayout(context), WidgetBindable {
+    private val labelView: TextView
+    private val gaugeView: RingGaugeView
+    private val valueView: TextView
+    private val unitView: TextView
+    private val subView: TextView
+
+    init {
+        orientation = VERTICAL
+        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        val padH = OndeeTheme.dp(context, if (dense) 8f else if (compact) 10f else 13f)
+        val padV = OndeeTheme.dp(context, if (dense) 6f else if (compact) 7f else 10f)
+        setPadding(padH, padV, padH, padV)
+
+        labelView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                val sz = if (dense) 10.5f else if (compact) 11.5f else 13f
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, sz)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val ringFrame = FrameLayout(context)
+        gaugeView = RingGaugeView(context, dense)
+        ringFrame.addView(
+            gaugeView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        val centerCol =
+            LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER
+            }
+        valueView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                val sz =
+                    when {
+                        hero -> if (compact) 28f else 34f
+                        dense -> if (compact) 16f else 19f
+                        else -> if (compact) 20f else 24f
+                    }
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, sz)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                includeFontPadding = false
+                maxLines = 1
+            }
+        unitView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 9.5f else 11f)
+                includeFontPadding = false
+                maxLines = 1
+            }
+        centerCol.addView(
+            valueView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
+        centerCol.addView(
+            unitView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
+        ringFrame.addView(
+            centerCol,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ),
+        )
+        addView(ringFrame, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        subView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 9.5f else 11f)
+                fontFeatureSettings = "tnum"
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        addView(subView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun bind(widget: Widget) {
+        if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        if (valueView.text.toString() != widget.value) valueView.text = widget.value
+        if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
+        unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
+        if (subView.text.toString() != widget.sub) subView.text = widget.sub
+        subView.visibility = if (widget.sub.isEmpty()) GONE else VISIBLE
+
+        val valueColor =
+            when (widget.level) {
+                MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
+                MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
+                MetricLevel.OK -> OndeeTheme.TEXT_PRIMARY
+            }
+        if (valueView.currentTextColor != valueColor) {
+            valueView.setTextColor(valueColor)
+        }
+        val ringColor =
+            if (widget.level == MetricLevel.OK && widget.color.isNotEmpty()) {
+                OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
+            } else {
+                OndeeTheme.levelColor(widget.level)
+            }
+        gaugeView.setProgress(widget.progress ?: 0f, ringColor)
+    }
 }
 
 /** Subtle empty slot placeholder preserving monitor template slot geometry. */

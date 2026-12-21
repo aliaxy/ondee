@@ -16,6 +16,7 @@ enum class PageState(val wireValue: String) {
 
 enum class WidgetKind(val wireValue: String) {
     METRIC("metric"),
+    RING("ring"),
     SPARKLINE("sparkline"),
     STAT_PAIR("stat_pair"),
     ACTION_GRID("action_grid"),
@@ -109,6 +110,11 @@ data class LayoutAction(
     val color: String = "",
 )
 
+data class LauncherGrid(
+    val cols: Int,
+    val rows: Int,
+)
+
 data class Widget(
     val id: String,
     val kind: WidgetKind,
@@ -118,6 +124,7 @@ data class Widget(
     val sub: String = "",
     val progress: Float? = null,
     val level: MetricLevel = MetricLevel.OK,
+    val color: String = "",
     val aLabel: String = "",
     val aValue: String = "",
     val bLabel: String = "",
@@ -140,6 +147,7 @@ sealed interface ServerMessage {
         val rev: Long,
         val host: HostInfo,
         val actions: List<LayoutAction>,
+        val launcherGrid: LauncherGrid? = null,
     ) : ServerMessage
 
     data class Frame(

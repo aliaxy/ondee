@@ -32,6 +32,7 @@ import dev.ondee.panel.model.PairedHost
 import dev.ondee.panel.net.HostSessionManager
 import dev.ondee.panel.net.OndeApiClient
 import dev.ondee.panel.net.UdpDiscoveryClient
+import dev.ondee.panel.protocol.LauncherGrid
 import dev.ondee.panel.protocol.LayoutAction
 import dev.ondee.panel.protocol.MonitorPageData
 import dev.ondee.panel.protocol.PageState
@@ -82,6 +83,7 @@ class MainActivity : Activity() {
     private var currentWidgets: List<Widget> = emptyList()
     private var currentMonitorPages: List<MonitorPageData> = emptyList()
     private var currentActions: List<LayoutAction> = emptyList()
+    private var currentLauncherGrid: LauncherGrid? = null
     private var currentPages: List<PanelPage> = emptyList()
     private var lastPageTypes: List<String> = emptyList()
 
@@ -487,6 +489,7 @@ class MainActivity : Activity() {
                     currentWidgets = emptyList()
                     currentMonitorPages = emptyList()
                     currentActions = emptyList()
+                    currentLauncherGrid = null
                     renderPages()
                     applyTransition(stateMachine.selectHost(panelState, selected.hostId, nowMs()))
                 },
@@ -537,6 +540,7 @@ class MainActivity : Activity() {
                         currentWidgets = emptyList()
                         currentMonitorPages = emptyList()
                         currentActions = emptyList()
+                        currentLauncherGrid = null
                         var step =
                             stateMachine.setHosts(panelState, hosts.map { it.hostId }, nowMs())
                         applyTransition(step)
@@ -630,6 +634,7 @@ class MainActivity : Activity() {
                     }
                 }
                 currentActions = message.actions
+                currentLauncherGrid = message.launcherGrid
                 renderPages()
             }
             is ServerMessage.Frame -> {
@@ -649,6 +654,7 @@ class MainActivity : Activity() {
                 actions = currentActions,
                 spec = layoutSpec,
                 monitorPages = currentMonitorPages,
+                launcherGrid = currentLauncherGrid,
             )
         currentPages = pages
 
@@ -697,8 +703,8 @@ class MainActivity : Activity() {
                             )
                         view.update(
                             page.actions,
-                            layoutSpec.launcherCols,
-                            layoutSpec.launcherRows,
+                            page.cols,
+                            page.rows,
                             layoutSpec.isCompact,
                         )
                         pager.addView(view)
@@ -727,8 +733,8 @@ class MainActivity : Activity() {
                     is PanelPage.Launcher -> {
                         (pager.getChildAt(idx) as? LauncherPageView)?.update(
                             page.actions,
-                            layoutSpec.launcherCols,
-                            layoutSpec.launcherRows,
+                            page.cols,
+                            page.rows,
                             layoutSpec.isCompact,
                         )
                     }

@@ -1,5 +1,6 @@
 package dev.ondee.panel.layout
 
+import dev.ondee.panel.protocol.LauncherGrid
 import dev.ondee.panel.protocol.LayoutAction
 import dev.ondee.panel.protocol.MonitorPageData
 import dev.ondee.panel.protocol.MonitorTemplate
@@ -32,6 +33,8 @@ sealed interface PanelPage {
     data class Launcher(
         val pageIndex: Int,
         val actions: List<LayoutAction>,
+        val cols: Int = 4,
+        val rows: Int = 2,
     ) : PanelPage
 }
 
@@ -103,6 +106,7 @@ object ResponsiveLayout {
         actions: List<LayoutAction>,
         spec: LayoutSpec,
         monitorPages: List<MonitorPageData> = emptyList(),
+        launcherGrid: LauncherGrid? = null,
     ): List<PanelPage> {
         val pages = ArrayList<PanelPage>()
         when {
@@ -127,8 +131,18 @@ object ResponsiveLayout {
             }
         }
         if (actions.isNotEmpty()) {
-            actions.chunked(spec.launcherPerPage).forEachIndexed { idx, chunk ->
-                pages.add(PanelPage.Launcher(pageIndex = idx, actions = chunk))
+            val lCols = launcherGrid?.cols ?: spec.launcherCols
+            val lRows = launcherGrid?.rows ?: spec.launcherRows
+            val perPage = (lCols * lRows).coerceAtLeast(1)
+            actions.chunked(perPage).forEachIndexed { idx, chunk ->
+                pages.add(
+                    PanelPage.Launcher(
+                        pageIndex = idx,
+                        actions = chunk,
+                        cols = lCols,
+                        rows = lRows,
+                    )
+                )
             }
         }
         return pages

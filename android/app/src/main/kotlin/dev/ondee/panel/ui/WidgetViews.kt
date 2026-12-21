@@ -185,7 +185,13 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         val p = widget.progress
         if (p != null) {
             progressBar.visibility = VISIBLE
-            progressBar.setProgress(p, OndeeTheme.levelColor(widget.level))
+            val fillColor =
+                if (widget.level == MetricLevel.OK && widget.color.isNotEmpty()) {
+                    OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
+                } else {
+                    OndeeTheme.levelColor(widget.level)
+                }
+            progressBar.setProgress(p, fillColor)
         } else {
             progressBar.visibility = GONE
         }
@@ -493,6 +499,7 @@ class MetricsPageView(
                 val card: View =
                     when (w.kind) {
                         WidgetKind.METRIC -> MetricCardView(context, compact || dense)
+                        WidgetKind.RING -> RingCardView(context, compact, hero, dense)
                         WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, dense)
                         WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || dense)
                         WidgetKind.TEXT -> TextCardView(context, compact || dense)
@@ -637,6 +644,7 @@ class MetricsPageView(
 class ActionTileView(
     context: Context,
     compact: Boolean,
+    dense: Boolean,
     private val action: LayoutAction,
     private val onTap: (LayoutAction) -> Unit,
 ) : LinearLayout(context) {
@@ -656,18 +664,28 @@ class ActionTileView(
         orientation = VERTICAL
         gravity = Gravity.CENTER
         background = normalBg
-        val pad = OndeeTheme.dp(context, if (compact) 6f else 10f)
+        val pad = OndeeTheme.dp(context, if (dense) 4f else if (compact) 6f else 10f)
         setPadding(pad, pad, pad, pad)
         isClickable = true
 
-        val iconBoxSize = OndeeTheme.dp(context, if (compact) 40f else 48f)
+        val iconBoxDp =
+            when {
+                dense && compact -> 28f
+                dense -> 34f
+                compact -> 40f
+                else -> 48f
+            }
+        val iconBoxSize = OndeeTheme.dp(context, iconBoxDp)
         val iconFrame = FrameLayout(context)
 
         monogramView =
             TextView(context).apply {
                 text = action.label.trim().take(2).uppercase()
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (dense) 12.5f else if (compact) 15f else 17f,
+                )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 gravity = Gravity.CENTER
                 background =
@@ -676,7 +694,7 @@ class ActionTileView(
                         fillColor =
                             OndeeTheme.parseColorOrDefault(action.color, 0xFF1E3A5F.toInt()),
                         strokeColor = 0,
-                        radiusDp = 10f,
+                        radiusDp = if (dense) 8f else 10f,
                         strokeWidthDp = 0f,
                     )
             }
@@ -693,7 +711,10 @@ class ActionTileView(
             TextView(context).apply {
                 text = action.label
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (dense) 10.5f else if (compact) 12f else 13.5f,
+                )
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -701,7 +722,7 @@ class ActionTileView(
         addView(
             labelView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(context, if (compact) 5f else 7f)
+                topMargin = OndeeTheme.dp(context, if (dense) 3f else if (compact) 5f else 7f)
             },
         )
 
@@ -757,12 +778,13 @@ class LauncherPageView(
         lastGridKey = gridKey
         this.cols = cols.coerceAtLeast(1)
         this.rows = rows.coerceAtLeast(1)
-        gapPx = OndeeTheme.dp(context, if (compact) 8f else 10f)
+        val dense = this.rows >= 3 || this.cols >= 5
+        gapPx = OndeeTheme.dp(context, if (dense) 6f else if (compact) 8f else 10f)
         padPx = OndeeTheme.dp(context, if (compact) 8f else 12f)
 
         removeAllViews()
         for (action in actions) {
-            val tile = ActionTileView(context, compact, action, onTapAction)
+            val tile = ActionTileView(context, compact, dense, action, onTapAction)
             if (action.icon.isNotEmpty()) {
                 val expectedIcon = action.icon
                 onRequestIcon(expectedIcon) { bmp ->

@@ -1,5 +1,6 @@
 package dev.ondee.panel.layout
 
+import dev.ondee.panel.protocol.LauncherGrid
 import dev.ondee.panel.protocol.LayoutAction
 import dev.ondee.panel.protocol.MonitorPageData
 import dev.ondee.panel.protocol.MonitorTemplate
@@ -129,5 +130,21 @@ class ResponsiveLayoutTest {
         val m1 = pages[1] as PanelPage.Metrics
         assertEquals(MonitorTemplate.HERO_LEFT_2, m0.template)
         assertEquals(MonitorTemplate.GRID_3X2, m1.template)
+
+        val customActions = (1..10).map { i -> LayoutAction(id = "a$i", label = "App $i") }
+        val customPages =
+            ResponsiveLayout.buildPages(
+                widgets = emptyList(),
+                actions = customActions,
+                spec = spec,
+                monitorPages = mp,
+                launcherGrid = LauncherGrid(3, 3),
+            )
+        val l0 = customPages[2] as PanelPage.Launcher
+        val l1 = customPages[3] as PanelPage.Launcher
+        assertEquals(3, l0.cols)
+        assertEquals(3, l0.rows)
+        assertEquals(9, l0.actions.size)
+        assertEquals(1, l1.actions.size)
     }
 }
