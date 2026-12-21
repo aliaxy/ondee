@@ -113,32 +113,41 @@ func (r *SharedMemReader) ReadMAHM(now time.Time) (float64, bool) {
 
 // ReadHWiNFO reads CPU temperature from HWiNFO's shared memory mapping.
 func (r *SharedMemReader) ReadHWiNFO(now time.Time) (float64, bool) {
+	ext, ok := r.ReadHWiNFOExt(now)
+	if !ok || ext.CPUTempC == nil {
+		return 0, false
+	}
+	return *ext.CPUTempC, true
+}
+
+// ReadHWiNFOExt reads CPU temperature, clock, power, and fan RPM from HWiNFO's shared memory mapping.
+func (r *SharedMemReader) ReadHWiNFOExt(now time.Time) (HWiNFOReading, bool) {
 	r.mu.Lock()
 	if !r.hwinfo.allow(now) {
 		r.mu.Unlock()
-		return 0, false
+		return HWiNFOReading{}, false
 	}
 	r.mu.Unlock()
 
 	var (
-		temp float64
-		ok   bool
+		ext HWiNFOReading
+		ok  bool
 	)
 	for _, name := range []string{hwinfoGlobalName, hwinfoLocalName} {
 		if withFileMapping(name, func(data []byte) {
-			temp, ok = ParseHWiNFOSharedMemory(data, now)
+			ext, ok = ParseHWiNFOSharedMemoryExt(data, now)
 		}) && ok {
 			r.mu.Lock()
 			r.hwinfo.success()
 			r.mu.Unlock()
-			return temp, true
+			return ext, true
 		}
 	}
 
 	r.mu.Lock()
 	r.hwinfo.fail(now)
 	r.mu.Unlock()
-	return 0, false
+	return HWiNFOReading{}, false
 }
 
 func withFileMapping(name string, fn func(data []byte)) bool {

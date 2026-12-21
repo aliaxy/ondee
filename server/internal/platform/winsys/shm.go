@@ -26,6 +26,9 @@ const (
 	hwinfoMaxSensors      = 4096
 	hwinfoMaxReadings     = 16384
 	hwinfoSensorTypeTemp  = 1
+	hwinfoSensorTypeFan   = 3
+	hwinfoSensorTypePower = 5
+	hwinfoSensorTypeClock = 6
 	hwinfoStaleThreshold  = 30 * time.Second
 	hwinfoSensorOrigOff   = 8
 	hwinfoSensorUserOff   = 136
@@ -93,16 +96,26 @@ func ParseMAHMSharedMemory(buf []byte, now time.Time) (float64, bool) {
 // ParseHWiNFOSharedMemory parses HWiNFO's HWiNFO_SENSORS_SHARED_MEM2 buffer and
 // extracts the best available CPU temperature reading in Celsius.
 func ParseHWiNFOSharedMemory(buf []byte, now time.Time) (float64, bool) {
-	if len(buf) < hwinfoHeaderSize {
+	ext, ok := ParseHWiNFOSharedMemoryExt(buf, now)
+	if !ok || ext.CPUTempC == nil {
 		return 0, false
 	}
+	return *ext.CPUTempC, true
+}
+
+// ParseHWiNFOSharedMemoryExt parses HWiNFO's HWiNFO_SENSORS_SHARED_MEM2 buffer and
+// extracts CPU temperature, clock, package power, and primary fan RPM in one pass.
+func ParseHWiNFOSharedMemoryExt(buf []byte, now time.Time) (HWiNFOReading, bool) {
+	if len(buf) < hwinfoHeaderSize {
+		return HWiNFOReading{}, false
+	}
 	if binary.LittleEndian.Uint32(buf[0:4]) != hwinfoSignature {
-		return 0, false
+		return HWiNFOReading{}, false
 	}
 
 	pollTime := int64(binary.LittleEndian.Uint64(buf[12:20])) //nolint:gosec // G115: HWiNFO poll_time is signed 64-bit time_t
 	if pollTime > 0 && !now.IsZero() && now.Unix()-pollTime > int64(hwinfoStaleThreshold.Seconds()) {
-		return 0, false
+		return HWiNFOReading{}, false
 	}
 
 	sensorOff := uint64(binary.LittleEndian.Uint32(buf[20:24]))
@@ -115,7 +128,7 @@ func ParseHWiNFOSharedMemory(buf []byte, now time.Time) (float64, bool) {
 	if sensorSize < hwinfoMinSensorSize || readingSize < hwinfoMinReadingSize ||
 		sensorCount == 0 || sensorCount > hwinfoMaxSensors ||
 		readingCount == 0 || readingCount > hwinfoMaxReadings {
-		return 0, false
+		return HWiNFOReading{}, false
 	}
 
 	totalLen := uint64(len(buf))
@@ -133,13 +146,15 @@ func ParseHWiNFOSharedMemory(buf []byte, now time.Time) (float64, bool) {
 			cpuSensors[uint32(i)] = true
 		}
 	}
-	if len(cpuSensors) == 0 {
-		return 0, false
-	}
 
 	var (
-		bestScore int
-		bestTemp  float64
+		bestTempScore  int
+		bestTemp       float64
+		bestClockMHz   float64
+		bestPowerScore int
+		bestPowerW     float64
+		bestFanScore   int
+		bestFanRPM     float64
 	)
 	for i := range readingCount {
 		start := readingOff + i*readingSize
@@ -148,28 +163,79 @@ func ParseHWiNFOSharedMemory(buf []byte, now time.Time) (float64, bool) {
 			break
 		}
 		elem := buf[start:end]
-		if binary.LittleEndian.Uint32(elem[0:4]) != hwinfoSensorTypeTemp {
-			continue
-		}
+		rType := binary.LittleEndian.Uint32(elem[0:4])
 		sensorIdx := binary.LittleEndian.Uint32(elem[4:8])
-		if !cpuSensors[sensorIdx] {
-			continue
-		}
 		val := math.Float64frombits(binary.LittleEndian.Uint64(elem[hwinfoReadingValOff : hwinfoReadingValOff+8]))
-		if !isPlausibleTempC(val) {
+		if math.IsNaN(val) || math.IsInf(val, 0) {
 			continue
 		}
 		label := readCString(elem[hwinfoReadingLabelOff : hwinfoReadingLabelOff+128])
-		if score := scoreCPUTempLabel(label); score > bestScore {
-			bestScore = score
-			bestTemp = val
+		lower := strings.ToLower(strings.TrimSpace(label))
+
+		switch rType {
+		case hwinfoSensorTypeTemp:
+			if !cpuSensors[sensorIdx] || !isPlausibleTempC(val) {
+				continue
+			}
+			if score := scoreCPUTempLabel(label); score > bestTempScore {
+				bestTempScore = score
+				bestTemp = val
+			}
+		case hwinfoSensorTypeClock:
+			if !cpuSensors[sensorIdx] || val < 200 || val > 10000 || strings.Contains(lower, "bus") {
+				continue
+			}
+			if val > bestClockMHz {
+				bestClockMHz = val
+			}
+		case hwinfoSensorTypePower:
+			if !cpuSensors[sensorIdx] || val <= 0 || val > 1000 {
+				continue
+			}
+			score := 1
+			if strings.Contains(lower, "package") {
+				score = 3
+			} else if strings.Contains(lower, "core") {
+				score = 2
+			}
+			if score > bestPowerScore {
+				bestPowerScore = score
+				bestPowerW = val
+			}
+		case hwinfoSensorTypeFan:
+			if val <= 0 || val > 20000 {
+				continue
+			}
+			score := 1
+			if strings.Contains(lower, "cpu") {
+				score = 3
+			}
+			if score > bestFanScore || (score == bestFanScore && val > bestFanRPM) {
+				bestFanScore = score
+				bestFanRPM = val
+			}
 		}
 	}
 
-	if bestScore == 0 {
-		return 0, false
+	var out HWiNFOReading
+	if bestTempScore > 0 {
+		v := bestTemp
+		out.CPUTempC = &v
 	}
-	return bestTemp, true
+	if bestClockMHz > 0 {
+		v := bestClockMHz
+		out.CPUClockMHz = &v
+	}
+	if bestPowerScore > 0 {
+		v := bestPowerW
+		out.CPUPowerW = &v
+	}
+	if bestFanScore > 0 {
+		v := bestFanRPM
+		out.FanRPM = &v
+	}
+	ok := out.CPUTempC != nil || out.CPUClockMHz != nil || out.CPUPowerW != nil || out.FanRPM != nil
+	return out, ok
 }
 
 func scoreMAHMSource(srcID uint32, srcName string) int {

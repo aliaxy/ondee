@@ -20,12 +20,37 @@ func TestParseLHMDataMultiGPUAndLocales(t *testing.T) {
 				{
 					"Text": "AMD Ryzen 7 7800X3D",
 					"ImageURL": "images_icon/cpu.png",
+					"Children": [
+						{
+							"Text": "Temperatures",
+							"Children": [
+								{"Text": "Core (Tctl/Tdie)", "Value": "61,5 °C", "SensorId": "/amdcpu/0/temperature/2", "Type": "Temperature"},
+								{"Text": "CPU Package", "Value": "63.2 °C", "SensorId": "/amdcpu/0/temperature/1", "Type": "Temperature"},
+								{"Text": "Distance to TjMax", "Value": "26.0 °C", "SensorId": "/amdcpu/0/temperature/9", "Type": "Temperature"}
+							]
+						},
+						{
+							"Text": "Clocks",
+							"Children": [
+								{"Text": "Bus Speed", "Value": "100.0 MHz", "SensorId": "/amdcpu/0/clock/0", "Type": "Clock"},
+								{"Text": "Core #1", "Value": "4,850.0 MHz", "SensorId": "/amdcpu/0/clock/1", "Type": "Clock"}
+							]
+						},
+						{
+							"Text": "Powers",
+							"Children": [
+								{"Text": "CPU Package", "Value": "48.5 W", "SensorId": "/amdcpu/0/power/0", "Type": "Power"}
+							]
+						}
+					]
+				},
+				{
+					"Text": "Motherboard",
+					"ImageURL": "images_icon/mainboard.png",
 					"Children": [{
-						"Text": "Temperatures",
+						"Text": "Fans",
 						"Children": [
-							{"Text": "Core (Tctl/Tdie)", "Value": "61,5 °C", "SensorId": "/amdcpu/0/temperature/2", "Type": "Temperature"},
-							{"Text": "CPU Package", "Value": "63.2 °C", "SensorId": "/amdcpu/0/temperature/1", "Type": "Temperature"},
-							{"Text": "Distance to TjMax", "Value": "26.0 °C", "SensorId": "/amdcpu/0/temperature/9", "Type": "Temperature"}
+							{"Text": "CPU Fan", "Value": "1240 RPM", "SensorId": "/lpc/0/fan/0", "Type": "Fan"}
 						]
 					}]
 				},
@@ -58,6 +83,18 @@ func TestParseLHMDataMultiGPUAndLocales(t *testing.T) {
 								{"Text": "GPU Memory Used", "Value": "6,144.0 MB", "SensorId": "/gpu-nvidia/0/smalldata/1"},
 								{"Text": "GPU Memory Total", "Value": "12288.0 MB", "SensorId": "/gpu-nvidia/0/smalldata/2"}
 							]
+						},
+						{
+							"Text": "Clocks",
+							"Children": [{"Text": "GPU Core", "Value": "2475.0 MHz", "SensorId": "/gpu-nvidia/0/clock/0"}]
+						},
+						{
+							"Text": "Powers",
+							"Children": [{"Text": "GPU Package", "Value": "165.0 W", "SensorId": "/gpu-nvidia/0/power/0"}]
+						},
+						{
+							"Text": "Controls",
+							"Children": [{"Text": "GPU Fan", "Value": "45.0 %", "SensorId": "/gpu-nvidia/0/control/0"}]
 						}
 					]
 				}
@@ -83,6 +120,20 @@ func TestParseLHMDataMultiGPUAndLocales(t *testing.T) {
 	}
 	if got.GPU.VRAMTotalGB == nil || math.Abs(*got.GPU.VRAMTotalGB-12.0) > 0.01 {
 		t.Fatalf("expected VRAM total 12.0 GB, got %v", got.GPU.VRAMTotalGB)
+	}
+	if got.CPUClockMHz == nil || math.Abs(*got.CPUClockMHz-4850.0) > 0.1 {
+		t.Fatalf("expected CPU clock 4850 MHz, got %v", got.CPUClockMHz)
+	}
+	if got.CPUPowerW == nil || math.Abs(*got.CPUPowerW-48.5) > 0.1 {
+		t.Fatalf("expected CPU power 48.5 W, got %v", got.CPUPowerW)
+	}
+	if got.FanRPM == nil || math.Abs(*got.FanRPM-1240.0) > 0.1 {
+		t.Fatalf("expected CPU fan 1240 RPM, got %v", got.FanRPM)
+	}
+	if got.GPU.ClockMHz == nil || math.Abs(*got.GPU.ClockMHz-2475.0) > 0.1 ||
+		got.GPU.PowerW == nil || math.Abs(*got.GPU.PowerW-165.0) > 0.1 ||
+		got.GPU.FanPct == nil || math.Abs(*got.GPU.FanPct-45.0) > 0.1 {
+		t.Fatalf("unexpected extended GPU sensors: %+v", got.GPU)
 	}
 
 	if _, err := ParseLHMData([]byte("{bad json")); err == nil {
@@ -187,11 +238,20 @@ func TestParseHWiNFOSharedMemory(t *testing.T) {
 			{readingType: hwinfoSensorTypeTemp, sensorIdx: 1, label: "Core Average", val: 59.0},
 			{readingType: hwinfoSensorTypeTemp, sensorIdx: 1, label: "CPU (Tctl/Tdie)", val: 62.5},
 			{readingType: hwinfoSensorTypeTemp, sensorIdx: 1, label: "CPU Package", val: 65.0},
+			{readingType: hwinfoSensorTypeClock, sensorIdx: 1, label: "Core 0 Clock", val: 4925.0},
+			{readingType: hwinfoSensorTypePower, sensorIdx: 1, label: "CPU Package Power", val: 51.2},
+			{readingType: hwinfoSensorTypeFan, sensorIdx: 0, label: "CPU Fan", val: 1410.0},
 		},
 	)
 	temp, ok := ParseHWiNFOSharedMemory(buf, now)
 	if !ok || math.Abs(temp-65.0) > 0.01 {
 		t.Fatalf("expected 65.0C from HWiNFO CPU Package, ok=%v temp=%v", ok, temp)
+	}
+	ext, ok := ParseHWiNFOSharedMemoryExt(buf, now)
+	if !ok || ext.CPUClockMHz == nil || math.Abs(*ext.CPUClockMHz-4925.0) > 0.1 ||
+		ext.CPUPowerW == nil || math.Abs(*ext.CPUPowerW-51.2) > 0.1 ||
+		ext.FanRPM == nil || math.Abs(*ext.FanRPM-1410.0) > 0.1 {
+		t.Fatalf("unexpected extended HWiNFO readings: %+v", ext)
 	}
 
 	stale := buildHWiNFOFixture(now.Unix()-90,

@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -15,15 +17,28 @@ import (
 	"github.com/aliaxy/ondee/server/internal/platform/winsys"
 )
 
+const winDiskSpaceCacheTTL = 30 * time.Second
+
 var (
-	modKernel32Win     = windows.NewLazySystemDLL("kernel32.dll")
-	procGetSystemTimes = modKernel32Win.NewProc("GetSystemTimes")
-	procGlobalMemStat  = modKernel32Win.NewProc("GlobalMemoryStatusEx")
+	modKernel32Win      = windows.NewLazySystemDLL("kernel32.dll")
+	procGetSystemTimes  = modKernel32Win.NewProc("GetSystemTimes")
+	procGlobalMemStat   = modKernel32Win.NewProc("GlobalMemoryStatusEx")
+	procGetDiskFreeExW  = modKernel32Win.NewProc("GetDiskFreeSpaceExW")
+	procGetSysPowerStat = modKernel32Win.NewProc("GetSystemPowerStatus")
 
 	modIPHlpAPI      = windows.NewLazySystemDLL("iphlpapi.dll")
 	procGetIfTable2  = modIPHlpAPI.NewProc("GetIfTable2")
 	procFreeMibTable = modIPHlpAPI.NewProc("FreeMibTable")
 )
+
+type systemPowerStatus struct {
+	ACLineStatus        byte
+	BatteryFlag         byte
+	BatteryLifePercent  byte
+	SystemStatusFlag    byte
+	BatteryLifeTime     uint32
+	BatteryFullLifeTime uint32
+}
 
 type memoryStatusEx struct {
 	Length               uint32
@@ -89,6 +104,7 @@ type mibIfTable2 struct {
 // Compile-time Win32 ABI layout assertions.
 var (
 	_ [64]byte                   = [unsafe.Sizeof(memoryStatusEx{})]byte{}
+	_ [12]byte                   = [unsafe.Sizeof(systemPowerStatus{})]byte{}
 	_ [winsys.MIBIfRow2Size]byte = [unsafe.Sizeof(mibIfRow2{})]byte{}
 	_ [8]byte                    = [unsafe.Offsetof(mibIfTable2{}.Table)]byte{}
 )
@@ -107,24 +123,35 @@ type windowsCollector struct {
 	lhm       *winsys.LHMClient
 	nvml      *winsys.NVMLReader
 	nativeGPU *winsys.NativeGPUReader
+	diskIO    *winsys.DiskIOReader
 	shm       *winsys.SharedMemReader
 	fallback  *winsys.FallbackChain
 
-	mu         sync.Mutex
-	hasCPU     bool
-	prevIdle   uint64
-	prevKernel uint64
-	prevUser   uint64
-	hasNet     bool
-	prevRx     uint64
-	prevTx     uint64
-	prevNetAt  time.Time
+	mu            sync.Mutex
+	hasCPU        bool
+	prevIdle      uint64
+	prevKernel    uint64
+	prevUser      uint64
+	hasNet        bool
+	prevRx        uint64
+	prevTx        uint64
+	prevNetAt     time.Time
+	diskSpaceAt   time.Time
+	diskUsedGB    float64
+	diskTotalGB   float64
+	diskPercent   float64
+	hasDiskSpace  bool
+	lastDiskIOOK  bool
+	lastBatteryOK bool
+	lastGPUSrc    string
+	lastCPUTmpSrc string
 }
 
 func newWindowsCollector(lhmURL string, logger *slog.Logger) *windowsCollector {
 	lhm := winsys.NewLHMClient(lhmURL)
 	nvml := winsys.NewNVMLReader()
 	nativeGPU := winsys.NewNativeGPUReader()
+	diskIO := winsys.NewDiskIOReader()
 	shm := winsys.NewSharedMemReader()
 
 	return &windowsCollector{
@@ -132,6 +159,7 @@ func newWindowsCollector(lhmURL string, logger *slog.Logger) *windowsCollector {
 		lhm:       lhm,
 		nvml:      nvml,
 		nativeGPU: nativeGPU,
+		diskIO:    diskIO,
 		shm:       shm,
 		fallback: &winsys.FallbackChain{
 			NVML:      nvml.Read,
@@ -139,6 +167,7 @@ func newWindowsCollector(lhmURL string, logger *slog.Logger) *windowsCollector {
 			NativeGPU: nativeGPU.Read,
 			MAHM:      shm.ReadMAHM,
 			HWiNFO:    shm.ReadHWiNFO,
+			HWiNFOExt: shm.ReadHWiNFOExt,
 		},
 	}
 }
@@ -156,6 +185,52 @@ func (c *windowsCollector) Reset() {
 	c.lhm.Reset()
 	c.shm.Reset()
 	c.nativeGPU.Reset()
+	c.diskIO.Reset()
+}
+
+func (c *windowsCollector) Diagnostics() []SensorSourceStatus {
+	c.mu.Lock()
+	gpuSrc := c.lastGPUSrc
+	cpuTempSrc := c.lastCPUTmpSrc
+	diskIOOK := c.lastDiskIOOK
+	diskSpaceOK := c.hasDiskSpace
+	batOK := c.lastBatteryOK
+	c.mu.Unlock()
+
+	lhmSt := c.lhm.Status()
+	if gpuSrc == "" {
+		gpuSrc = "unavailable"
+	}
+	if cpuTempSrc == "" {
+		cpuTempSrc = "unavailable"
+	}
+	diskSrc := "Win32 GetDiskFreeSpaceExW"
+	if diskIOOK {
+		diskSrc = "Win32 PDH PhysicalDisk + GetDiskFreeSpaceExW"
+	}
+	batSrc := "unavailable"
+	if batOK {
+		batSrc = "Win32 GetSystemPowerStatus"
+	}
+	lhmSrc := "disabled"
+	if lhmSt.Enabled {
+		if lhmSt.Connected {
+			lhmSrc = "connected"
+		} else {
+			lhmSrc = "waiting"
+		}
+	}
+
+	return []SensorSourceStatus{
+		{Key: "cpu", Source: "Win32 GetSystemTimes", Available: true},
+		{Key: "cpu_temp", Source: cpuTempSrc, Available: cpuTempSrc != "unavailable"},
+		{Key: "gpu", Source: gpuSrc, Available: gpuSrc != "unavailable"},
+		{Key: "ram", Source: "Win32 GlobalMemoryStatusEx", Available: true},
+		{Key: "net", Source: "Win32 IP Helper GetIfTable2", Available: true},
+		{Key: "disk", Source: diskSrc, Available: diskIOOK || diskSpaceOK, Detail: systemDriveRoot()},
+		{Key: "battery", Source: batSrc, Available: batOK},
+		{Key: "lhm", Source: lhmSrc, Available: lhmSt.Connected, Detail: lhmSt.Detail},
+	}
 }
 
 func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
@@ -189,10 +264,34 @@ func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
 
 	ext := c.fallback.Sample(ctx)
 	snap.CPUTempC = ext.CPUTempC
+	snap.CPUClockMHz = ext.CPUClockMHz
+	snap.CPUPowerW = ext.CPUPowerW
+	snap.FanRPM = ext.FanRPM
 	snap.GPUPercent = ext.GPU.UtilPct
 	snap.GPUTempC = ext.GPU.TempC
+	snap.GPUClockMHz = ext.GPU.ClockMHz
+	snap.GPUPowerW = ext.GPU.PowerW
+	snap.GPUFanPct = ext.GPU.FanPct
 	snap.VRAMUsedGB = ext.GPU.VRAMUsedGB
 	snap.VRAMTotalGB = ext.GPU.VRAMTotalGB
+	c.lastGPUSrc = ext.GPUSource
+	c.lastCPUTmpSrc = ext.CPUTempSource
+
+	if readPS, writePS, ok := c.diskIO.Read(); ok {
+		c.lastDiskIOOK = true
+		snap.DiskReadBytesPS = &readPS
+		snap.DiskWriteBytesPS = &writePS
+	}
+	if usedGB, totalGB, pct, ok := c.readDiskSpaceLocked(); ok {
+		snap.DiskUsedGB = &usedGB
+		snap.DiskTotalGB = &totalGB
+		snap.DiskPercent = &pct
+	}
+	if batPct, charging, ok := readWindowsBattery(); ok {
+		c.lastBatteryOK = true
+		snap.BatteryPct = &batPct
+		snap.BatteryCharging = &charging
+	}
 
 	return snap, nil
 }
@@ -310,4 +409,64 @@ func readWindowsNetTotals() (rxBytes, txBytes uint64, err error) {
 
 func filetimeToUint64(ft windows.Filetime) uint64 {
 	return uint64(ft.HighDateTime)<<32 | uint64(ft.LowDateTime)
+}
+
+func systemDriveRoot() string {
+	drive := strings.TrimSpace(os.Getenv("SystemDrive"))
+	if drive == "" {
+		return `C:\`
+	}
+	if !strings.HasSuffix(drive, `\`) {
+		drive += `\`
+	}
+	return drive
+}
+
+func (c *windowsCollector) readDiskSpaceLocked() (usedGB, totalGB, pct float64, ok bool) {
+	now := time.Now()
+	if c.hasDiskSpace && now.Sub(c.diskSpaceAt) < winDiskSpaceCacheTTL {
+		return c.diskUsedGB, c.diskTotalGB, c.diskPercent, true
+	}
+	rootPtr, err := windows.UTF16PtrFromString(systemDriveRoot())
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	var freeAvail, totalBytes, totalFree uint64
+	r, _, _ := procGetDiskFreeExW.Call(
+		uintptr(unsafe.Pointer(rootPtr)),
+		uintptr(unsafe.Pointer(&freeAvail)),
+		uintptr(unsafe.Pointer(&totalBytes)),
+		uintptr(unsafe.Pointer(&totalFree)),
+	)
+	if r == 0 || totalBytes == 0 {
+		return 0, 0, 0, false
+	}
+	var usedBytes uint64
+	if totalBytes > totalFree {
+		usedBytes = totalBytes - totalFree
+	}
+	totalGB = float64(totalBytes) / bytesPerGiB
+	usedGB = float64(usedBytes) / bytesPerGiB
+	pct = clampPercent(float64(usedBytes) * 100.0 / float64(totalBytes))
+	c.diskUsedGB = usedGB
+	c.diskTotalGB = totalGB
+	c.diskPercent = pct
+	c.diskSpaceAt = now
+	c.hasDiskSpace = true
+	return usedGB, totalGB, pct, true
+}
+
+func readWindowsBattery() (pct float64, charging, ok bool) {
+	if procGetSysPowerStat.Find() != nil {
+		return 0, false, false
+	}
+	var st systemPowerStatus
+	if r, _, _ := procGetSysPowerStat.Call(uintptr(unsafe.Pointer(&st))); r == 0 {
+		return 0, false, false
+	}
+	// BatteryFlag 128 = no system battery, 255 = unknown; BatteryLifePercent 255 = unknown.
+	if st.BatteryFlag&128 != 0 || st.BatteryFlag == 255 || st.BatteryLifePercent > 100 {
+		return 0, false, false
+	}
+	return float64(st.BatteryLifePercent), st.ACLineStatus == 1 || st.BatteryFlag&8 != 0, true
 }

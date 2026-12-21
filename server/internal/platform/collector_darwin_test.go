@@ -36,6 +36,19 @@ func TestDarwinCollectorLiveSample(t *testing.T) {
 	if s2.GPUPercent != nil && (*s2.GPUPercent < 0 || *s2.GPUPercent > 100) {
 		t.Fatalf("GPU percent out of range: %v", *s2.GPUPercent)
 	}
+	if s2.DiskTotalGB == nil || *s2.DiskTotalGB <= 0 || s2.DiskPercent == nil || *s2.DiskPercent < 0 || *s2.DiskPercent > 100 {
+		t.Fatalf("unexpected disk space sample: total=%v pct=%v", s2.DiskTotalGB, s2.DiskPercent)
+	}
+	if s2.DiskReadBytesPS != nil && *s2.DiskReadBytesPS < 0 {
+		t.Fatalf("negative disk read rate: %v", *s2.DiskReadBytesPS)
+	}
+	if s2.BatteryPct != nil && (*s2.BatteryPct < 0 || *s2.BatteryPct > 100) {
+		t.Fatalf("battery percent out of range: %v", *s2.BatteryPct)
+	}
+	diags := c.Diagnostics()
+	if len(diags) < 5 {
+		t.Fatalf("expected sensor diagnostics entries, got %+v", diags)
+	}
 
 	c.Reset()
 	s3, err := c.Collect(t.Context())

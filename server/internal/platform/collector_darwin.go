@@ -45,6 +45,7 @@ const (
 
 	cfStringEncodingUTF8 = 0x08000100
 	cfNumberSInt64Type   = 4
+	diskSpaceCacheTTL    = 30 * time.Second
 )
 
 func newPlatform(icons *IconCache, logger *slog.Logger, _ platformOptions) (*Provider, error) {
@@ -83,23 +84,46 @@ type darwinCollector struct {
 
 	cfDictGetVal  func(dict uintptr, key uintptr) uintptr
 	cfNumGetVal   func(number uintptr, theType int32, valuePtr unsafe.Pointer) bool
+	cfBoolGetVal  func(boolean uintptr) bool
 	cfGetTypeID   func(cf uintptr) uintptr
 	cfDictTypeID  uintptr
 	cfNumTypeID   uintptr
+	cfBoolTypeID  uintptr
 	cfRelease     func(cf uintptr)
 	cfKeyPerfStat uintptr
 	cfKeyDevUtil  uintptr
 	cfKeyRendUtil uintptr
 	cfKeyInUseMem uintptr
 
-	mu        sync.Mutex
-	hasCPU    bool
-	prevCPU   [4]uint32
-	hasNet    bool
-	prevRx    uint64
-	prevTx    uint64
-	prevNetAt time.Time
-	netBuf    []byte
+	cfKeyDiskStats     uintptr
+	cfKeyBytesRead     uintptr
+	cfKeyBytesWritten  uintptr
+	cfKeyBatInstalled  uintptr
+	cfKeyBatCurCap     uintptr
+	cfKeyBatMaxCap     uintptr
+	cfKeyBatIsCharging uintptr
+	cfKeyBatExternal   uintptr
+
+	mu            sync.Mutex
+	hasCPU        bool
+	prevCPU       [4]uint32
+	hasNet        bool
+	prevRx        uint64
+	prevTx        uint64
+	prevNetAt     time.Time
+	netBuf        []byte
+	hasDiskIO     bool
+	prevDiskRead  uint64
+	prevDiskWrite uint64
+	prevDiskIOAt  time.Time
+	diskSpaceAt   time.Time
+	diskUsedGB    float64
+	diskTotalGB   float64
+	diskPercent   float64
+	hasDiskSpace  bool
+	lastGPUAvail  bool
+	lastDiskIOOK  bool
+	lastBatteryOK bool
 }
 
 func newDarwinCollector(logger *slog.Logger) (*darwinCollector, error) {
@@ -145,6 +169,7 @@ func (c *darwinCollector) initIOKit() {
 		cfStrCreate     func(alloc uintptr, cStr string, encoding uint32) uintptr
 		cfDictGetTypeID func() uintptr
 		cfNumGetTypeID  func() uintptr
+		cfBoolGetTypeID func() uintptr
 	)
 	purego.RegisterLibFunc(&c.ioMatching, ioKit, "IOServiceMatching")
 	purego.RegisterLibFunc(&c.ioGetSvcs, ioKit, "IOServiceGetMatchingServices")
@@ -155,17 +180,30 @@ func (c *darwinCollector) initIOKit() {
 	purego.RegisterLibFunc(&cfStrCreate, cf, "CFStringCreateWithCString")
 	purego.RegisterLibFunc(&c.cfDictGetVal, cf, "CFDictionaryGetValue")
 	purego.RegisterLibFunc(&c.cfNumGetVal, cf, "CFNumberGetValue")
+	purego.RegisterLibFunc(&c.cfBoolGetVal, cf, "CFBooleanGetValue")
 	purego.RegisterLibFunc(&c.cfGetTypeID, cf, "CFGetTypeID")
 	purego.RegisterLibFunc(&cfDictGetTypeID, cf, "CFDictionaryGetTypeID")
 	purego.RegisterLibFunc(&cfNumGetTypeID, cf, "CFNumberGetTypeID")
+	purego.RegisterLibFunc(&cfBoolGetTypeID, cf, "CFBooleanGetTypeID")
 	purego.RegisterLibFunc(&c.cfRelease, cf, "CFRelease")
 
 	c.cfDictTypeID = cfDictGetTypeID()
 	c.cfNumTypeID = cfNumGetTypeID()
+	c.cfBoolTypeID = cfBoolGetTypeID()
 	c.cfKeyPerfStat = cfStrCreate(0, "PerformanceStatistics", cfStringEncodingUTF8)
 	c.cfKeyDevUtil = cfStrCreate(0, "Device Utilization %", cfStringEncodingUTF8)
 	c.cfKeyRendUtil = cfStrCreate(0, "Renderer Utilization %", cfStringEncodingUTF8)
 	c.cfKeyInUseMem = cfStrCreate(0, "In use system memory", cfStringEncodingUTF8)
+
+	c.cfKeyDiskStats = cfStrCreate(0, "Statistics", cfStringEncodingUTF8)
+	c.cfKeyBytesRead = cfStrCreate(0, "Bytes (Read)", cfStringEncodingUTF8)
+	c.cfKeyBytesWritten = cfStrCreate(0, "Bytes (Write)", cfStringEncodingUTF8)
+	c.cfKeyBatInstalled = cfStrCreate(0, "BatteryInstalled", cfStringEncodingUTF8)
+	c.cfKeyBatCurCap = cfStrCreate(0, "CurrentCapacity", cfStringEncodingUTF8)
+	c.cfKeyBatMaxCap = cfStrCreate(0, "MaxCapacity", cfStringEncodingUTF8)
+	c.cfKeyBatIsCharging = cfStrCreate(0, "IsCharging", cfStringEncodingUTF8)
+	c.cfKeyBatExternal = cfStrCreate(0, "ExternalConnected", cfStringEncodingUTF8)
+
 	c.iokitReady = c.cfKeyPerfStat != 0 && c.cfKeyDevUtil != 0 && c.cfKeyRendUtil != 0 && c.cfKeyInUseMem != 0
 }
 
@@ -173,7 +211,40 @@ func (c *darwinCollector) Reset() {
 	c.mu.Lock()
 	c.hasCPU = false
 	c.hasNet = false
+	c.hasDiskIO = false
 	c.mu.Unlock()
+}
+
+func (c *darwinCollector) Diagnostics() []SensorSourceStatus {
+	c.mu.Lock()
+	gpuOK := c.lastGPUAvail
+	diskIOOK := c.lastDiskIOOK
+	diskSpaceOK := c.hasDiskSpace
+	batOK := c.lastBatteryOK
+	c.mu.Unlock()
+
+	diskSrc := "statfs (/)"
+	if diskIOOK {
+		diskSrc = "IOKit IOBlockStorageDriver + statfs"
+	}
+	batSrc := "unavailable"
+	if batOK {
+		batSrc = "IOKit AppleSmartBattery"
+	}
+	gpuSrc := "unavailable"
+	if gpuOK {
+		gpuSrc = "IOKit IOAccelerator"
+	}
+
+	return []SensorSourceStatus{
+		{Key: "cpu", Source: "Mach host_statistics", Available: true},
+		{Key: "cpu_temp", Source: "unavailable", Available: false, Detail: "requires privileged SMC/powermetrics on macOS"},
+		{Key: "gpu", Source: gpuSrc, Available: gpuOK},
+		{Key: "ram", Source: "Mach host_statistics64", Available: true},
+		{Key: "net", Source: "BSD sysctl NET_RT_IFLIST2", Available: true},
+		{Key: "disk", Source: diskSrc, Available: diskIOOK || diskSpaceOK},
+		{Key: "battery", Source: batSrc, Available: batOK},
+	}
 }
 
 func (c *darwinCollector) Collect(ctx context.Context) (Snapshot, error) {
@@ -207,10 +278,29 @@ func (c *darwinCollector) Collect(ctx context.Context) (Snapshot, error) {
 	}
 
 	if gpuPct, vramUsedGB, ok := c.readGPU(); ok {
+		c.lastGPUAvail = true
 		snap.GPUPercent = &gpuPct
 		if vramUsedGB > 0 {
 			snap.VRAMUsedGB = &vramUsedGB
 		}
+	}
+
+	if readPS, writePS, ok := c.readDiskIOLocked(); ok {
+		c.lastDiskIOOK = true
+		snap.DiskReadBytesPS = &readPS
+		snap.DiskWriteBytesPS = &writePS
+	}
+
+	if usedGB, totalGB, pct, ok := c.readDiskSpaceLocked(); ok {
+		snap.DiskUsedGB = &usedGB
+		snap.DiskTotalGB = &totalGB
+		snap.DiskPercent = &pct
+	}
+
+	if batPct, charging, ok := c.readBattery(); ok {
+		c.lastBatteryOK = true
+		snap.BatteryPct = &batPct
+		snap.BatteryCharging = &charging
 	}
 
 	return snap, nil
@@ -417,6 +507,171 @@ func (c *darwinCollector) readCFInt64(dict, key uintptr) (int64, bool) {
 		return 0, false
 	}
 	return out, true
+}
+
+func (c *darwinCollector) readEntryInt64(entry uint32, key uintptr) (int64, bool) {
+	prop := c.ioCreateP(entry, key, 0, 0)
+	if prop == 0 {
+		return 0, false
+	}
+	defer c.cfRelease(prop)
+	if c.cfGetTypeID(prop) != c.cfNumTypeID {
+		return 0, false
+	}
+	var out int64
+	if !c.cfNumGetVal(prop, cfNumberSInt64Type, unsafe.Pointer(&out)) {
+		return 0, false
+	}
+	return out, true
+}
+
+func (c *darwinCollector) readEntryBool(entry uint32, key uintptr) (bool, bool) {
+	prop := c.ioCreateP(entry, key, 0, 0)
+	if prop == 0 {
+		return false, false
+	}
+	defer c.cfRelease(prop)
+	if c.cfGetTypeID(prop) != c.cfBoolTypeID {
+		return false, false
+	}
+	return c.cfBoolGetVal(prop), true
+}
+
+func (c *darwinCollector) readDiskSpaceLocked() (usedGB, totalGB, pct float64, ok bool) {
+	now := time.Now()
+	if c.hasDiskSpace && now.Sub(c.diskSpaceAt) < diskSpaceCacheTTL {
+		return c.diskUsedGB, c.diskTotalGB, c.diskPercent, true
+	}
+	var st unix.Statfs_t
+	if err := unix.Statfs("/", &st); err != nil || st.Blocks == 0 || st.Bsize <= 0 {
+		return 0, 0, 0, false
+	}
+	bsize := uint64(st.Bsize)
+	totalBytes := st.Blocks * bsize
+	availBytes := st.Bavail * bsize
+	var usedBytes uint64
+	if totalBytes > availBytes {
+		usedBytes = totalBytes - availBytes
+	}
+	totalGB = float64(totalBytes) / bytesPerGiB
+	usedGB = float64(usedBytes) / bytesPerGiB
+	pct = clampPercent(float64(usedBytes) * 100.0 / float64(totalBytes))
+
+	c.diskUsedGB = usedGB
+	c.diskTotalGB = totalGB
+	c.diskPercent = pct
+	c.diskSpaceAt = now
+	c.hasDiskSpace = true
+	return usedGB, totalGB, pct, true
+}
+
+func (c *darwinCollector) readDiskIOLocked() (readPS, writePS float64, ok bool) {
+	readTotal, writeTotal, found := c.readDiskIOTotals()
+	if !found {
+		return 0, 0, false
+	}
+	now := time.Now()
+	if !c.hasDiskIO {
+		c.prevDiskRead = readTotal
+		c.prevDiskWrite = writeTotal
+		c.prevDiskIOAt = now
+		c.hasDiskIO = true
+		return 0, 0, true
+	}
+	elapsed := now.Sub(c.prevDiskIOAt).Seconds()
+	var dRead, dWrite uint64
+	if readTotal >= c.prevDiskRead {
+		dRead = readTotal - c.prevDiskRead
+	}
+	if writeTotal >= c.prevDiskWrite {
+		dWrite = writeTotal - c.prevDiskWrite
+	}
+	c.prevDiskRead = readTotal
+	c.prevDiskWrite = writeTotal
+	c.prevDiskIOAt = now
+	if elapsed <= 0 {
+		return 0, 0, true
+	}
+	return float64(dRead) / elapsed, float64(dWrite) / elapsed, true
+}
+
+func (c *darwinCollector) readDiskIOTotals() (readBytes, writeBytes uint64, ok bool) {
+	if !c.iokitReady || c.cfKeyDiskStats == 0 || c.cfKeyBytesRead == 0 || c.cfKeyBytesWritten == 0 {
+		return 0, 0, false
+	}
+	matching := c.ioMatching("IOBlockStorageDriver")
+	if matching == 0 {
+		return 0, 0, false
+	}
+	var iter uint32
+	if kr := c.ioGetSvcs(0, matching, &iter); kr != kernSuccess || iter == 0 {
+		return 0, 0, false
+	}
+	defer c.ioRelease(iter)
+
+	for {
+		entry := c.ioIterNext(iter)
+		if entry == 0 {
+			break
+		}
+		prop := c.ioCreateP(entry, c.cfKeyDiskStats, 0, 0)
+		c.ioRelease(entry)
+		if prop == 0 {
+			continue
+		}
+		if c.cfGetTypeID(prop) != c.cfDictTypeID {
+			c.cfRelease(prop)
+			continue
+		}
+		if r, rok := c.readCFInt64(prop, c.cfKeyBytesRead); rok && r >= 0 {
+			readBytes += uint64(r)
+			ok = true
+		}
+		if w, wok := c.readCFInt64(prop, c.cfKeyBytesWritten); wok && w >= 0 {
+			writeBytes += uint64(w)
+			ok = true
+		}
+		c.cfRelease(prop)
+	}
+	return readBytes, writeBytes, ok
+}
+
+func (c *darwinCollector) readBattery() (pct float64, charging, ok bool) {
+	if !c.iokitReady || c.cfKeyBatCurCap == 0 || c.cfKeyBatMaxCap == 0 {
+		return 0, false, false
+	}
+	matching := c.ioMatching("AppleSmartBattery")
+	if matching == 0 {
+		return 0, false, false
+	}
+	var iter uint32
+	if kr := c.ioGetSvcs(0, matching, &iter); kr != kernSuccess || iter == 0 {
+		return 0, false, false
+	}
+	defer c.ioRelease(iter)
+
+	for {
+		entry := c.ioIterNext(iter)
+		if entry == 0 {
+			break
+		}
+		installed, hasInst := c.readEntryBool(entry, c.cfKeyBatInstalled)
+		if hasInst && !installed {
+			c.ioRelease(entry)
+			continue
+		}
+		cur, hasCur := c.readEntryInt64(entry, c.cfKeyBatCurCap)
+		mx, hasMax := c.readEntryInt64(entry, c.cfKeyBatMaxCap)
+		isChg, _ := c.readEntryBool(entry, c.cfKeyBatIsCharging)
+		extConn, _ := c.readEntryBool(entry, c.cfKeyBatExternal)
+		c.ioRelease(entry)
+
+		if hasCur && hasMax && mx > 0 {
+			pct = clampPercent(float64(cur) * 100.0 / float64(mx))
+			return pct, isChg || extConn, true
+		}
+	}
+	return 0, false, false
 }
 
 func parseInterfaceName(sdl []byte) string {

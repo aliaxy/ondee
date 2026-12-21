@@ -28,10 +28,21 @@ const (
 	lhmMaxBackoff   = 60 * time.Second
 )
 
-// LHMReading holds CPU temperature and GPU telemetry extracted from LibreHardwareMonitor.
+// LHMReading holds CPU, GPU, and fan telemetry extracted from LibreHardwareMonitor.
 type LHMReading struct {
-	CPUTempC *float64
-	GPU      GPUReading
+	CPUTempC    *float64
+	CPUClockMHz *float64
+	CPUPowerW   *float64
+	FanRPM      *float64
+	GPU         GPUReading
+}
+
+// LHMStatus summarizes LibreHardwareMonitor client reachability for diagnostics.
+type LHMStatus struct {
+	URL       string
+	Enabled   bool
+	Connected bool
+	Detail    string
 }
 
 type lhmNode struct {
@@ -52,6 +63,8 @@ type LHMClient struct {
 	nowFn      func() time.Time
 	nextTry    time.Time
 	backoff    time.Duration
+	connected  bool
+	lastErr    string
 }
 
 // NewLHMClient creates an LHMClient targeting rawURL (empty uses DefaultLHMURL,
@@ -88,6 +101,27 @@ func (c *LHMClient) SetURL(rawURL string) {
 	}
 	c.nextTry = time.Time{}
 	c.backoff = 0
+	c.connected = false
+	c.lastErr = ""
+}
+
+// Status returns the current LHM configuration and reachability status.
+func (c *LHMClient) Status() LHMStatus {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.disabled || c.targetURL == "" {
+		return LHMStatus{Enabled: false, Detail: "disabled"}
+	}
+	detail := c.targetURL
+	if !c.connected && c.lastErr != "" {
+		detail = c.targetURL + " (" + c.lastErr + ")"
+	}
+	return LHMStatus{
+		URL:       c.targetURL,
+		Enabled:   true,
+		Connected: c.connected,
+		Detail:    detail,
+	}
 }
 
 // Reset clears failure backoff so the next Fetch immediately probes LibreHardwareMonitor.
@@ -116,44 +150,48 @@ func (c *LHMClient) Fetch(ctx context.Context) (LHMReading, bool) {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, http.NoBody)
 	if err != nil {
-		c.recordFailure()
+		c.recordFailure(err.Error())
 		return LHMReading{}, false
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		c.recordFailure()
+		c.recordFailure("unreachable")
 		return LHMReading{}, false
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		c.recordFailure()
+		c.recordFailure(fmt.Sprintf("HTTP %d", resp.StatusCode))
 		return LHMReading{}, false
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, lhmMaxBodyBytes))
 	if err != nil {
-		c.recordFailure()
+		c.recordFailure("read error")
 		return LHMReading{}, false
 	}
 
 	reading, err := ParseLHMData(body)
 	if err != nil {
-		c.recordFailure()
+		c.recordFailure("invalid json")
 		return LHMReading{}, false
 	}
 
 	c.mu.Lock()
 	c.nextTry = time.Time{}
 	c.backoff = 0
+	c.connected = true
+	c.lastErr = ""
 	c.mu.Unlock()
 	return reading, true
 }
 
-func (c *LHMClient) recordFailure() {
+func (c *LHMClient) recordFailure(reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.connected = false
+	c.lastErr = reason
 	if c.backoff < lhmMinBackoff {
 		c.backoff = lhmMinBackoff
 	} else {
@@ -179,6 +217,9 @@ type lhmGPUCandidate struct {
 	reading     GPUReading
 	loadScore   int
 	tempScore   int
+	clockScore  int
+	powerScore  int
+	fanScore    int
 	usedScore   int
 	totalScore  int
 	isDiscrete  bool
@@ -186,7 +227,7 @@ type lhmGPUCandidate struct {
 }
 
 // ParseLHMData decodes LibreHardwareMonitor's /data.json tree and extracts
-// the best CPU temperature and primary GPU metrics.
+// CPU temperature/clock/power, primary GPU metrics, and system/CPU fan RPM.
 func ParseLHMData(data []byte) (LHMReading, error) {
 	var root lhmNode
 	if err := json.Unmarshal(data, &root); err != nil {
@@ -194,10 +235,15 @@ func ParseLHMData(data []byte) (LHMReading, error) {
 	}
 
 	var (
-		out          LHMReading
-		bestCPUScore int
-		bestCPUTemp  float64
-		gpus         []lhmGPUCandidate
+		out           LHMReading
+		bestCPUScore  int
+		bestCPUTemp   float64
+		bestCPUClk    float64
+		bestCPUPwr    float64
+		bestCPUPwrScr int
+		bestFanRPM    float64
+		bestFanScore  int
+		gpus          []lhmGPUCandidate
 	)
 
 	var walk func(node *lhmNode)
@@ -208,6 +254,13 @@ func ParseLHMData(data []byte) (LHMReading, error) {
 				bestCPUScore = score
 				bestCPUTemp = temp
 			}
+			if clk := extractLHMCPUClock(node, ""); clk > bestCPUClk {
+				bestCPUClk = clk
+			}
+			if pwr, pScore := extractLHMCPUPower(node, ""); pScore > bestCPUPwrScr {
+				bestCPUPwrScr = pScore
+				bestCPUPwr = pwr
+			}
 			return
 		case lhmHardwareGPU:
 			cand := extractLHMGPU(node)
@@ -215,6 +268,11 @@ func ParseLHMData(data []byte) (LHMReading, error) {
 				gpus = append(gpus, cand)
 			}
 			return
+		default:
+			if rpm, fScore := extractLHMFanLeaf(node); fScore > bestFanScore || (fScore == bestFanScore && fScore > 0 && rpm > bestFanRPM) {
+				bestFanScore = fScore
+				bestFanRPM = rpm
+			}
 		}
 		for i := range node.Children {
 			walk(&node.Children[i])
@@ -225,6 +283,18 @@ func ParseLHMData(data []byte) (LHMReading, error) {
 	if bestCPUScore > 0 {
 		t := bestCPUTemp
 		out.CPUTempC = &t
+	}
+	if bestCPUClk > 0 {
+		clk := bestCPUClk
+		out.CPUClockMHz = &clk
+	}
+	if bestCPUPwrScr > 0 {
+		p := bestCPUPwr
+		out.CPUPowerW = &p
+	}
+	if bestFanScore > 0 {
+		f := bestFanRPM
+		out.FanRPM = &f
 	}
 	if best, ok := selectBestLHMGPU(gpus); ok {
 		out.GPU = best.reading
@@ -347,6 +417,12 @@ func extractLHMGPU(node *lhmNode) lhmGPUCandidate {
 				curGroup = "load"
 			case "temperatures", "temperature":
 				curGroup = "temperature"
+			case "clocks", "clock":
+				curGroup = "clock"
+			case "powers", "power":
+				curGroup = "power"
+			case "controls", "fans", "fan":
+				curGroup = "fan"
 			case "small data", "data":
 				curGroup = "data"
 			}
@@ -365,6 +441,9 @@ func extractLHMGPU(node *lhmNode) lhmGPUCandidate {
 
 		isLoad := curGroup == "load" || strings.EqualFold(n.Type, "Load") || strings.Contains(sid, "/load/")
 		isTemp := curGroup == "temperature" || strings.EqualFold(n.Type, "Temperature") || strings.Contains(sid, "/temperature/")
+		isClock := curGroup == "clock" || strings.EqualFold(n.Type, "Clock") || strings.Contains(sid, "/clock/")
+		isPower := curGroup == "power" || strings.EqualFold(n.Type, "Power") || strings.Contains(sid, "/power/")
+		isFan := curGroup == "fan" || strings.EqualFold(n.Type, "Control") || strings.Contains(sid, "/control/")
 		isData := curGroup == "data" || strings.EqualFold(n.Type, "SmallData") || strings.EqualFold(n.Type, "Data") ||
 			strings.Contains(sid, "/smalldata/") || strings.Contains(sid, "/data/")
 
@@ -382,6 +461,29 @@ func extractLHMGPU(node *lhmNode) lhmGPUCandidate {
 				cand.tempScore = score
 				v := val
 				cand.reading.TempC = &v
+			}
+		case isClock && val > 0:
+			if mhz, okClk := lhmClockToMHz(val, unit); okClk {
+				score := scoreGPUClockLabel(label)
+				if score > cand.clockScore {
+					cand.clockScore = score
+					v := mhz
+					cand.reading.ClockMHz = &v
+				}
+			}
+		case isPower && val >= 0 && strings.EqualFold(strings.TrimSpace(unit), "W"):
+			score := scoreGPUPowerLabel(label)
+			if score > cand.powerScore {
+				cand.powerScore = score
+				v := val
+				cand.reading.PowerW = &v
+			}
+		case isFan && val >= 0 && val <= 100 && strings.TrimSpace(unit) == "%":
+			score := scoreGPUFanLabel(label)
+			if score > cand.fanScore {
+				cand.fanScore = score
+				v := clampPercent(val)
+				cand.reading.FanPct = &v
 			}
 		case isData && val >= 0:
 			gb, validUnit := lhmSizeToGB(val, unit)
@@ -557,4 +659,132 @@ func isPlausibleTempC(v float64) bool {
 
 func clampPercent(v float64) float64 {
 	return min(max(v, 0), 100)
+}
+
+func extractLHMCPUClock(node *lhmNode, group string) float64 {
+	curGroup := group
+	if len(node.Children) > 0 {
+		lt := strings.ToLower(strings.TrimSpace(node.Text))
+		if lt == "clocks" || lt == "clock" {
+			curGroup = "clock"
+		}
+		var maxMHz float64
+		for i := range node.Children {
+			if v := extractLHMCPUClock(&node.Children[i], curGroup); v > maxMHz {
+				maxMHz = v
+			}
+		}
+		return maxMHz
+	}
+	isClock := curGroup == "clock" || strings.EqualFold(node.Type, "Clock") || strings.Contains(strings.ToLower(node.SensorID), "/clock/")
+	if !isClock {
+		return 0
+	}
+	label := strings.ToLower(strings.TrimSpace(node.Text))
+	if strings.Contains(label, "bus") {
+		return 0
+	}
+	val, unit, ok := parseLHMSensorValue(node.Value)
+	if !ok || val <= 0 {
+		return 0
+	}
+	mhz, okClk := lhmClockToMHz(val, unit)
+	if !okClk || mhz < 200 || mhz > 10000 {
+		return 0
+	}
+	return mhz
+}
+
+func extractLHMCPUPower(node *lhmNode, group string) (bestVal float64, bestScore int) {
+	curGroup := group
+	if len(node.Children) > 0 {
+		lt := strings.ToLower(strings.TrimSpace(node.Text))
+		if lt == "powers" || lt == "power" {
+			curGroup = "power"
+		}
+		for i := range node.Children {
+			v, s := extractLHMCPUPower(&node.Children[i], curGroup)
+			if s > bestScore {
+				bestScore = s
+				bestVal = v
+			}
+		}
+		return bestVal, bestScore
+	}
+	isPower := curGroup == "power" || strings.EqualFold(node.Type, "Power") || strings.Contains(strings.ToLower(node.SensorID), "/power/")
+	if !isPower {
+		return 0, 0
+	}
+	val, unit, ok := parseLHMSensorValue(node.Value)
+	if !ok || val <= 0 || val > 1000 || !strings.EqualFold(strings.TrimSpace(unit), "W") {
+		return 0, 0
+	}
+	label := strings.ToLower(strings.TrimSpace(node.Text))
+	switch {
+	case strings.Contains(label, "package"):
+		return val, 3
+	case strings.Contains(label, "cores") || label == "cpu":
+		return val, 2
+	default:
+		return val, 1
+	}
+}
+
+func extractLHMFanLeaf(node *lhmNode) (rpm float64, score int) {
+	if len(node.Children) > 0 {
+		return 0, 0
+	}
+	isFan := strings.EqualFold(node.Type, "Fan") || strings.Contains(strings.ToLower(node.SensorID), "/fan/")
+	if !isFan {
+		return 0, 0
+	}
+	val, unit, ok := parseLHMSensorValue(node.Value)
+	if !ok || val <= 0 || val > 20000 || !strings.EqualFold(strings.TrimSpace(unit), "RPM") {
+		return 0, 0
+	}
+	label := strings.ToLower(strings.TrimSpace(node.Text))
+	if strings.Contains(label, "cpu") {
+		return val, 3
+	}
+	return val, 1
+}
+
+func lhmClockToMHz(val float64, unit string) (float64, bool) {
+	switch strings.ToUpper(strings.TrimSpace(unit)) {
+	case "MHZ":
+		return val, true
+	case "GHZ":
+		return val * 1000.0, true
+	default:
+		return 0, false
+	}
+}
+
+func scoreGPUClockLabel(label string) int {
+	switch {
+	case label == "gpu core":
+		return 3
+	case strings.Contains(label, "core") && !strings.Contains(label, "memory"):
+		return 2
+	default:
+		return 0
+	}
+}
+
+func scoreGPUPowerLabel(label string) int {
+	switch {
+	case label == "gpu package" || label == "gpu power":
+		return 3
+	case strings.Contains(label, "gpu") || strings.Contains(label, "board"):
+		return 2
+	default:
+		return 1
+	}
+}
+
+func scoreGPUFanLabel(label string) int {
+	if strings.Contains(label, "fan") {
+		return 2
+	}
+	return 1
 }

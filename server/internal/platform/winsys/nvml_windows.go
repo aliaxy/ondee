@@ -14,6 +14,7 @@ import (
 const (
 	nvmlSuccess      = 0
 	nvmlTempGPU      = 0
+	nvmlClockGraph   = 0
 	nvmlMaxProbeDevs = 16
 	nvmlBytesPerGiB  = 1024 * 1024 * 1024
 )
@@ -40,6 +41,9 @@ type NVMLReader struct {
 	procUtil     *windows.LazyProc
 	procTemp     *windows.LazyProc
 	procMem      *windows.LazyProc
+	procClock    *windows.LazyProc
+	procPower    *windows.LazyProc
+	procFan      *windows.LazyProc
 }
 
 // NewNVMLReader creates a lazy-initialized NVMLReader.
@@ -76,6 +80,30 @@ func (n *NVMLReader) Read() (GPUReading, bool) {
 		total := float64(mem.Total) / nvmlBytesPerGiB
 		out.VRAMUsedGB = &used
 		out.VRAMTotalGB = &total
+	}
+
+	if n.procClock != nil {
+		var mhz uint32
+		if r, _, _ := n.procClock.Call(n.handle, uintptr(nvmlClockGraph), uintptr(unsafe.Pointer(&mhz))); r == nvmlSuccess && mhz > 0 {
+			clk := float64(mhz)
+			out.ClockMHz = &clk
+		}
+	}
+
+	if n.procPower != nil {
+		var mw uint32
+		if r, _, _ := n.procPower.Call(n.handle, uintptr(unsafe.Pointer(&mw))); r == nvmlSuccess && mw > 0 {
+			w := float64(mw) / 1000.0
+			out.PowerW = &w
+		}
+	}
+
+	if n.procFan != nil {
+		var fan uint32
+		if r, _, _ := n.procFan.Call(n.handle, uintptr(unsafe.Pointer(&fan))); r == nvmlSuccess && fan <= 100 {
+			f := float64(fan)
+			out.FanPct = &f
+		}
 	}
 
 	ok := out.HasAny()
@@ -141,6 +169,15 @@ func (n *NVMLReader) init() {
 	n.procUtil = procUtil
 	n.procTemp = procTemp
 	n.procMem = procMem
+	if p := dll.NewProc("nvmlDeviceGetClockInfo"); p.Find() == nil {
+		n.procClock = p
+	}
+	if p := dll.NewProc("nvmlDeviceGetPowerUsage"); p.Find() == nil {
+		n.procPower = p
+	}
+	if p := dll.NewProc("nvmlDeviceGetFanSpeed"); p.Find() == nil {
+		n.procFan = p
+	}
 	n.ready = true
 }
 
