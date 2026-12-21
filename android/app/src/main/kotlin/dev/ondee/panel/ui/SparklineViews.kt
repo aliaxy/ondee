@@ -322,52 +322,35 @@ class SparklineCardView(
             },
         )
 
-        // Dual-series readout row (NET ↑/↓, DISK R/W)
+        // Dual-series readout rows (NET ↑ top / ↓ bottom, DISK R / W)
         pairRow =
             LinearLayout(context).apply {
-                orientation = if (hero) VERTICAL else HORIZONTAL
+                orientation = VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
                 visibility = GONE
             }
-        val pairSz = if (dense) 11.5f else if (hero) 16f else if (compact) 13f else 15f
+        val pairSz =
+            when {
+                hero -> if (compact) 20f else 23f
+                dense -> if (compact) 12.5f else 14f
+                else -> if (compact) 16.5f else 19f
+            }
         aLabelView = makePairText(context, pairSz, OndeeTheme.ACCENT_SKY)
         aValueView = makePairText(context, pairSz, OndeeTheme.TEXT_PRIMARY)
         bLabelView = makePairText(context, pairSz, OndeeTheme.ACCENT_RAIN)
         bValueView = makePairText(context, pairSz, OndeeTheme.TEXT_PRIMARY)
 
-        if (hero) {
-            pairRow.addView(wrapPairLine(context, aLabelView, aValueView))
-            pairRow.addView(
-                wrapPairLine(context, bLabelView, bValueView),
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = OndeeTheme.dp(context, 2f)
-                },
-            )
-        } else {
-            pairRow.addView(aLabelView)
-            pairRow.addView(
-                aValueView,
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                    leftMargin = OndeeTheme.dp(context, 2f)
-                },
-            )
-            pairRow.addView(
-                bLabelView,
-                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    leftMargin = OndeeTheme.dp(context, 6f)
-                },
-            )
-            pairRow.addView(
-                bValueView,
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                    leftMargin = OndeeTheme.dp(context, 2f)
-                },
-            )
-        }
+        pairRow.addView(wrapPairLine(context, aLabelView, aValueView))
+        pairRow.addView(
+            wrapPairLine(context, bLabelView, bValueView),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, if (dense) 1f else 2f)
+            },
+        )
         addView(
             pairRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(context, 3f)
+                topMargin = OndeeTheme.dp(context, if (dense) 2f else 3f)
             },
         )
 
@@ -449,6 +432,7 @@ class SparklineCardView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             fontFeatureSettings = "tnum"
+            includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }

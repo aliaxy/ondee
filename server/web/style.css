@@ -1027,21 +1027,34 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
-  margin-top: 3px;
-  font-size: 13px;
+  gap: 3px;
+  margin-top: 4px;
+  font-size: 18px;
+  line-height: 1.15;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .lx04-pair-inline {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 1px;
   margin-top: 3px;
-  font-size: 12px;
+  font-size: 16px;
+  line-height: 1.15;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.lx04-grid.grid_3x2 .lx04-pair,
+.lx04-grid.hero_left_3 .lx04-slot:not(:first-child) .lx04-pair {
+  font-size: 14px;
+}
+
+.lx04-grid.grid_3x2 .lx04-pair-inline,
+.lx04-grid.hero_left_3 .lx04-slot:not(:first-child) .lx04-pair-inline,
+.lx04-bento-card .lx04-pair-inline {
+  font-size: 12.5px;
 }
 
 .lx04-pair-a {
