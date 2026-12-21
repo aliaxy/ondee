@@ -48,15 +48,6 @@ export const METRICS = [
     defaultUnit: "bytes",
   },
   {
-    id: "ping",
-    styles: ["sparkline", "ring", "metric"],
-    defaultStyle: "sparkline",
-    fields: ["loss", "target"],
-    defaultFields: ["loss", "target"],
-    units: [],
-    defaultUnit: "",
-  },
-  {
     id: "disk",
     styles: ["sparkline", "ring", "metric", "stat_pair"],
     defaultStyle: "sparkline",
@@ -95,7 +86,7 @@ export const METRICS = [
 ];
 
 export function getMetricMeta(id) {
-  const norm = id === "disk_io" || id === "disk_space" ? "disk" : id || "";
+  const norm = id === "disk_io" || id === "disk_space" ? "disk" : id === "ping" ? "net" : id || "";
   return METRICS.find((x) => x.id === norm) || METRICS[METRICS.length - 1];
 }
 
@@ -134,8 +125,6 @@ export function isMetricAvailable(metric, snap) {
       return true;
     case "gpu":
       return snap.gpu_percent != null;
-    case "ping":
-      return snap.ping_ms != null;
     case "disk":
     case "disk_io":
     case "disk_space":
@@ -161,14 +150,19 @@ function levelFor(pct, th) {
 }
 
 function activeFields(slot, meta) {
-  if (Array.isArray(slot?.fields) && slot.fields.length > 0) return slot.fields;
+  if (Array.isArray(slot?.fields)) return slot.fields;
   return meta.defaultFields;
 }
 
 export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
   const rawMetric = slot?.metric || "";
   if (!rawMetric) return { kind: "empty" };
-  const m = rawMetric === "disk_io" || rawMetric === "disk_space" ? "disk" : rawMetric;
+  const m =
+    rawMetric === "disk_io" || rawMetric === "disk_space"
+      ? "disk"
+      : rawMetric === "ping"
+        ? "net"
+        : rawMetric;
   const meta = getMetricMeta(m);
   const style = slot.style || meta.defaultStyle || "sparkline";
   const fields =
@@ -284,33 +278,6 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
         b_value: fmt(snap.net_rx_bytes_ps),
         series: h.net_tx || [0],
         series_b: h.net_rx || [0],
-      };
-    }
-    case "ping": {
-      if (snap.ping_ms == null) {
-        return { kind: "metric", label: label || "PING", value: "—", unit: "", sub: "N/A" };
-      }
-      const ms = Math.round(snap.ping_ms);
-      const loss = snap.ping_loss_pct != null ? Math.round(snap.ping_loss_pct) : null;
-      const level =
-        ms >= 140 || (loss != null && loss >= 10)
-          ? "crit"
-          : ms >= 60 || (loss != null && loss > 0)
-            ? "warn"
-            : "ok";
-      const subs = [];
-      if (fields.includes("loss") && loss != null) subs.push(`${loss}% loss`);
-      if (fields.includes("target") && snap.ping_target) subs.push(snap.ping_target);
-      return {
-        kind: singleKind(style),
-        label: label || "PING",
-        value: String(ms),
-        unit: "ms",
-        sub: subs.join(" · "),
-        progress: Math.min(1, ms / 200),
-        level,
-        color,
-        series: h.ping || [Math.min(100, ms)],
       };
     }
     case "uptime": {
@@ -693,15 +660,17 @@ export function renderLauncherPreview(container, opts) {
     const a = actions?.[globalIdx];
     if (a) {
       const accent = (a.color || "").trim();
-      const tileStyle = accent
-        ? `border-color:${escapeHTML(accent)};background:color-mix(in srgb, ${escapeHTML(accent)} 16%, #131823)`
-        : "";
-      const iconBg = a.icon ? "transparent" : accent || "#1e3a5f";
+      const tileStyle = accent ? `--tile-accent:${escapeHTML(accent)}` : "";
+      const iconBg = a.icon
+        ? "transparent"
+        : accent
+          ? `color-mix(in srgb, ${escapeHTML(accent)} 34%, rgba(255,255,255,0.08))`
+          : "rgba(30, 58, 95, 0.72)";
       const iconHTML = a.icon
         ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
         : escapeHTML((a.label || "?").trim().slice(0, 2).toUpperCase());
       cells.push(`
-        <div class="lx04-tile ${globalIdx === selectedIndex ? "selected" : ""}" draggable="true" data-tile-idx="${globalIdx}" style="${tileStyle}">
+        <div class="lx04-tile ${accent ? "tinted" : ""} ${globalIdx === selectedIndex ? "selected" : ""}" draggable="true" data-tile-idx="${globalIdx}" style="${tileStyle}">
           <div class="lx04-tile-icon" style="background:${escapeHTML(iconBg)}">${iconHTML}</div>
           <div class="lx04-tile-label">${escapeHTML(a.label)}</div>
         </div>`);

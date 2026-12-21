@@ -55,12 +55,12 @@ const (
 	MetricGPU       = "gpu"
 	MetricRAM       = "ram"
 	MetricNet       = "net"
-	MetricPing      = "ping"
 	MetricDisk      = "disk"
 	MetricBattery   = "battery"
 	MetricUptime    = "uptime"
 	MetricDiskIO    = "disk_io"    // legacy alias normalized to disk + fields:["io"]
 	MetricDiskSpace = "disk_space" // legacy alias normalized to disk + fields:["space"]
+	MetricPing      = "ping"       // legacy alias normalized to net + fields:["ping"]
 	MetricPowerFan  = "power_fan"  // legacy compatibility
 	MetricTemps     = "temps"      // legacy compatibility
 )
@@ -119,7 +119,7 @@ type MonitorSlot struct {
 	Metric string   `yaml:"metric" json:"metric"`
 	Style  string   `yaml:"style,omitempty" json:"style,omitempty"`
 	Label  string   `yaml:"label,omitempty" json:"label,omitempty"`
-	Fields []string `yaml:"fields,omitempty" json:"fields,omitempty"`
+	Fields []string `yaml:"fields" json:"fields"`
 	Unit   string   `yaml:"unit,omitempty" json:"unit,omitempty"`
 	Color  string   `yaml:"color,omitempty" json:"color,omitempty"`
 	Target string   `yaml:"target,omitempty" json:"target,omitempty"`
@@ -544,7 +544,7 @@ func normalizeMonitorSlot(sl *MonitorSlot) {
 	sl.Color = strings.TrimSpace(sl.Color)
 	sl.Target = strings.TrimSpace(sl.Target)
 
-	// Migrate legacy disk_io / disk_space slots into the unified disk card.
+	// Migrate legacy disk_io / disk_space / ping slots into unified cards.
 	switch sl.Metric {
 	case MetricDiskIO:
 		sl.Metric = MetricDisk
@@ -556,6 +556,9 @@ func normalizeMonitorSlot(sl *MonitorSlot) {
 		if len(sl.Fields) == 0 {
 			sl.Fields = []string{"space"}
 		}
+	case MetricPing:
+		sl.Metric = MetricNet
+		sl.Fields = []string{"ping"}
 	}
 
 	sl.Style = normalizeSlotStyle(sl.Metric, sl.Style, sl.Fields)
@@ -565,7 +568,7 @@ func normalizeMonitorSlot(sl *MonitorSlot) {
 		sl.Color = ""
 		return
 	}
-	if len(sl.Fields) == 0 {
+	if sl.Fields == nil {
 		sl.Fields = defaultSlotFields(sl.Metric)
 	}
 	if sl.Unit == "" {
@@ -583,14 +586,12 @@ func defaultSlotFields(metric string) []string {
 		return []string{"used_total"}
 	case MetricNet:
 		return []string{"ping"}
-	case MetricPing:
-		return []string{"loss", "target"}
 	case MetricDisk:
 		return []string{"space", "io"}
 	case MetricBattery:
 		return []string{"status"}
 	default:
-		return nil
+		return []string{}
 	}
 }
 

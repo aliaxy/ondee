@@ -124,17 +124,32 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 		t.Fatal("expected invalid action kind to fail validation")
 	}
 
-	// Legacy disk_io/disk_space normalize cleanly into unified disk card, and launcher grid validates.
+	// Legacy disk_io/disk_space/ping normalize cleanly, and explicit empty fields [] survive save/reload.
 	legacy := cfg.Clone()
 	legacy.Launcher = LauncherGridConfig{Cols: 3, Rows: 3}
 	legacy.Monitor.Pages[0].Slots[0] = MonitorSlot{Metric: MetricDiskIO, Style: SlotStyleSparkline}
 	legacy.Monitor.Pages[0].Slots[1] = MonitorSlot{Metric: MetricCPU, Style: SlotStyleRing, Fields: []string{"temp", "fan"}, Color: "#34D399"}
+	legacy.Monitor.Pages[0].Slots[2] = MonitorSlot{Metric: MetricPing, Style: SlotStyleSparkline}
+	legacy.Monitor.Pages[0].Slots[3] = MonitorSlot{Metric: MetricNet, Style: SlotStyleSparkline, Fields: []string{}}
 	legacy.Normalize()
 	if legacy.Monitor.Pages[0].Slots[0].Metric != MetricDisk {
 		t.Fatalf("expected legacy disk_io normalized to disk, got %+v", legacy.Monitor.Pages[0].Slots[0])
 	}
-	if err := legacy.Validate(); err != nil {
-		t.Fatalf("expected ring + 3x3 launcher config valid: %v", err)
+	if legacy.Monitor.Pages[0].Slots[2].Metric != MetricNet {
+		t.Fatalf("expected legacy ping normalized to net, got %+v", legacy.Monitor.Pages[0].Slots[2])
+	}
+	if legacy.Monitor.Pages[0].Slots[3].Fields == nil || len(legacy.Monitor.Pages[0].Slots[3].Fields) != 0 {
+		t.Fatalf("expected explicit empty NET fields [] preserved, got %#v", legacy.Monitor.Pages[0].Slots[3].Fields)
+	}
+	if err := SaveAtomic(dir, &legacy); err != nil {
+		t.Fatalf("SaveAtomic legacy: %v", err)
+	}
+	reloadedLegacy, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load legacy: %v", err)
+	}
+	if reloadedLegacy.Monitor.Pages[0].Slots[3].Fields == nil || len(reloadedLegacy.Monitor.Pages[0].Slots[3].Fields) != 0 {
+		t.Fatalf("expected explicit empty NET fields [] preserved across reload, got %#v", reloadedLegacy.Monitor.Pages[0].Slots[3].Fields)
 	}
 	badGrid := cfg.Clone()
 	badGrid.Launcher = LauncherGridConfig{Cols: 9, Rows: 9}

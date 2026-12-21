@@ -30,6 +30,7 @@ function resizeSlots(slots, targetCount) {
 
 function normalizeMetricId(id) {
   if (id === "disk_io" || id === "disk_space") return "disk";
+  if (id === "ping") return "net";
   return id || "";
 }
 
@@ -64,8 +65,7 @@ export function renderMonitor(root, ctx) {
   const meta = getMetricMeta(normMetric);
   const snap = preview?.snapshot || null;
 
-  const curFields =
-    Array.isArray(slot.fields) && slot.fields.length > 0 ? slot.fields : meta.defaultFields;
+  const curFields = Array.isArray(slot.fields) ? slot.fields : meta.defaultFields;
   const curStyle = slot.style || meta.defaultStyle;
   const curUnit = slot.unit || meta.defaultUnit;
   const curColor = slot.color || "";
@@ -393,9 +393,7 @@ export function renderMonitor(root, ctx) {
       const f = inp.dataset.fieldChk;
       onMutate((d) => {
         const sl = d.monitor.pages[pageIdx].slots[slotIdx];
-        const set = new Set(
-          Array.isArray(sl.fields) && sl.fields.length ? sl.fields : meta.defaultFields,
-        );
+        const set = new Set(Array.isArray(sl.fields) ? sl.fields : meta.defaultFields);
         if (inp.checked) set.add(f);
         else set.delete(f);
         // For disk, keep at least one of space / io checked.

@@ -2,7 +2,7 @@ import { api } from "./api.js";
 import { t } from "./i18n.js";
 import { renderLauncherPreview } from "./preview.js";
 
-const SWATCHES = ["", "#0284c7", "#2563eb", "#7c3aed", "#059669", "#d97706", "#e11d48", "#334155"];
+const SWATCHES = ["", "#60a5fa", "#38bdf8", "#34d399", "#a78bfa", "#fbbf24", "#fb7185", "#94a3b8"];
 
 const GRID_PRESETS = [
   { cols: 3, rows: 2, label: "3×2" },

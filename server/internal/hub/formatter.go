@@ -166,10 +166,8 @@ func buildSlotWidget(
 		return buildGPUWidget(id, slot, snap, hist, th.GPU)
 	case config.MetricRAM:
 		return buildRAMWidget(id, slot, snap, hist, th.RAM)
-	case config.MetricNet:
+	case config.MetricNet, config.MetricPing:
 		return buildNetWidget(id, slot, snap, hist)
-	case config.MetricPing:
-		return buildPingWidget(id, slot, snap, hist)
 	case config.MetricDisk:
 		return buildDiskWidget(id, slot, snap, hist, th.RAM)
 	case config.MetricDiskIO:
@@ -318,46 +316,6 @@ func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 	if kind == protocol.WidgetKindSparkline {
 		w.Series = hist.NetTx
 		w.SeriesB = hist.NetRx
-	}
-	return w
-}
-
-func buildPingWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, hist *HistorySnapshot) protocol.Widget {
-	label := slotLabel(slot.Label, "PING")
-	if snap == nil || snap.PingMs == nil {
-		return unavailableWidget(id, label)
-	}
-	ms := *snap.PingMs
-	prog := clampPercent(ms/200.0*100.0) / 100.0
-	level := protocol.LevelOK
-	if ms >= 140 || (snap.PingLossPct != nil && *snap.PingLossPct >= 10) {
-		level = protocol.LevelCrit
-	} else if ms >= 60 || (snap.PingLossPct != nil && *snap.PingLossPct > 0) {
-		level = protocol.LevelWarn
-	}
-
-	defs := []string{"loss", "target"}
-	var parts []string
-	if hasField(slot.Fields, "loss", defs) && snap.PingLossPct != nil {
-		parts = append(parts, fmt.Sprintf("%.0f%% loss", math.Round(*snap.PingLossPct)))
-	}
-	if hasField(slot.Fields, "target", defs) && snap.PingTarget != "" {
-		parts = append(parts, snap.PingTarget)
-	}
-
-	w := protocol.Widget{
-		ID:       id,
-		Kind:     singleWidgetKind(slot.Style),
-		Label:    label,
-		Value:    fmt.Sprintf("%.0f", math.Round(ms)),
-		Unit:     "ms",
-		Sub:      strings.Join(parts, " · "),
-		Progress: &prog,
-		Level:    level,
-		Color:    slot.Color,
-	}
-	if w.Kind == protocol.WidgetKindSparkline {
-		w.Series = hist.Ping
 	}
 	return w
 }
@@ -622,7 +580,7 @@ func buildTempsWidget(id string, slot *config.MonitorSlot, snap *platform.Snapsh
 }
 
 func hasField(fields []string, target string, defaults []string) bool {
-	if len(fields) == 0 {
+	if fields == nil {
 		return slices.Contains(defaults, target)
 	}
 	return slices.Contains(fields, target)

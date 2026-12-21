@@ -357,24 +357,35 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 			ID:       "extra",
 			Template: config.TemplateGrid2x2,
 			Slots: []config.MonitorSlot{
-				{Metric: config.MetricPing, Style: config.SlotStyleSparkline, Fields: []string{"loss", "target"}},
-				{Metric: config.MetricUptime, Style: config.SlotStyleMetric},
+				{Metric: config.MetricNet, Style: config.SlotStyleSparkline, Fields: []string{"ping"}},
+				{Metric: config.MetricNet, Style: config.SlotStyleStatPair, Fields: []string{}},
 				{Metric: config.MetricRAM, Style: config.SlotStyleMetric, Fields: []string{"swap"}},
 				{Metric: config.MetricDisk, Style: config.SlotStyleRing, Fields: []string{"space"}, Target: "D:"},
 			},
 		},
+		{
+			ID:       "extra2",
+			Template: config.TemplateWide2x1,
+			Slots: []config.MonitorSlot{
+				{Metric: config.MetricUptime, Style: config.SlotStyleMetric},
+				{Metric: config.MetricEmpty},
+			},
+		},
 	}
 	pages3, _ := BuildFramePages(snap, &histSnap2, &cfg3, nil)
-	if pages3[0].Widgets[0].Value != "18" || pages3[0].Widgets[0].Unit != "ms" || !strings.Contains(pages3[0].Widgets[0].Sub, "223.5.5.5") {
-		t.Fatalf("unexpected ping widget: %+v", pages3[0].Widgets[0])
+	if pages3[0].Widgets[0].Sub != "18 ms" {
+		t.Fatalf("expected NET with ping enabled to show 18 ms sub, got %+v", pages3[0].Widgets[0])
 	}
-	if pages3[0].Widgets[1].Value != "3d 5h" {
-		t.Fatalf("unexpected uptime widget: %+v", pages3[0].Widgets[1])
+	if pages3[0].Widgets[1].Sub != "" {
+		t.Fatalf("expected NET with empty fields [] to hide ping sub, got %+v", pages3[0].Widgets[1])
 	}
 	if !strings.Contains(pages3[0].Widgets[2].Sub, "Swap 2.4/8G") {
 		t.Fatalf("expected Swap in RAM sub, got %q", pages3[0].Widgets[2].Sub)
 	}
 	if pages3[0].Widgets[3].Label != "DISK D:" || pages3[0].Widgets[3].Value != "60" || !strings.Contains(pages3[0].Widgets[3].Sub, "600/1000 GB") {
 		t.Fatalf("expected D: volume disk widget, got %+v", pages3[0].Widgets[3])
+	}
+	if pages3[1].Widgets[0].Value != "3d 5h" {
+		t.Fatalf("unexpected uptime widget: %+v", pages3[1].Widgets[0])
 	}
 }
