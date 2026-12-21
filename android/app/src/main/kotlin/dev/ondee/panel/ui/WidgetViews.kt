@@ -530,19 +530,7 @@ class MetricsPageView(
             removeAllViews()
             lastSignature = signature
             for ((idx, w) in widgets.withIndex()) {
-                val hero = isHeroSlot(idx)
-                val dense = isDenseSlot(idx)
-                val card: View =
-                    when (w.kind) {
-                        WidgetKind.METRIC -> MetricCardView(context, compact || dense)
-                        WidgetKind.RING -> RingCardView(context, compact, hero, dense)
-                        WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, dense)
-                        WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || dense)
-                        WidgetKind.TEXT -> TextCardView(context, compact || dense)
-                        WidgetKind.ACTION_GRID ->
-                            ActionGridCardView(context, compact || dense, onActionClick)
-                        WidgetKind.EMPTY -> EmptySlotView(context, compact)
-                    }
+                val card = createCardView(w, isHeroSlot(idx), isDenseSlot(idx))
                 (card as WidgetBindable).bind(w)
                 addView(card)
             }
@@ -553,6 +541,21 @@ class MetricsPageView(
             }
         }
     }
+
+    private fun createCardView(w: Widget, hero: Boolean, dense: Boolean): View =
+        when (w.kind) {
+            WidgetKind.METRIC -> MetricCardView(context, compact || dense)
+            WidgetKind.RING -> RingCardView(context, compact, hero, dense)
+            WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, dense)
+            WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || dense)
+            WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact || dense)
+            WidgetKind.HOST -> HostCardView(context, compact || dense)
+            WidgetKind.CLOCK -> ClockCardView(context, compact || dense, narrow = false)
+            WidgetKind.VOLUME -> VolumeCardView(context, compact || dense) {}
+            WidgetKind.TEXT -> TextCardView(context, compact || dense)
+            WidgetKind.ACTION_GRID -> ActionGridCardView(context, compact || dense, onActionClick)
+            WidgetKind.EMPTY -> EmptySlotView(context, compact)
+        }
 
     private fun isHeroSlot(index: Int): Boolean =
         when (template) {
@@ -576,6 +579,7 @@ class MetricsPageView(
             MonitorTemplate.WIDE_2X1 -> 1 to 2
             MonitorTemplate.HERO_LEFT_2 -> if (isPortrait) 1 to 3 else 2 to 2
             MonitorTemplate.HERO_LEFT_3 -> if (isPortrait) 1 to 4 else 2 to 3
+            MonitorTemplate.BENTO_4X2,
             null -> cols to rows
         }
 
@@ -742,6 +746,15 @@ class ActionTileView(
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 visibility = GONE
             }
+        if (action.icon.startsWith("sys:")) {
+            val iconPad = OndeeTheme.dp(context, if (dense) 4f else 6f)
+            iconImage.setPadding(iconPad, iconPad, iconPad, iconPad)
+            iconImage.setImageDrawable(
+                SystemIconDrawable(action.icon, accentColor ?: OndeeTheme.ACCENT_MOON)
+            )
+            iconImage.visibility = VISIBLE
+            monogramView.visibility = GONE
+        }
         iconFrame.addView(monogramView, FrameLayout.LayoutParams(iconBoxSize, iconBoxSize))
         iconFrame.addView(iconImage, FrameLayout.LayoutParams(iconBoxSize, iconBoxSize))
         addView(iconFrame, LayoutParams(iconBoxSize, iconBoxSize))
@@ -824,7 +837,7 @@ class LauncherPageView(
         removeAllViews()
         for (action in actions) {
             val tile = ActionTileView(context, compact, dense, action, onTapAction)
-            if (action.icon.isNotEmpty()) {
+            if (action.icon.isNotEmpty() && !action.icon.startsWith("sys:")) {
                 val expectedIcon = action.icon
                 onRequestIcon(expectedIcon) { bmp ->
                     if (action.icon == expectedIcon) {

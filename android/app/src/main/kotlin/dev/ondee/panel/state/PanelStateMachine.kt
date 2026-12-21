@@ -33,6 +33,7 @@ data class PanelState(
     val hostStatuses: Map<String, HostStatus> = emptyMap(),
     val displayMode: DisplayMode = DisplayMode.PAIRING,
     val activePageIsLauncher: Boolean = false,
+    val activePanelPage: PageState = PageState.METRICS,
     val keepClockAlwaysOn: Boolean = false,
     val activeHostOfflineSinceMs: Long? = null,
     val allOfflineSinceMs: Long? = null,
@@ -50,7 +51,7 @@ data class PanelState(
                 DisplayMode.STANDBY_CLOCK,
                 DisplayMode.PAIRING -> PageState.CLOCK
                 DisplayMode.PANEL ->
-                    if (activePageIsLauncher) PageState.LAUNCHER else PageState.METRICS
+                    if (activePageIsLauncher) PageState.LAUNCHER else activePanelPage
             }
 }
 
@@ -167,11 +168,19 @@ class PanelStateMachine(
         return evaluate(current, next, extra, nowMs)
     }
 
-    fun onPageChanged(current: PanelState, isLauncher: Boolean, nowMs: Long): TransitionResult {
-        if (current.activePageIsLauncher == isLauncher) {
+    fun onPageChanged(current: PanelState, isLauncher: Boolean, nowMs: Long): TransitionResult =
+        onPanelPageChanged(
+            current = current,
+            page = if (isLauncher) PageState.LAUNCHER else PageState.METRICS,
+            nowMs = nowMs,
+        )
+
+    fun onPanelPageChanged(current: PanelState, page: PageState, nowMs: Long): TransitionResult {
+        val isLauncher = page == PageState.LAUNCHER
+        if (current.activePanelPage == page && current.activePageIsLauncher == isLauncher) {
             return TransitionResult(current, emptyList(), nextTickAtMs(current))
         }
-        val next = current.copy(activePageIsLauncher = isLauncher)
+        val next = current.copy(activePanelPage = page, activePageIsLauncher = isLauncher)
         return finalize(current, next, emptyList(), nowMs)
     }
 

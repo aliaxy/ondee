@@ -68,6 +68,25 @@ object ProtocolCodec {
         )
     }
 
+    fun encodeVolumeControl(op: String, step: Int? = null, level: Int? = null): String {
+        val obj = JSONObject().put("op", op)
+        if (step != null) obj.put("step", step)
+        if (level != null) obj.put("level", level)
+        return obj.toString()
+    }
+
+    fun decodeVolumeControl(raw: String): VolumeControlResponse? {
+        val obj = parseObject(raw) ?: return null
+        if (!obj.has("ok")) return null
+        return VolumeControlResponse(
+            ok = obj.optBoolean("ok", false),
+            volume = obj.optInt("volume", 0).coerceIn(0, 100),
+            muted = obj.optBoolean("muted", false),
+            available = obj.optBoolean("available", false),
+            error = obj.optString("error").trim(),
+        )
+    }
+
     fun encodeClientState(page: PageState): String =
         JSONObject().put("type", "client.state").put("page", page.wireValue).toString()
 
@@ -123,6 +142,8 @@ object ProtocolCodec {
                         id = pObj.optString("id").trim().ifEmpty { "page-$i" },
                         title = pObj.optString("title").trim(),
                         template = MonitorTemplate.fromWire(pObj.optString("template").trim()),
+                        cols = pObj.optInt("cols", 0),
+                        rows = pObj.optInt("rows", 0),
                         widgets = pWidgets,
                     )
                 )
@@ -154,7 +175,11 @@ object ProtocolCodec {
         if (kind == WidgetKind.EMPTY) {
             return Widget(id = id, kind = WidgetKind.EMPTY)
         }
-        if (label.isEmpty()) return null
+        val allowEmptyLabel =
+            kind == WidgetKind.CLOCK ||
+                kind == WidgetKind.STATS_QUAD ||
+                kind == WidgetKind.ACTION_GRID
+        if (!allowEmptyLabel && label.isEmpty()) return null
 
         val progress: Float? =
             if (obj.has("progress") && !obj.isNull("progress")) {
@@ -167,6 +192,10 @@ object ProtocolCodec {
         return Widget(
             id = id,
             kind = kind,
+            x = obj.optInt("x", 0).coerceAtLeast(0),
+            y = obj.optInt("y", 0).coerceAtLeast(0),
+            w = obj.optInt("w", 1).coerceAtLeast(1),
+            h = obj.optInt("h", 1).coerceAtLeast(1),
             label = label,
             value = obj.optString("value"),
             unit = obj.optString("unit"),
@@ -180,9 +209,39 @@ object ProtocolCodec {
             bValue = obj.optString("b_value"),
             body = obj.optString("body"),
             items = decodeActions(obj.optJSONArray("items")),
+            stats = decodeStatTiles(obj.optJSONArray("stats")),
             series = decodeIntSeries(obj.optJSONArray("series")),
             seriesB = decodeIntSeries(obj.optJSONArray("series_b")),
+            showSeconds = obj.optBoolean("show_seconds", false),
+            muted = obj.optBoolean("muted", false),
+            available =
+                if (obj.has("available") && !obj.isNull("available")) {
+                    obj.optBoolean("available", true)
+                } else {
+                    true
+                },
         )
+    }
+
+    private fun decodeStatTiles(arr: JSONArray?): List<StatTile> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val limit = arr.length().coerceAtMost(4)
+        val out = ArrayList<StatTile>(limit)
+        for (i in 0 until limit) {
+            val item = arr.optJSONObject(i) ?: continue
+            val lbl = item.optString("label").trim()
+            val v = item.optString("value").trim()
+            if (lbl.isEmpty() || v.isEmpty()) continue
+            out.add(
+                StatTile(
+                    label = lbl,
+                    value = v,
+                    level = MetricLevel.fromWire(item.optString("level")),
+                    color = item.optString("color").trim(),
+                )
+            )
+        }
+        return out
     }
 
     private fun decodeIntSeries(arr: JSONArray?): List<Int> {

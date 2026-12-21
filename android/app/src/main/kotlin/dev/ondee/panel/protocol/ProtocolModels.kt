@@ -8,6 +8,7 @@ object ProtocolConstants {
 }
 
 enum class PageState(val wireValue: String) {
+    HOME("home"),
     METRICS("metrics"),
     LAUNCHER("launcher"),
     CLOCK("clock"),
@@ -19,6 +20,10 @@ enum class WidgetKind(val wireValue: String) {
     RING("ring"),
     SPARKLINE("sparkline"),
     STAT_PAIR("stat_pair"),
+    STATS_QUAD("stats_quad"),
+    HOST("host"),
+    VOLUME("volume"),
+    CLOCK("clock"),
     ACTION_GRID("action_grid"),
     TEXT("text"),
     EMPTY("empty");
@@ -29,6 +34,7 @@ enum class WidgetKind(val wireValue: String) {
 }
 
 enum class MonitorTemplate(val wireValue: String) {
+    BENTO_4X2("bento_4x2"),
     GRID_2X2("grid_2x2"),
     GRID_3X2("grid_3x2"),
     HERO_LEFT_2("hero_left_2"),
@@ -97,6 +103,21 @@ data class ActionExecResponse(
     val error: String = "",
 )
 
+data class VolumeControlResponse(
+    val ok: Boolean,
+    val volume: Int = 0,
+    val muted: Boolean = false,
+    val available: Boolean = false,
+    val error: String = "",
+)
+
+data class StatTile(
+    val label: String,
+    val value: String,
+    val level: MetricLevel = MetricLevel.OK,
+    val color: String = "",
+)
+
 data class HostInfo(
     val id: String,
     val name: String,
@@ -118,6 +139,10 @@ data class LauncherGrid(
 data class Widget(
     val id: String,
     val kind: WidgetKind,
+    val x: Int = 0,
+    val y: Int = 0,
+    val w: Int = 1,
+    val h: Int = 1,
     val label: String = "",
     val value: String = "",
     val unit: String = "",
@@ -131,14 +156,20 @@ data class Widget(
     val bValue: String = "",
     val body: String = "",
     val items: List<LayoutAction> = emptyList(),
+    val stats: List<StatTile> = emptyList(),
     val series: List<Int> = emptyList(),
     val seriesB: List<Int> = emptyList(),
+    val showSeconds: Boolean = false,
+    val muted: Boolean = false,
+    val available: Boolean = true,
 )
 
 data class MonitorPageData(
     val id: String,
     val title: String = "",
     val template: MonitorTemplate = MonitorTemplate.GRID_2X2,
+    val cols: Int = 0,
+    val rows: Int = 0,
     val widgets: List<Widget> = emptyList(),
 )
 

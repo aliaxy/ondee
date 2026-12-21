@@ -147,4 +147,25 @@ class ResponsiveLayoutTest {
         assertEquals(9, l0.actions.size)
         assertEquals(1, l1.actions.size)
     }
+
+    @Test
+    fun buildPagesMapsBentoHomeAndReportsHomePageState() {
+        val spec = ResponsiveLayout.computeSpec(533, 320)
+        val homeData =
+            MonitorPageData(
+                id = "home",
+                title = "Home",
+                template = MonitorTemplate.BENTO_4X2,
+                cols = 4,
+                rows = 2,
+                widgets =
+                    listOf(Widget(id = "c1", kind = WidgetKind.CLOCK, x = 0, y = 0, w = 2, h = 1)),
+            )
+        val pages = ResponsiveLayout.buildPages(emptyList(), emptyList(), spec, listOf(homeData))
+        assertEquals(1, pages.size)
+        val bento = pages[0] as PanelPage.Bento
+        assertEquals(4, bento.cols)
+        assertEquals(2, bento.rows)
+        assertEquals(PageState.HOME, ResponsiveLayout.reportablePage(bento, DisplayMode.PANEL))
+    }
 }

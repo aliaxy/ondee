@@ -6,6 +6,7 @@ import dev.ondee.panel.protocol.PairRequest
 import dev.ondee.panel.protocol.PairResponse
 import dev.ondee.panel.protocol.PairStatusResponse
 import dev.ondee.panel.protocol.ProtocolCodec
+import dev.ondee.panel.protocol.VolumeControlResponse
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -133,6 +134,51 @@ class OndeApiClient(
                     )
                 }
                 return ActionExecResponse(ok = false, error = "Malformed response")
+            } catch (e: IOException) {
+                lastError = e
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw lastError ?: IOException("No addresses configured for host ${host.name}")
+    }
+
+    fun controlVolume(
+        host: PairedHost,
+        op: String,
+        step: Int? = null,
+        level: Int? = null,
+    ): VolumeControlResponse {
+        var lastError: IOException? = null
+        val payload = ProtocolCodec.encodeVolumeControl(op, step, level).toByteArray(Charsets.UTF_8)
+
+        for (address in host.addresses) {
+            val url = buildUrl(address, host.port, "/api/v1/system/volume")
+            val conn =
+                openPinnedConnection(
+                    url,
+                    method = "POST",
+                    fingerprint = host.fingerprint,
+                    token = host.token,
+                )
+            try {
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.doOutput = true
+                conn.outputStream.use { it.write(payload) }
+
+                val code = conn.responseCode
+                val respText = readResponseText(conn, code)
+                val parsed = ProtocolCodec.decodeVolumeControl(respText)
+                if (parsed != null) {
+                    return parsed
+                }
+                if (code !in 200..299) {
+                    return VolumeControlResponse(
+                        ok = false,
+                        error = extractErrorMessage(respText, "HTTP $code"),
+                    )
+                }
+                return VolumeControlResponse(ok = false, error = "Malformed response")
             } catch (e: IOException) {
                 lastError = e
             } finally {

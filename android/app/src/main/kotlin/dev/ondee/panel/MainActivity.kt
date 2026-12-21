@@ -46,6 +46,7 @@ import dev.ondee.panel.state.PanelEffect
 import dev.ondee.panel.state.PanelState
 import dev.ondee.panel.state.PanelStateMachine
 import dev.ondee.panel.state.TransitionResult
+import dev.ondee.panel.ui.BentoPageView
 import dev.ondee.panel.ui.HorizontalPagerView
 import dev.ondee.panel.ui.HostSwitcherOverlay
 import dev.ondee.panel.ui.LauncherPageView
@@ -125,8 +126,13 @@ class MainActivity : Activity() {
             override fun run() {
                 updateClocks()
                 val now = System.currentTimeMillis()
-                val delayToNextMinute = 60_000L - (now % 60_000L) + 50L
-                mainHandler.postDelayed(this, delayToNextMinute)
+                val delay =
+                    if (anyClockWantsSeconds()) {
+                        1_000L - (now % 1_000L) + 25L
+                    } else {
+                        60_000L - (now % 60_000L) + 50L
+                    }
+                mainHandler.postDelayed(this, delay)
             }
         }
 
@@ -364,8 +370,12 @@ class MainActivity : Activity() {
             HorizontalPagerView(this).apply {
                 onPageChanged = { idx ->
                     pageIndicator.setState(currentPages.size, idx)
-                    val isLauncher = currentPages.getOrNull(idx) is PanelPage.Launcher
-                    applyTransition(stateMachine.onPageChanged(panelState, isLauncher, nowMs()))
+                    val pageState =
+                        ResponsiveLayout.reportablePage(
+                            currentPages.getOrNull(idx),
+                            DisplayMode.PANEL,
+                        )
+                    applyTransition(stateMachine.onPanelPageChanged(panelState, pageState, nowMs()))
                 }
             }
         panelContainer.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -667,7 +677,13 @@ class MainActivity : Activity() {
             }
 
         val activeHost = hosts.firstOrNull { it.hostId == panelState.activeHostId }
-        val newTypes = pages.map { if (it is PanelPage.Metrics) "M" else "L" }
+        val newTypes = pages.map {
+            when (it) {
+                is PanelPage.Bento -> "B"
+                is PanelPage.Metrics -> "M"
+                is PanelPage.Launcher -> "L"
+            }
+        }
 
         if (newTypes != lastPageTypes || pager.childCount != pages.size) {
             val prevIndex = pager.currentPage
@@ -675,6 +691,29 @@ class MainActivity : Activity() {
             lastPageTypes = newTypes
             for (page in pages) {
                 when (page) {
+                    is PanelPage.Bento -> {
+                        val view =
+                            BentoPageView(
+                                context = this,
+                                onActionClick = ::executeAction,
+                                onVolumeOp = ::executeVolumeOp,
+                                onRequestIcon = { hash, cb ->
+                                    if (activeHost != null) {
+                                        iconCache.loadIcon(activeHost, hash, cb)
+                                    } else {
+                                        cb(null)
+                                    }
+                                },
+                            )
+                        view.update(
+                            widgets = page.widgets,
+                            cols = page.cols,
+                            rows = page.rows,
+                            compact = layoutSpec.isCompact,
+                            isPortrait = layoutSpec.isPortrait,
+                        )
+                        pager.addView(view)
+                    }
                     is PanelPage.Metrics -> {
                         val view = MetricsPageView(this, ::executeAction)
                         view.update(
@@ -714,11 +753,21 @@ class MainActivity : Activity() {
             val clamped = prevIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
             pager.setCurrentPage(clamped, smooth = false)
             pageIndicator.setState(pages.size, clamped)
-            val isLauncher = pages.getOrNull(clamped) is PanelPage.Launcher
-            applyTransition(stateMachine.onPageChanged(panelState, isLauncher, nowMs()))
+            val pageState =
+                ResponsiveLayout.reportablePage(pages.getOrNull(clamped), DisplayMode.PANEL)
+            applyTransition(stateMachine.onPanelPageChanged(panelState, pageState, nowMs()))
         } else {
             for ((idx, page) in pages.withIndex()) {
                 when (page) {
+                    is PanelPage.Bento -> {
+                        (pager.getChildAt(idx) as? BentoPageView)?.update(
+                            widgets = page.widgets,
+                            cols = page.cols,
+                            rows = page.rows,
+                            compact = layoutSpec.isCompact,
+                            isPortrait = layoutSpec.isPortrait,
+                        )
+                    }
                     is PanelPage.Metrics -> {
                         (pager.getChildAt(idx) as? MetricsPageView)?.update(
                             widgets = page.widgets,
@@ -742,6 +791,7 @@ class MainActivity : Activity() {
             }
             pageIndicator.setState(pages.size, pager.currentPage)
         }
+        rescheduleClockTicks()
     }
 
     private fun executeAction(action: LayoutAction) {
@@ -753,15 +803,48 @@ class MainActivity : Activity() {
                 mainHandler.post {
                     if (resp.ok) {
                         val msg =
-                            if (resp.mode == "focused") {
-                                getString(R.string.action_focused, action.label)
-                            } else {
-                                getString(R.string.action_launched, action.label)
+                            when (resp.mode) {
+                                "focused" -> getString(R.string.action_focused, action.label)
+                                "executed" -> getString(R.string.action_executed, action.label)
+                                else -> getString(R.string.action_launched, action.label)
                             }
                         showToast(msg, isError = false)
                     } else {
                         showToast(
                             getString(R.string.action_failed, resp.error.ifEmpty { "error" }),
+                            isError = true,
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    showToast(
+                        getString(R.string.action_failed, e.message ?: "network"),
+                        isError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun executeVolumeOp(op: String) {
+        triggerHapticTick()
+        val targetHost = hosts.firstOrNull { it.hostId == panelState.activeHostId } ?: return
+        actionExecutor.execute {
+            try {
+                val resp = apiClient.controlVolume(targetHost, op)
+                mainHandler.post {
+                    if (resp.ok) {
+                        for (i in 0 until pager.childCount) {
+                            (pager.getChildAt(i) as? BentoPageView)?.applyVolumeState(
+                                resp.volume,
+                                resp.muted,
+                                resp.available,
+                            )
+                        }
+                    } else {
+                        showToast(
+                            getString(R.string.action_failed, resp.error.ifEmpty { "volume" }),
                             isError = true,
                         )
                     }
@@ -940,6 +1023,21 @@ class MainActivity : Activity() {
         topClockView.text = hhmm
         standbyTimeView.text = hhmm
         standbyDateView.text = dateFormat.format(now)
+        for (i in 0 until pager.childCount) {
+            (pager.getChildAt(i) as? BentoPageView)?.tickClocks(now)
+        }
+    }
+
+    private fun anyClockWantsSeconds(): Boolean {
+        for (i in 0 until pager.childCount) {
+            if ((pager.getChildAt(i) as? BentoPageView)?.wantsSecondTicks() == true) return true
+        }
+        return false
+    }
+
+    private fun rescheduleClockTicks() {
+        mainHandler.removeCallbacks(clockTickRunnable)
+        clockTickRunnable.run()
     }
 
     private fun computeCurrentLayoutSpec(): LayoutSpec {

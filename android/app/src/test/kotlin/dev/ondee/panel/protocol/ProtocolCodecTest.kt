@@ -159,4 +159,56 @@ class ProtocolCodecTest {
         assertEquals("future.event", unknown.type)
         assertNull(ProtocolCodec.decodeServerMessage("not-json"))
     }
+
+    @Test
+    fun v030BentoHomeAndVolumeCodecs() {
+        val homeState = JSONObject(ProtocolCodec.encodeClientState(PageState.HOME))
+        assertEquals("home", homeState.getString("page"))
+
+        val volReq = JSONObject(ProtocolCodec.encodeVolumeControl("up", step = 5))
+        assertEquals("up", volReq.getString("op"))
+        assertEquals(5, volReq.getInt("step"))
+
+        val volResp =
+            ProtocolCodec.decodeVolumeControl(
+                """{"ok":true,"volume":72,"muted":false,"available":true}"""
+            )
+        assertNotNull(volResp)
+        assertTrue(volResp!!.ok)
+        assertEquals(72, volResp.volume)
+        assertFalse(volResp.muted)
+        assertTrue(volResp.available)
+
+        val frame =
+            ProtocolCodec.decodeServerMessage(
+                """{
+                "type":"frame","rev":20,"ts":1734567999,"widgets":[],
+                "pages":[{
+                    "id":"home","title":"Home","template":"bento_4x2","cols":4,"rows":2,
+                    "widgets":[
+                        {"id":"c1","kind":"clock","x":0,"y":0,"w":2,"h":1,"show_seconds":true},
+                        {"id":"s1","kind":"stats_quad","x":0,"y":1,"w":2,"h":1,"stats":[{"label":"CPU","value":"34%","level":"ok"},{"label":"NET","value":"↓5M"}]},
+                        {"id":"v1","kind":"volume","x":2,"y":0,"w":2,"h":1,"label":"VOLUME","value":"65","unit":"%","progress":0.65,"muted":false,"available":true},
+                        {"id":"a1","kind":"action_grid","x":2,"y":1,"w":2,"h":1,"items":[{"id":"sys:lock_screen","label":"Lock","icon":"sys:lock_screen"}]}
+                    ]
+                }]
+            }"""
+            ) as ServerMessage.Frame
+        assertEquals(1, frame.pages.size)
+        val home = frame.pages[0]
+        assertEquals(MonitorTemplate.BENTO_4X2, home.template)
+        assertEquals(4, home.cols)
+        assertEquals(2, home.rows)
+        assertEquals(4, home.widgets.size)
+        assertEquals(WidgetKind.CLOCK, home.widgets[0].kind)
+        assertTrue(home.widgets[0].showSeconds)
+        assertEquals(2, home.widgets[0].w)
+        assertEquals(WidgetKind.STATS_QUAD, home.widgets[1].kind)
+        assertEquals(2, home.widgets[1].stats.size)
+        assertEquals("CPU", home.widgets[1].stats[0].label)
+        assertEquals(WidgetKind.VOLUME, home.widgets[2].kind)
+        assertEquals("65", home.widgets[2].value)
+        assertEquals(WidgetKind.ACTION_GRID, home.widgets[3].kind)
+        assertEquals("sys:lock_screen", home.widgets[3].items[0].icon)
+    }
 }

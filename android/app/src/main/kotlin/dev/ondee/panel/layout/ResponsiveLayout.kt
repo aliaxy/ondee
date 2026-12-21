@@ -24,6 +24,13 @@ data class LayoutSpec(
 }
 
 sealed interface PanelPage {
+    data class Bento(
+        val pageIndex: Int,
+        val widgets: List<Widget>,
+        val cols: Int = 4,
+        val rows: Int = 2,
+    ) : PanelPage
+
     data class Metrics(
         val pageIndex: Int,
         val widgets: List<Widget>,
@@ -112,13 +119,24 @@ object ResponsiveLayout {
         when {
             monitorPages.isNotEmpty() -> {
                 monitorPages.forEachIndexed { idx, mp ->
-                    pages.add(
-                        PanelPage.Metrics(
-                            pageIndex = idx,
-                            widgets = mp.widgets,
-                            template = mp.template,
+                    if (mp.template == MonitorTemplate.BENTO_4X2) {
+                        pages.add(
+                            PanelPage.Bento(
+                                pageIndex = idx,
+                                widgets = mp.widgets,
+                                cols = if (mp.cols > 0) mp.cols else 4,
+                                rows = if (mp.rows > 0) mp.rows else 2,
+                            )
                         )
-                    )
+                    } else {
+                        pages.add(
+                            PanelPage.Metrics(
+                                pageIndex = idx,
+                                widgets = mp.widgets,
+                                template = mp.template,
+                            )
+                        )
+                    }
                 }
             }
             widgets.isEmpty() -> {
@@ -155,6 +173,7 @@ object ResponsiveLayout {
             DisplayMode.PAIRING -> PageState.CLOCK
             DisplayMode.PANEL ->
                 when (currentPage) {
+                    is PanelPage.Bento -> PageState.HOME
                     is PanelPage.Launcher -> PageState.LAUNCHER
                     is PanelPage.Metrics,
                     null -> PageState.METRICS
