@@ -236,10 +236,22 @@ Primary V1 targets:
    **Home** dashboard on a safe `4×2` Bento grid (local zero-traffic **Clock card**, **4-in-1 PC Stats**, **Host Info**,
    lightweight CoreAudio **System Volume** card with `−`/`Mute`/`+` controls, **Quick Actions** & built-in
    `kind: "system"` controls including lock, display off, mute, volume ±, play/pause, and screenshot, plus embedded
-   hardware metric cards), all configurable via a dedicated WYSIWYG `Home` editor in the Web Console.
-8. **v0.4.0 — Media Now-Playing, Standby Clock Styles & Push Plugin Ecosystem** *(Planned)*: native `media` now-playing
-   card (Windows SMTC / macOS MediaRemote + optional hashed album art), multiple fullscreen standby clock layouts (date,
-   weekday, weather, custom status line), official lightweight Push API example plugins (weather, Pomodoro, AI quota,
-   Home Assistant) usable both on Home Bento slots and dedicated pages, and a Web Console Push widgets manager.
-9. **Backlog**: unprivileged native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), Linux server
-   adapter, scheduled LX04 night-dimming/sleep rules, and extra panel color themes.
+   hardware metric cards), all configurable via a dedicated WYSIWYG `Home` editor in the Web Console (`97.6 KB`
+   v2-signed Release APK, `versionCode=3`).
+8. **v0.4.0 — Monitor Visual Overhaul, Ecosystem Widgets & Multi-Style Standby** *(Planned)*:
+   - **Monitor & Visual Density Upgrade**: CPU/GPU hardware model names, right-aligned temp/power pill badges, subtle
+     3-line horizontal sparkline gridlines, consistent semantic accent palette (CPU mint, GPU lime, RAM lavender, Disk
+     slate, NET amber/sky), a new composite **Storage & Memory (`storage_ram`)** card combining Uptime + RAM bar + VRAM
+     bar + split multi-disk bars (`C:`/`D:`), and `Ping + packet loss %` in the `NET` header.
+   - **Ecosystem & Home Widget Library**: optional zero-cost-when-disabled built-in **Weather** source (keyless
+     Open-Meteo, shared by Home and Standby), borderless **Clock + Weather Hero** card (light typography, dimmed colon,
+     superscript seconds, hi/lo & feels-like temp), local zero-traffic **Pomodoro / Timer** card on Android, Home
+     **Push slot (`type: "push"`)** binding external `/api/push/{id}` payloads directly onto the `4×2` Bento grid, plus
+     a Web Console Push widgets manager and lightweight example scripts (AI quota / Home Assistant).
+   - **Standby Clock & Always-On Desk Experience**: 3 native pure-Canvas fullscreen standby styles (Minimal Digital,
+     Retro Flip Clock, Info + Weather), one-tap manual standby entry from the panel bottom chrome (reporting
+     `page: "clock"` so server polling drops to `0.0%`), and scheduled night-dimming / auto-sleep windows.
+9. **v0.5.0 / Backlog**: multi-page Bento canvases, native `media` now-playing card (Windows SMTC / macOS MediaRemote
+   - optional `96×96` hashed album art + synced lyrics), `hotkey` macro actions, custom launcher icon uploads,
+   unprivileged native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), Linux server adapter, and
+   extra panel color themes.
