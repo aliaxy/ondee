@@ -44,6 +44,10 @@ export function renderSettings(root, ctx) {
             <span>${esc(t("settings.interval"))}</span>
             <input type="number" id="st-interval" min="250" max="10000" step="50" value="${esc(draft.interval_ms ?? 1000)}" />
           </label>
+          <label class="field" style="grid-column:1 / -1">
+            <span>${esc(t("settings.pingTarget"))}</span>
+            <input type="text" id="st-ping-target" value="${esc(draft.ping_target || "")}" placeholder="223.5.5.5:53" maxlength="64" />
+          </label>
           <label class="field">
             <span>${esc(t("settings.lang"))}</span>
             <select id="st-lang">
@@ -175,11 +179,13 @@ export function renderSettings(root, ctx) {
   root.querySelector("#st-save")?.addEventListener("click", () => {
     const hostName = root.querySelector("#st-hostname")?.value.trim();
     const interval = Number(root.querySelector("#st-interval")?.value);
+    const pingTarget = root.querySelector("#st-ping-target")?.value.trim() ?? "";
     const lang = root.querySelector("#st-lang")?.value || "zh";
     const theme = root.querySelector("#st-theme")?.value || "dark";
     onSaveGeneral({
       host_name: hostName,
       interval_ms: interval,
+      ping_target: pingTarget,
       lhm_url: draft.windows?.lhm_url ?? "",
       lang,
       theme,
@@ -199,6 +205,7 @@ export function renderSettings(root, ctx) {
     onSaveGeneral({
       host_name: draft.host_name,
       interval_ms: draft.interval_ms,
+      ping_target: draft.ping_target ?? "",
       lhm_url: lhmURL,
       lang: draft.ui?.lang || "zh",
       theme: draft.ui?.theme || "dark",

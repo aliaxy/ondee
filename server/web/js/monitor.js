@@ -147,6 +147,24 @@ export function renderMonitor(root, ctx) {
         </div>`
       : "";
 
+  const volumes = Array.isArray(snap?.disk_volumes) ? snap.disk_volumes : [];
+  const diskTargetHTML =
+    normMetric === "disk"
+      ? `
+        <label class="field">
+          <span>${esc(t("monitor.diskTarget"))}</span>
+          <select id="mon-disk-target">
+            <option value="" ${!slot.target ? "selected" : ""}>${esc(t("monitor.diskAll"))}</option>
+            ${volumes
+              .map(
+                (v) =>
+                  `<option value="${esc(v.id)}" ${(slot.target || "").toLowerCase() === v.id.toLowerCase() ? "selected" : ""}>${esc(v.label)} (${Math.round(v.used_gb)}/${Math.round(v.total_gb)} GB)</option>`,
+              )
+              .join("")}
+          </select>
+        </label>`
+      : "";
+
   const colorsHTML = normMetric
     ? `
       <div>
@@ -253,6 +271,7 @@ export function renderMonitor(root, ctx) {
         }
 
         ${fieldsHTML}
+        ${diskTargetHTML}
         ${unitsHTML}
         ${colorsHTML}
 
@@ -393,6 +412,13 @@ export function renderMonitor(root, ctx) {
           sl.style = "sparkline";
         }
       });
+    });
+  });
+
+  root.querySelector("#mon-disk-target")?.addEventListener("change", (e) => {
+    const val = e.target.value;
+    onMutate((d) => {
+      d.monitor.pages[pageIdx].slots[slotIdx].target = val;
     });
   });
 

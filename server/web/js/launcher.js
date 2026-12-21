@@ -2,7 +2,7 @@ import { api } from "./api.js";
 import { t } from "./i18n.js";
 import { renderLauncherPreview } from "./preview.js";
 
-const SWATCHES = ["#0284c7", "#2563eb", "#7c3aed", "#059669", "#d97706", "#e11d48", "#334155"];
+const SWATCHES = ["", "#0284c7", "#2563eb", "#7c3aed", "#059669", "#d97706", "#e11d48", "#334155"];
 
 const GRID_PRESETS = [
   { cols: 3, rows: 2, label: "3×2" },
@@ -72,7 +72,7 @@ export function renderLauncher(root, ctx) {
   let inspectorHTML = "";
   if (selectedAction) {
     const curKind = selectedAction.kind || "app";
-    const curColor = selectedAction.color || SWATCHES[0];
+    const curColor = selectedAction.color || "";
     inspectorHTML = `
       <div class="card-head" style="margin-bottom:0">
         <h2>${esc(t("launcher.inspectorEdit"))}</h2>
@@ -102,10 +102,12 @@ export function renderLauncher(root, ctx) {
       <div>
         <div class="kpi-label" style="margin-bottom:6px">${esc(t("launcher.form.color"))}</div>
         <div class="color-swatches">
-          ${SWATCHES.map(
-            (c) =>
-              `<button type="button" class="swatch ${curColor === c ? "active" : ""}" data-edit-swatch="${c}" style="background:${c}"></button>`,
-          ).join("")}
+          ${SWATCHES.map((c) => {
+            if (!c) {
+              return `<button type="button" class="btn small ${curColor === "" ? "primary" : ""}" data-edit-swatch="" style="height:24px;padding:0 8px;font-size:11px">${esc(t("launcher.colorNone"))}</button>`;
+            }
+            return `<button type="button" class="swatch ${curColor === c ? "active" : ""}" data-edit-swatch="${c}" style="background:${c}"></button>`;
+          }).join("")}
         </div>
       </div>
       <div class="row-between" style="margin-top:4px">
@@ -183,10 +185,12 @@ export function renderLauncher(root, ctx) {
           <div>
             <div class="kpi-label" style="margin-bottom:6px">${esc(t("launcher.form.color"))}</div>
             <div class="color-swatches">
-              ${SWATCHES.map(
-                (c) =>
-                  `<button type="button" class="swatch ${form.color === c ? "active" : ""}" data-new-swatch="${c}" style="background:${c}"></button>`,
-              ).join("")}
+              ${SWATCHES.map((c) => {
+                if (!c) {
+                  return `<button type="button" class="btn small ${(form.color || "") === "" ? "primary" : ""}" data-new-swatch="" style="height:24px;padding:0 8px;font-size:11px">${esc(t("launcher.colorNone"))}</button>`;
+                }
+                return `<button type="button" class="swatch ${form.color === c ? "active" : ""}" data-new-swatch="${c}" style="background:${c}"></button>`;
+              }).join("")}
             </div>
           </div>
           <div class="btn-group">
@@ -373,7 +377,7 @@ export function renderLauncher(root, ctx) {
           label: app.label,
           target: app.target,
           icon: app.icon || "",
-          color: SWATCHES[d.actions.length % SWATCHES.length],
+          color: "",
         });
       });
     });

@@ -370,10 +370,11 @@ function renderActivePage() {
           applyTheme(theme);
           state.draftConfig.ui = { ...(state.draftConfig.ui || {}), theme };
         },
-        onSaveGeneral: async ({ host_name, interval_ms, lhm_url, lang, theme }) => {
+        onSaveGeneral: async ({ host_name, interval_ms, ping_target, lhm_url, lang, theme }) => {
           const next = deepClone(state.savedConfig);
           next.host_name = host_name;
           next.interval_ms = interval_ms;
+          if (ping_target !== undefined) next.ping_target = ping_target;
           next.windows = { ...(next.windows || {}), lhm_url };
           next.ui = { lang, theme };
           setLang(lang);

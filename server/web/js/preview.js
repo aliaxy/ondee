@@ -33,7 +33,7 @@ export const METRICS = [
     id: "ram",
     styles: ["sparkline", "ring", "metric"],
     defaultStyle: "sparkline",
-    fields: ["used_total", "free", "pct"],
+    fields: ["used_total", "free", "pct", "swap"],
     defaultFields: ["used_total"],
     units: ["gb", "pct"],
     defaultUnit: "gb",
@@ -42,10 +42,19 @@ export const METRICS = [
     id: "net",
     styles: ["sparkline", "stat_pair"],
     defaultStyle: "sparkline",
-    fields: [],
-    defaultFields: [],
+    fields: ["ping"],
+    defaultFields: ["ping"],
     units: ["bytes", "bits"],
     defaultUnit: "bytes",
+  },
+  {
+    id: "ping",
+    styles: ["sparkline", "ring", "metric"],
+    defaultStyle: "sparkline",
+    fields: ["loss", "target"],
+    defaultFields: ["loss", "target"],
+    units: [],
+    defaultUnit: "",
   },
   {
     id: "disk",
@@ -62,6 +71,15 @@ export const METRICS = [
     defaultStyle: "ring",
     fields: ["status"],
     defaultFields: ["status"],
+    units: [],
+    defaultUnit: "",
+  },
+  {
+    id: "uptime",
+    styles: ["metric"],
+    defaultStyle: "metric",
+    fields: [],
+    defaultFields: [],
     units: [],
     defaultUnit: "",
   },
@@ -116,6 +134,8 @@ export function isMetricAvailable(metric, snap) {
       return true;
     case "gpu":
       return snap.gpu_percent != null;
+    case "ping":
+      return snap.ping_ms != null;
     case "disk":
     case "disk_io":
     case "disk_space":
@@ -126,6 +146,8 @@ export function isMetricAvailable(metric, snap) {
       );
     case "battery":
       return snap.battery_pct != null;
+    case "uptime":
+      return snap.uptime_sec != null;
     default:
       return false;
   }
@@ -232,6 +254,9 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
       if (fields.includes("used_total")) subs.push(`${used}/${total} GB`);
       if (fields.includes("free")) subs.push(`${free}G free`);
       if (fields.includes("pct") && unitPref !== "pct") subs.push(`${pct}%`);
+      if (fields.includes("swap") && snap.swap_used_gb != null && snap.swap_total_gb > 0) {
+        subs.push(`Swap ${snap.swap_used_gb.toFixed(1)}/${Math.round(snap.swap_total_gb)}G`);
+      }
       return {
         kind: singleKind(style),
         label: label || "RAM",
@@ -246,9 +271,12 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
     }
     case "net": {
       const fmt = unitPref === "bits" ? formatRateBits : formatRate;
+      const sub =
+        fields.includes("ping") && snap.ping_ms != null ? `${Math.round(snap.ping_ms)} ms` : "";
       return {
         kind: style === "stat_pair" ? "stat_pair" : "sparkline",
         label: label || "NET",
+        sub,
         color,
         a_label: "↑",
         a_value: fmt(snap.net_tx_bytes_ps),
@@ -256,6 +284,62 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
         b_value: fmt(snap.net_rx_bytes_ps),
         series: h.net_tx || [0],
         series_b: h.net_rx || [0],
+      };
+    }
+    case "ping": {
+      if (snap.ping_ms == null) {
+        return { kind: "metric", label: label || "PING", value: "—", unit: "", sub: "N/A" };
+      }
+      const ms = Math.round(snap.ping_ms);
+      const loss = snap.ping_loss_pct != null ? Math.round(snap.ping_loss_pct) : null;
+      const level =
+        ms >= 140 || (loss != null && loss >= 10)
+          ? "crit"
+          : ms >= 60 || (loss != null && loss > 0)
+            ? "warn"
+            : "ok";
+      const subs = [];
+      if (fields.includes("loss") && loss != null) subs.push(`${loss}% loss`);
+      if (fields.includes("target") && snap.ping_target) subs.push(snap.ping_target);
+      return {
+        kind: singleKind(style),
+        label: label || "PING",
+        value: String(ms),
+        unit: "ms",
+        sub: subs.join(" · "),
+        progress: Math.min(1, ms / 200),
+        level,
+        color,
+        series: h.ping || [Math.min(100, ms)],
+      };
+    }
+    case "uptime": {
+      if (snap.uptime_sec == null) {
+        return { kind: "metric", label: label || "UPTIME", value: "—", unit: "", sub: "N/A" };
+      }
+      const sec = Number(snap.uptime_sec) || 0;
+      const d = Math.floor(sec / 86400);
+      const hrs = Math.floor((sec % 86400) / 3600);
+      const mins = Math.floor((sec % 3600) / 60);
+      let val = `${Math.max(mins, 1)}`;
+      let unit = "min";
+      let sub = "";
+      if (d > 0) {
+        val = `${d}d ${hrs}h`;
+        unit = "";
+        sub = `${mins}m`;
+      } else if (hrs > 0) {
+        val = `${hrs}h ${mins}m`;
+        unit = "";
+      }
+      return {
+        kind: "metric",
+        label: label || "UPTIME",
+        value: val,
+        unit,
+        sub,
+        level: "ok",
+        color,
       };
     }
     case "disk": {
@@ -277,13 +361,26 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
           series_b: h.disk_write || [0],
         };
       }
-      if (snap.disk_percent == null) {
-        return { kind: "metric", label: label || "DISK", value: "—", unit: "", sub: "N/A" };
+      let usedGB = snap.disk_used_gb;
+      let totalGB = snap.disk_total_gb;
+      let pctRaw = snap.disk_percent;
+      let defLabel = "DISK";
+      if (slot.target && Array.isArray(snap.disk_volumes)) {
+        const vol = snap.disk_volumes.find(
+          (v) => v.id.toLowerCase() === String(slot.target).toLowerCase(),
+        );
+        if (vol) {
+          usedGB = vol.used_gb;
+          totalGB = vol.total_gb;
+          pctRaw = vol.percent;
+          defLabel = `DISK ${vol.label}`;
+        }
       }
-      const pct = Math.round(snap.disk_percent);
-      const subs = [
-        `${Math.round(snap.disk_used_gb || 0)}/${Math.round(snap.disk_total_gb || 0)} GB`,
-      ];
+      if (pctRaw == null) {
+        return { kind: "metric", label: label || defLabel, value: "—", unit: "", sub: "N/A" };
+      }
+      const pct = Math.round(pctRaw);
+      const subs = [`${Math.round(usedGB || 0)}/${Math.round(totalGB || 0)} GB`];
       if (wantIO && (snap.disk_read_bytes_ps != null || snap.disk_write_bytes_ps != null)) {
         subs.push(
           `R ${formatRate(snap.disk_read_bytes_ps)} · W ${formatRate(snap.disk_write_bytes_ps)}`,
@@ -292,7 +389,7 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
       const k = singleKind(style);
       return {
         kind: k,
-        label: label || "DISK",
+        label: label || defLabel,
         value: String(pct),
         unit: "%",
         sub: subs.join(" · "),
@@ -450,7 +547,10 @@ export function renderMonitorPreview(container, opts) {
       if (w.kind === "stat_pair") {
         return `
           <div class="${cls}" draggable="true" data-slot="${idx}">
-            <div class="lx04-head"><span>${escapeHTML(w.label)}</span></div>
+            <div class="lx04-head">
+              <span>${escapeHTML(w.label)}</span>
+              <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
+            </div>
             <div class="lx04-pair">
               <div><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</div>
               <div><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</div>
@@ -478,7 +578,10 @@ export function renderMonitorPreview(container, opts) {
         const spark = buildSparkSVG(w.series, w.series_b, w.color || "#38bdf8", isHero || isWide);
         return `
           <div class="${cls}" draggable="true" data-slot="${idx}">
-            <div class="lx04-head"><span>${escapeHTML(w.label)}</span></div>
+            <div class="lx04-head">
+              <span>${escapeHTML(w.label)}</span>
+              <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
+            </div>
             <div class="lx04-pair-inline">
               <span><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</span>
               <span><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</span>
@@ -589,13 +692,17 @@ export function renderLauncherPreview(container, opts) {
     const globalIdx = start + i;
     const a = actions?.[globalIdx];
     if (a) {
-      const bg = a.color || "#1e3a5f";
+      const accent = (a.color || "").trim();
+      const tileStyle = accent
+        ? `border-color:${escapeHTML(accent)};background:color-mix(in srgb, ${escapeHTML(accent)} 16%, #131823)`
+        : "";
+      const iconBg = a.icon ? "transparent" : accent || "#1e3a5f";
       const iconHTML = a.icon
         ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
         : escapeHTML((a.label || "?").trim().slice(0, 2).toUpperCase());
       cells.push(`
-        <div class="lx04-tile ${globalIdx === selectedIndex ? "selected" : ""}" draggable="true" data-tile-idx="${globalIdx}">
-          <div class="lx04-tile-icon" style="background:${escapeHTML(bg)}">${iconHTML}</div>
+        <div class="lx04-tile ${globalIdx === selectedIndex ? "selected" : ""}" draggable="true" data-tile-idx="${globalIdx}" style="${tileStyle}">
+          <div class="lx04-tile-icon" style="background:${escapeHTML(iconBg)}">${iconHTML}</div>
           <div class="lx04-tile-label">${escapeHTML(a.label)}</div>
         </div>`);
     } else {
