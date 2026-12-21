@@ -232,7 +232,7 @@ Primary V1 targets:
    sub-fields/units/colors, 5 safe monitor templates, WYSIWYG drag-and-drop frosted-glass launcher grid (`3×2`–`5×2`),
    and redesigned 5-page bilingual/multi-theme Web Console with on-demand LX04 live preview (`87.2 KB` signed Release
    APK).
-7. **v0.3.0 — Composable Home Page, System Volume & Quick Controls** *(In Progress)*: a customizable PhoneBox-style
+7. **v0.3.0 — Composable Home Page, System Volume & Quick Controls** *(Released)*: a customizable PhoneBox-style
    **Home** dashboard on a safe `4×2` Bento grid (local zero-traffic **Clock card**, **4-in-1 PC Stats**, **Host Info**,
    lightweight CoreAudio **System Volume** card with `−`/`Mute`/`+` controls, **Quick Actions** & built-in
    `kind: "system"` controls including lock, display off, mute, volume ±, play/pause, and screenshot, plus embedded
