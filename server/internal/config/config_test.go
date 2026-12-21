@@ -71,6 +71,58 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 			t.Fatalf("expected windows.lhm_url %q to fail validation", badURL)
 		}
 	}
+
+	// Monitor template & action kind validation.
+	if len(cfg.Monitor.Pages) != 1 || cfg.Monitor.Pages[0].Template != TemplateGrid2x2 || len(cfg.Monitor.Pages[0].Slots) != 4 {
+		t.Fatalf("unexpected default monitor config: %+v", cfg.Monitor)
+	}
+	multi := cfg.Clone()
+	multi.Monitor.Pages = []MonitorPage{
+		{
+			ID:       "p1",
+			Title:    "Core",
+			Template: TemplateHeroLeft2,
+			Slots: []MonitorSlot{
+				{Metric: MetricCPU, Style: SlotStyleSparkline},
+				{Metric: MetricNet, Style: SlotStyleStatPair},
+				{Metric: MetricEmpty},
+			},
+		},
+		{
+			ID:       "p2",
+			Title:    "Sensors",
+			Template: TemplateGrid3x2,
+			Slots: []MonitorSlot{
+				{Metric: MetricDiskIO},
+				{Metric: MetricDiskSpace},
+				{Metric: MetricBattery},
+				{Metric: MetricPowerFan},
+				{Metric: MetricTemps},
+				{Metric: MetricRAM},
+			},
+		},
+	}
+	multi.Actions = []Action{
+		{ID: "web", Kind: ActionKindURL, Label: "Docs", Target: "https://example.com"},
+		{ID: "dir", Kind: ActionKindFolder, Label: "Home", Target: "/tmp"},
+		{ID: "cmd", Kind: ActionKindCommand, Label: "Echo", Target: "echo hi"},
+	}
+	multi.Normalize()
+	if err := multi.Validate(); err != nil {
+		t.Fatalf("expected multi-page monitor + custom actions to pass: %v", err)
+	}
+
+	badTemplate := cfg.Clone()
+	badTemplate.Monitor.Pages[0].Template = "free_99x99"
+	if err := badTemplate.Validate(); err == nil {
+		t.Fatal("expected unsupported template to fail validation")
+	}
+
+	badKind := cfg.Clone()
+	badKind.Actions = []Action{{ID: "x", Kind: "evil", Label: "X", Target: "foo"}}
+	if err := badKind.Validate(); err == nil {
+		t.Fatal("expected invalid action kind to fail validation")
+	}
 }
 
 func TestStateStoreAuthAndRevoke(t *testing.T) {

@@ -24,17 +24,43 @@ const (
 
 // Snapshot contains one instantaneous sample of host telemetry.
 type Snapshot struct {
-	CPUPercent   float64
-	CPUTempC     *float64
-	GPUPercent   *float64
-	GPUTempC     *float64
-	VRAMUsedGB   *float64
-	VRAMTotalGB  *float64
-	RAMUsedGB    float64
-	RAMTotalGB   float64
-	RAMPercent   float64
-	NetRxBytesPS float64
-	NetTxBytesPS float64
+	CPUPercent       float64  `json:"cpu_percent"`
+	CPUTempC         *float64 `json:"cpu_temp_c,omitempty"`
+	CPUClockMHz      *float64 `json:"cpu_clock_mhz,omitempty"`
+	CPUPowerW        *float64 `json:"cpu_power_w,omitempty"`
+	GPUPercent       *float64 `json:"gpu_percent,omitempty"`
+	GPUTempC         *float64 `json:"gpu_temp_c,omitempty"`
+	GPUClockMHz      *float64 `json:"gpu_clock_mhz,omitempty"`
+	GPUPowerW        *float64 `json:"gpu_power_w,omitempty"`
+	GPUFanPct        *float64 `json:"gpu_fan_pct,omitempty"`
+	FanRPM           *float64 `json:"fan_rpm,omitempty"`
+	VRAMUsedGB       *float64 `json:"vram_used_gb,omitempty"`
+	VRAMTotalGB      *float64 `json:"vram_total_gb,omitempty"`
+	RAMUsedGB        float64  `json:"ram_used_gb"`
+	RAMTotalGB       float64  `json:"ram_total_gb"`
+	RAMPercent       float64  `json:"ram_percent"`
+	NetRxBytesPS     float64  `json:"net_rx_bytes_ps"`
+	NetTxBytesPS     float64  `json:"net_tx_bytes_ps"`
+	DiskReadBytesPS  *float64 `json:"disk_read_bytes_ps,omitempty"`
+	DiskWriteBytesPS *float64 `json:"disk_write_bytes_ps,omitempty"`
+	DiskUsedGB       *float64 `json:"disk_used_gb,omitempty"`
+	DiskTotalGB      *float64 `json:"disk_total_gb,omitempty"`
+	DiskPercent      *float64 `json:"disk_percent,omitempty"`
+	BatteryPct       *float64 `json:"battery_pct,omitempty"`
+	BatteryCharging  *bool    `json:"battery_charging,omitempty"`
+}
+
+// SensorSourceStatus describes the active telemetry backend for one hardware domain.
+type SensorSourceStatus struct {
+	Key       string `json:"key"`
+	Source    string `json:"source"`
+	Available bool   `json:"available"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// DiagnosticsProvider is optionally implemented by collectors to report active sensor backends.
+type DiagnosticsProvider interface {
+	Diagnostics() []SensorSourceStatus
 }
 
 // Collector samples host CPU, GPU, RAM, and network metrics without per-tick subprocesses.

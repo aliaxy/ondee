@@ -22,9 +22,20 @@ const (
 // Widget primitive kind constants.
 const (
 	WidgetKindMetric     = "metric"
+	WidgetKindSparkline  = "sparkline"
 	WidgetKindStatPair   = "stat_pair"
 	WidgetKindActionGrid = "action_grid"
 	WidgetKindText       = "text"
+	WidgetKindEmpty      = "empty"
+)
+
+// Monitor page template constants.
+const (
+	TemplateGrid2x2   = "grid_2x2"
+	TemplateGrid3x2   = "grid_3x2"
+	TemplateHeroLeft2 = "hero_left_2"
+	TemplateHeroLeft3 = "hero_left_3"
+	TemplateWide2x1   = "wide_2x1"
 )
 
 // Metric threshold level constants.
@@ -132,19 +143,28 @@ type LayoutMessage struct {
 	Actions []LayoutAction `json:"actions"`
 }
 
+// MonitorPageFrame describes one template-arranged monitor page in a FrameMessage.
+type MonitorPageFrame struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"title,omitempty"`
+	Template string   `json:"template"`
+	Widgets  []Widget `json:"widgets"`
+}
+
 // FrameMessage carries a diff-checked telemetry and custom widget snapshot.
 type FrameMessage struct {
-	Type    string   `json:"type"`
-	Rev     uint64   `json:"rev"`
-	TS      int64    `json:"ts"`
-	Widgets []Widget `json:"widgets"`
+	Type    string             `json:"type"`
+	Rev     uint64             `json:"rev"`
+	TS      int64              `json:"ts"`
+	Widgets []Widget           `json:"widgets"`
+	Pages   []MonitorPageFrame `json:"pages,omitempty"`
 }
 
 // Widget represents a Server-Driven UI primitive rendered by native clients.
 type Widget struct {
 	ID       string         `json:"id"`
 	Kind     string         `json:"kind"`
-	Label    string         `json:"label"`
+	Label    string         `json:"label,omitempty"`
 	Value    string         `json:"value,omitempty"`
 	Unit     string         `json:"unit,omitempty"`
 	Sub      string         `json:"sub,omitempty"`
@@ -156,12 +176,17 @@ type Widget struct {
 	BValue   string         `json:"b_value,omitempty"`
 	Body     string         `json:"body,omitempty"`
 	Items    []LayoutAction `json:"items,omitempty"`
+	Series   []int          `json:"series,omitempty"`
+	SeriesB  []int          `json:"series_b,omitempty"`
 }
 
 // Validate checks that the widget conforms to the v1 primitive schema.
 func (w *Widget) Validate() error {
 	if strings.TrimSpace(w.ID) == "" {
 		return fmt.Errorf("%w: missing id", ErrInvalidWidget)
+	}
+	if w.Kind == WidgetKindEmpty {
+		return nil
 	}
 	if strings.TrimSpace(w.Label) == "" {
 		return fmt.Errorf("%w: missing label", ErrInvalidWidget)
@@ -172,11 +197,23 @@ func (w *Widget) Validate() error {
 	if w.Progress != nil && (*w.Progress < 0 || *w.Progress > 1) {
 		return fmt.Errorf("%w: progress must be within [0, 1]", ErrInvalidWidget)
 	}
+	if err := validateSeries("series", w.Series); err != nil {
+		return err
+	}
+	if err := validateSeries("series_b", w.SeriesB); err != nil {
+		return err
+	}
 
 	switch w.Kind {
 	case WidgetKindMetric:
 		if strings.TrimSpace(w.Value) == "" {
 			return fmt.Errorf("%w: metric requires value", ErrInvalidWidget)
+		}
+	case WidgetKindSparkline:
+		hasSingle := strings.TrimSpace(w.Value) != ""
+		hasPair := strings.TrimSpace(w.AValue) != "" && strings.TrimSpace(w.BValue) != ""
+		if !hasSingle && !hasPair {
+			return fmt.Errorf("%w: sparkline requires value or a_value/b_value", ErrInvalidWidget)
 		}
 	case WidgetKindStatPair:
 		if strings.TrimSpace(w.AValue) == "" || strings.TrimSpace(w.BValue) == "" {
@@ -192,6 +229,18 @@ func (w *Widget) Validate() error {
 		}
 	default:
 		return fmt.Errorf("%w: unsupported kind %q", ErrInvalidWidget, w.Kind)
+	}
+	return nil
+}
+
+func validateSeries(field string, pts []int) error {
+	if len(pts) > 120 {
+		return fmt.Errorf("%w: %s exceeds 120 points", ErrInvalidWidget, field)
+	}
+	for _, v := range pts {
+		if v < 0 || v > 100 {
+			return fmt.Errorf("%w: %s value %d out of [0, 100]", ErrInvalidWidget, field, v)
+		}
 	}
 	return nil
 }

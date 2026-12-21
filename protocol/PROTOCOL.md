@@ -139,21 +139,46 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
       },
       {
         "id": "net", "kind": "stat_pair", "label": "NET",
-        "a_label": "↓", "a_value": "12.4 MB/s", "b_label": "↑", "b_value": "1.2 MB/s"
+        "a_label": "↑", "a_value": "1.2 MB/s", "b_label": "↓", "b_value": "12.4 MB/s"
+      }
+    ],
+    "pages": [
+      {
+        "id": "overview",
+        "title": "Overview",
+        "template": "grid_2x2",
+        "widgets": [
+          {
+            "id": "p0_0_cpu", "kind": "sparkline", "label": "CPU",
+            "value": "34", "unit": "%", "sub": "62°C · 4.8 GHz",
+            "progress": 0.34, "level": "ok", "series": [28, 30, 34]
+          },
+          {
+            "id": "p0_3_net", "kind": "sparkline", "label": "NET",
+            "a_label": "↑", "a_value": "1.2 MB/s", "b_label": "↓", "b_value": "12.4 MB/s",
+            "series": [8, 12, 10], "series_b": [60, 82, 100]
+          }
+        ]
       }
     ]
   }
   ```
 
+  `pages[]` is an additive field carrying template-aware monitor pages (`grid_2x2`, `grid_3x2`, `hero_left_2`,
+  `hero_left_3`, `wide_2x1`). Older clients can ignore `pages[]` and fall back to the flat `widgets[]` list. External
+  widgets pushed via `/api/push/{id}` are appended as trailing `grid_2x2` pages and also included in `widgets[]`.
+
 ## 6. Native UI Primitives (v1)
 
-| `kind`        | Fields                                                                                | Purpose                                            |
-| :------------ | :------------------------------------------------------------------------------------ | :------------------------------------------------- |
-| `metric`      | `label`, `value`, `unit`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`) | Single primary metric with optional bar & subtitle |
-| `stat_pair`   | `label`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`                         | Dual compact values (e.g. network down/up)         |
-| `action_grid` | `items[]` (`id`, `label`, `icon?`, `color?`)                                          | Touch button grid (paginated on client)            |
-| `text`        | `label`, `body`, `level?`                                                             | Status line, alert, or pushed note                 |
-| `clock`       | *(rendered locally on client)*                                                        | Offline/standby clock (zero network traffic)       |
+| `kind`        | Fields                                                                                                                                 | Purpose                                                         |
+| :------------ | :------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------- |
+| `metric`      | `label`, `value`, `unit`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`)                                                  | Single primary metric with optional bar & subtitle              |
+| `sparkline`   | `label`, `value`/`unit`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `series[]` (`0..100`), `series_b[]?` | Single or dual-series real-time Canvas area trend chart         |
+| `stat_pair`   | `label`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`                                                                          | Dual compact values (e.g. network `↑`/`↓`, disk `R`/`W`, temps) |
+| `action_grid` | `items[]` (`id`, `label`, `icon?`, `color?`)                                                                                           | Touch button grid (paginated on client)                         |
+| `text`        | `label`, `body`, `level?`                                                                                                              | Status line, alert, or pushed note                              |
+| `empty`       | `id`                                                                                                                                   | Deliberately blank slot preserving template geometry            |
+| `clock`       | *(rendered locally on client)*                                                                                                         | Offline/standby clock (zero network traffic)                    |
 
 ## 7. Local Push API (`127.0.0.1:9090`, no TLS)
 

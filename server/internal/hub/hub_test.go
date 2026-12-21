@@ -190,3 +190,111 @@ func TestHubZeroPollPageAwareDiffAndHotReload(t *testing.T) {
 		t.Fatal("expected WS connection to close after DisconnectDevice")
 	}
 }
+
+func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
+	hist := NewMetricHistory()
+
+	// Warmup sample (all zero delta) followed by real reading should reseed cleanly.
+	hist.Push(&platform.Snapshot{CPUPercent: 0, RAMPercent: 40, NetTxBytesPS: 0, NetRxBytesPS: 0})
+	gpuPct := 62.0
+	gpuTemp := 67.0
+	cpuTemp := 58.0
+	cpuClk := 4800.0
+	cpuPwr := 42.0
+	gpuPwr := 180.0
+	fanRPM := 1350.0
+	diskR := 12.0 * 1024 * 1024
+	diskW := 6.0 * 1024 * 1024
+	diskUsed := 240.0
+	diskTot := 500.0
+	diskPct := 48.0
+	batPct := 84.0
+	batChg := true
+
+	snap := &platform.Snapshot{
+		CPUPercent:       35.0,
+		CPUTempC:         &cpuTemp,
+		CPUClockMHz:      &cpuClk,
+		CPUPowerW:        &cpuPwr,
+		GPUPercent:       &gpuPct,
+		GPUTempC:         &gpuTemp,
+		GPUPowerW:        &gpuPwr,
+		FanRPM:           &fanRPM,
+		RAMUsedGB:        16.0,
+		RAMTotalGB:       32.0,
+		RAMPercent:       50.0,
+		NetTxBytesPS:     2 * 1024 * 1024, // 2.0 MB/s upload
+		NetRxBytesPS:     8 * 1024 * 1024, // 8.0 MB/s download
+		DiskReadBytesPS:  &diskR,
+		DiskWriteBytesPS: &diskW,
+		DiskUsedGB:       &diskUsed,
+		DiskTotalGB:      &diskTot,
+		DiskPercent:      &diskPct,
+		BatteryPct:       &batPct,
+		BatteryCharging:  &batChg,
+	}
+	hist.Push(snap)
+
+	cfg := config.Default()
+	cfg.Monitor.Pages = []config.MonitorPage{
+		{
+			ID:       "p1",
+			Title:    "Core",
+			Template: config.TemplateGrid2x2,
+			Slots: []config.MonitorSlot{
+				{Metric: config.MetricCPU, Style: config.SlotStyleSparkline},
+				{Metric: config.MetricNet, Style: config.SlotStyleSparkline},
+				{Metric: config.MetricDiskIO, Style: config.SlotStyleSparkline},
+				{Metric: config.MetricBattery, Style: config.SlotStyleMetric},
+			},
+		},
+		{
+			ID:       "p2",
+			Title:    "Extra",
+			Template: config.TemplateWide2x1,
+			Slots: []config.MonitorSlot{
+				{Metric: config.MetricPowerFan},
+				{Metric: config.MetricTemps},
+			},
+		},
+	}
+
+	histSnap := hist.Snapshot()
+	pages, flat := BuildFramePages(snap, &histSnap, &cfg, nil)
+	if len(pages) != 2 || len(flat) != 6 {
+		t.Fatalf("unexpected pages=%d flat=%d", len(pages), len(flat))
+	}
+
+	cpuW := pages[0].Widgets[0]
+	if cpuW.Kind != protocol.WidgetKindSparkline || len(cpuW.Series) != HistoryLength || cpuW.Series[0] != 35 {
+		t.Fatalf("unexpected cpu sparkline widget: %+v", cpuW)
+	}
+	if !strings.Contains(cpuW.Sub, "58°C") || !strings.Contains(cpuW.Sub, "4.8GHz") || !strings.Contains(cpuW.Sub, "42W") {
+		t.Fatalf("expected enriched CPU sub, got %q", cpuW.Sub)
+	}
+
+	// Verify upload (↑) is on top (A) and download (↓) is on bottom (B).
+	netW := pages[0].Widgets[1]
+	if netW.ALabel != "↑" || netW.AValue != "2.0 MB/s" || netW.BLabel != "↓" || netW.BValue != "8.0 MB/s" {
+		t.Fatalf("expected ↑ upload top and ↓ download bottom, got %+v", netW)
+	}
+	if len(netW.Series) != HistoryLength || len(netW.SeriesB) != HistoryLength {
+		t.Fatalf("expected dual net sparkline series, got a=%d b=%d", len(netW.Series), len(netW.SeriesB))
+	}
+	if netW.Series[HistoryLength-1] != 25 || netW.SeriesB[HistoryLength-1] != 100 {
+		t.Fatalf("expected proportional dual net scale (25 vs 100), got a=%d b=%d", netW.Series[HistoryLength-1], netW.SeriesB[HistoryLength-1])
+	}
+
+	batW := pages[0].Widgets[3]
+	if batW.Value != "84" || batW.Sub != "Charging" {
+		t.Fatalf("unexpected battery widget: %+v", batW)
+	}
+	pwrW := pages[1].Widgets[0]
+	if pwrW.AValue != "42W · 180W" || pwrW.BValue != "1350 RPM" {
+		t.Fatalf("unexpected power_fan widget: %+v", pwrW)
+	}
+	tmpW := pages[1].Widgets[1]
+	if tmpW.AValue != "58°C" || tmpW.BValue != "67°C" {
+		t.Fatalf("unexpected temps widget: %+v", tmpW)
+	}
+}

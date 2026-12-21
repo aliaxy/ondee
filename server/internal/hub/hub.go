@@ -45,6 +45,7 @@ type Hub struct {
 	mu            sync.Mutex
 	cfg           config.Config
 	clients       map[*clientConn]struct{}
+	history       *MetricHistory
 	layoutRev     uint64
 	frameRev      uint64
 	lastSnap      *platform.Snapshot
@@ -83,6 +84,7 @@ func New(
 		onClientsChanged: onClientsChanged,
 		onDeviceSeen:     onDeviceSeen,
 		clients:          make(map[*clientConn]struct{}),
+		history:          NewMetricHistory(),
 		layoutRev:        1,
 		intervalChanged:  make(chan struct{}, 1),
 	}
@@ -334,6 +336,7 @@ func (h *Hub) recomputeCollectorLocked() {
 		h.lastSnap = nil
 		h.lastFrameJSON = nil
 		h.hasLastDigest = false
+		h.history.Reset()
 	}
 }
 
@@ -393,9 +396,11 @@ func (h *Hub) emitFrame(snap *platform.Snapshot) {
 	if snap != nil {
 		cp := *snap
 		h.lastSnap = &cp
+		h.history.Push(&cp)
 	}
-	widgets := BuildWidgets(h.lastSnap, h.cfg.Thresholds, pushed)
-	digest, err := WidgetsDigest(widgets)
+	histSnap := h.history.Snapshot()
+	pages, widgets := BuildFramePages(h.lastSnap, &histSnap, &h.cfg, pushed)
+	digest, err := FrameDigest(pages, widgets)
 	if err != nil {
 		h.mu.Unlock()
 		return
@@ -410,6 +415,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot) {
 		Rev:     h.frameRev,
 		TS:      time.Now().Unix(),
 		Widgets: widgets,
+		Pages:   pages,
 	})
 	if err != nil {
 		h.mu.Unlock()
