@@ -160,12 +160,14 @@ func setupLogger(cfgDir string, background bool) (logger *slog.Logger, logPath s
 	closeFn = func() {}
 	var out io.Writer = os.Stderr
 
-	if background || !hasConsole() {
-		rw, err := instance.NewRotatingFileWriter(cfgDir, instance.DefaultLogFileName, instance.DefaultMaxLogBytes)
-		if err == nil {
+	rw, err := instance.NewRotatingFileWriter(cfgDir, instance.DefaultLogFileName, instance.DefaultMaxLogBytes)
+	if err == nil {
+		logPath = rw.Path()
+		closeFn = func() { _ = rw.Close() }
+		if background || !hasConsole() {
 			out = rw
-			logPath = rw.Path()
-			closeFn = func() { _ = rw.Close() }
+		} else {
+			out = io.MultiWriter(os.Stderr, rw)
 		}
 	}
 

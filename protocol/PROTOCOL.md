@@ -111,6 +111,7 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
     "type": "layout",
     "rev": 3,
     "host": { "id": "...", "name": "ALIAXY-WIN10", "os": "windows" },
+    "launcher": { "cols": 4, "rows": 2 },
     "actions": [
       { "id": "vscode", "label": "VS Code", "icon": "a1b2c3d4", "color": "#007ACC" }
     ]
@@ -170,15 +171,16 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 
 ## 6. Native UI Primitives (v1)
 
-| `kind`        | Fields                                                                                                                                 | Purpose                                                         |
-| :------------ | :------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------- |
-| `metric`      | `label`, `value`, `unit`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`)                                                  | Single primary metric with optional bar & subtitle              |
-| `sparkline`   | `label`, `value`/`unit`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `series[]` (`0..100`), `series_b[]?` | Single or dual-series real-time Canvas area trend chart         |
-| `stat_pair`   | `label`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`                                                                          | Dual compact values (e.g. network `↑`/`↓`, disk `R`/`W`, temps) |
-| `action_grid` | `items[]` (`id`, `label`, `icon?`, `color?`)                                                                                           | Touch button grid (paginated on client)                         |
-| `text`        | `label`, `body`, `level?`                                                                                                              | Status line, alert, or pushed note                              |
-| `empty`       | `id`                                                                                                                                   | Deliberately blank slot preserving template geometry            |
-| `clock`       | *(rendered locally on client)*                                                                                                         | Offline/standby clock (zero network traffic)                    |
+| `kind`        | Fields                                                                                                                                           | Purpose                                                         |
+| :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------- |
+| `metric`      | `label`, `value`, `unit`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                  | Single primary metric with optional bar & subtitle              |
+| `ring`        | `label`, `value`, `unit`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                  | 270° Canvas circular ring gauge with centered readout           |
+| `sparkline`   | `label`, `value`/`unit`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `color?`, `series[]` (`0..100`), `series_b[]?` | Single or dual-series real-time Canvas area trend chart         |
+| `stat_pair`   | `label`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`                                                                                    | Dual compact values (e.g. network `↑`/`↓`, disk `R`/`W`, temps) |
+| `action_grid` | `items[]` (`id`, `label`, `icon?`, `color?`)                                                                                                     | Touch button grid (paginated on client)                         |
+| `text`        | `label`, `body`, `level?`                                                                                                                        | Status line, alert, or pushed note                              |
+| `empty`       | `id`                                                                                                                                             | Deliberately blank slot preserving template geometry            |
+| `clock`       | *(rendered locally on client)*                                                                                                                   | Offline/standby clock (zero network traffic)                    |
 
 ## 7. Local Push API (`127.0.0.1:9090`, no TLS)
 

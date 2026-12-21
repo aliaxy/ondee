@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/aliaxy/ondee/server/internal/config"
@@ -102,6 +103,26 @@ func FormatRate(bytesPerSec float64) string {
 	}
 }
 
+// FormatRateBits formats bytes/second as bits/second (Kbps, Mbps, Gbps).
+func FormatRateBits(bytesPerSec float64) string {
+	bitsPerSec := sanitizeNonNegative(bytesPerSec) * 8.0
+	const (
+		k = 1000.0
+		m = k * 1000.0
+		g = m * 1000.0
+	)
+	switch {
+	case bitsPerSec >= g:
+		return fmt.Sprintf("%.1f Gbps", bitsPerSec/g)
+	case bitsPerSec >= m:
+		return fmt.Sprintf("%.1f Mbps", bitsPerSec/m)
+	case bitsPerSec >= k:
+		return fmt.Sprintf("%.0f Kbps", math.Round(bitsPerSec/k))
+	default:
+		return "0 Kbps"
+	}
+}
+
 // WidgetsDigest hashes the canonical JSON serialization of widgets for diff-only checks.
 func WidgetsDigest(widgets []protocol.Widget) ([32]byte, error) {
 	b, err := json.Marshal(widgets)
@@ -147,6 +168,8 @@ func buildSlotWidget(
 		return buildRAMWidget(id, slot, snap, hist, th.RAM)
 	case config.MetricNet:
 		return buildNetWidget(id, slot, snap, hist)
+	case config.MetricDisk:
+		return buildDiskWidget(id, slot, snap, hist, th.RAM)
 	case config.MetricDiskIO:
 		return buildDiskIOWidget(id, slot, snap, hist)
 	case config.MetricDiskSpace:
@@ -175,9 +198,10 @@ func buildCPUWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 		Label:    label,
 		Value:    fmt.Sprintf("%.0f", pct),
 		Unit:     "%",
-		Sub:      formatCPUSub(snap),
+		Sub:      formatCPUSub(snap, slot.Fields),
 		Progress: &prog,
 		Level:    levelFor(pct, th),
+		Color:    slot.Color,
 	}
 	if w.Kind == protocol.WidgetKindSparkline {
 		w.Series = hist.CPU
@@ -198,9 +222,10 @@ func buildGPUWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 		Label:    label,
 		Value:    fmt.Sprintf("%.0f", pct),
 		Unit:     "%",
-		Sub:      formatGPUSub(snap),
+		Sub:      formatGPUSub(snap, slot.Fields),
 		Progress: &prog,
 		Level:    levelFor(pct, th),
+		Color:    slot.Color,
 	}
 	if w.Kind == protocol.WidgetKindSparkline {
 		w.Series = hist.GPU
@@ -217,15 +242,36 @@ func buildRAMWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 	prog := ramPct / 100.0
 	usedGB := math.Round(snap.RAMUsedGB*10) / 10
 	totalGB := math.Round(snap.RAMTotalGB*10) / 10
+	freeGB := math.Round(max(snap.RAMTotalGB-snap.RAMUsedGB, 0)*10) / 10
+
+	val := fmt.Sprintf("%.1f", usedGB)
+	unit := "GB"
+	if slot.Unit == "pct" {
+		val = fmt.Sprintf("%.0f", ramPct)
+		unit = "%"
+	}
+
+	var parts []string
+	if hasField(slot.Fields, "used_total", []string{"used_total"}) {
+		parts = append(parts, fmt.Sprintf("%.1f/%.0f GB", usedGB, math.Round(totalGB)))
+	}
+	if hasField(slot.Fields, "free", []string{"used_total"}) {
+		parts = append(parts, fmt.Sprintf("%.1fG free", freeGB))
+	}
+	if hasField(slot.Fields, "pct", []string{"used_total"}) && slot.Unit != "pct" {
+		parts = append(parts, fmt.Sprintf("%.0f%%", ramPct))
+	}
+
 	w := protocol.Widget{
 		ID:       id,
 		Kind:     singleWidgetKind(slot.Style),
 		Label:    label,
-		Value:    fmt.Sprintf("%.1f", usedGB),
-		Unit:     "GB",
-		Sub:      fmt.Sprintf("%.1f / %.0f GB", usedGB, math.Round(totalGB)),
+		Value:    val,
+		Unit:     unit,
+		Sub:      strings.Join(parts, " · "),
 		Progress: &prog,
 		Level:    levelFor(ramPct, th),
+		Color:    slot.Color,
 	}
 	if w.Kind == protocol.WidgetKindSparkline {
 		w.Series = hist.RAM
@@ -242,15 +288,20 @@ func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 	if slot.Style == config.SlotStyleStatPair {
 		kind = protocol.WidgetKindStatPair
 	}
+	fmtFn := FormatRate
+	if slot.Unit == "bits" {
+		fmtFn = FormatRateBits
+	}
 	// Upload (↑) on top, Download (↓) on bottom.
 	w := protocol.Widget{
 		ID:     id,
 		Kind:   kind,
 		Label:  label,
+		Color:  slot.Color,
 		ALabel: "↑",
-		AValue: FormatRate(snap.NetTxBytesPS),
+		AValue: fmtFn(snap.NetTxBytesPS),
 		BLabel: "↓",
-		BValue: FormatRate(snap.NetRxBytesPS),
+		BValue: fmtFn(snap.NetRxBytesPS),
 	}
 	if kind == protocol.WidgetKindSparkline {
 		w.Series = hist.NetTx
@@ -259,8 +310,72 @@ func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 	return w
 }
 
+func buildDiskWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, hist *HistorySnapshot, th config.Threshold) protocol.Widget {
+	fields := slot.Fields
+	if len(fields) == 0 {
+		fields = []string{"space", "io"}
+	}
+	wantSpace := slices.Contains(fields, "space")
+	wantIO := slices.Contains(fields, "io")
+
+	if !wantSpace && wantIO {
+		return buildDiskIOWidget(id, slot, snap, hist)
+	}
+
+	label := slotLabel(slot.Label, "DISK")
+	if snap == nil || snap.DiskPercent == nil || snap.DiskTotalGB == nil {
+		if wantIO && snap != nil && (snap.DiskReadBytesPS != nil || snap.DiskWriteBytesPS != nil) {
+			return buildDiskIOWidget(id, slot, snap, hist)
+		}
+		return unavailableWidget(id, label)
+	}
+
+	pct := math.Round(clampPercent(*snap.DiskPercent))
+	prog := pct / 100.0
+	var usedGB float64
+	if snap.DiskUsedGB != nil {
+		usedGB = *snap.DiskUsedGB
+	}
+	totalGB := *snap.DiskTotalGB
+
+	var parts []string
+	parts = append(parts, fmt.Sprintf("%.0f/%.0f GB", math.Round(usedGB), math.Round(totalGB)))
+	if wantIO && (snap.DiskReadBytesPS != nil || snap.DiskWriteBytesPS != nil) {
+		var r, wr float64
+		if snap.DiskReadBytesPS != nil {
+			r = *snap.DiskReadBytesPS
+		}
+		if snap.DiskWriteBytesPS != nil {
+			wr = *snap.DiskWriteBytesPS
+		}
+		parts = append(parts, fmt.Sprintf("R %s · W %s", FormatRate(r), FormatRate(wr)))
+	}
+
+	kind := singleWidgetKind(slot.Style)
+	w := protocol.Widget{
+		ID:       id,
+		Kind:     kind,
+		Label:    label,
+		Value:    fmt.Sprintf("%.0f", pct),
+		Unit:     "%",
+		Sub:      strings.Join(parts, " · "),
+		Progress: &prog,
+		Level:    levelFor(pct, th),
+		Color:    slot.Color,
+	}
+	if kind == protocol.WidgetKindSparkline {
+		if wantIO && len(hist.DiskRead) > 0 {
+			w.Series = hist.DiskRead
+			w.SeriesB = hist.DiskWrite
+		} else {
+			w.Series = hist.DiskSpace
+		}
+	}
+	return w
+}
+
 func buildDiskIOWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, hist *HistorySnapshot) protocol.Widget {
-	label := slotLabel(slot.Label, "DISK I/O")
+	label := slotLabel(slot.Label, "DISK")
 	if snap == nil || (snap.DiskReadBytesPS == nil && snap.DiskWriteBytesPS == nil) {
 		return unavailableWidget(id, label)
 	}
@@ -279,6 +394,7 @@ func buildDiskIOWidget(id string, slot *config.MonitorSlot, snap *platform.Snaps
 		ID:     id,
 		Kind:   kind,
 		Label:  label,
+		Color:  slot.Color,
 		ALabel: "R",
 		AValue: FormatRate(readPS),
 		BLabel: "W",
@@ -292,31 +408,9 @@ func buildDiskIOWidget(id string, slot *config.MonitorSlot, snap *platform.Snaps
 }
 
 func buildDiskSpaceWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, hist *HistorySnapshot, th config.Threshold) protocol.Widget {
-	label := slotLabel(slot.Label, "DISK")
-	if snap == nil || snap.DiskPercent == nil || snap.DiskTotalGB == nil {
-		return unavailableWidget(id, label)
-	}
-	pct := math.Round(clampPercent(*snap.DiskPercent))
-	prog := pct / 100.0
-	var usedGB float64
-	if snap.DiskUsedGB != nil {
-		usedGB = *snap.DiskUsedGB
-	}
-	totalGB := *snap.DiskTotalGB
-	w := protocol.Widget{
-		ID:       id,
-		Kind:     singleWidgetKind(slot.Style),
-		Label:    label,
-		Value:    fmt.Sprintf("%.0f", pct),
-		Unit:     "%",
-		Sub:      fmt.Sprintf("%.0f / %.0f GB", math.Round(usedGB), math.Round(totalGB)),
-		Progress: &prog,
-		Level:    levelFor(pct, th),
-	}
-	if w.Kind == protocol.WidgetKindSparkline {
-		w.Series = hist.DiskSpace
-	}
-	return w
+	cp := *slot
+	cp.Fields = []string{"space"}
+	return buildDiskWidget(id, &cp, snap, hist, th)
 }
 
 func buildBatteryWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, hist *HistorySnapshot) protocol.Widget {
@@ -332,13 +426,18 @@ func buildBatteryWidget(id string, slot *config.MonitorSlot, snap *platform.Snap
 	} else if pct <= 30 {
 		level = protocol.LevelWarn
 	}
-	sub := "Battery"
-	if snap.BatteryCharging != nil && *snap.BatteryCharging {
-		if pct >= 100 {
-			sub = "Charged"
-		} else {
-			sub = "Charging"
+	sub := ""
+	if hasField(slot.Fields, "status", []string{"status"}) {
+		sub = "Battery"
+		if snap.BatteryCharging != nil && *snap.BatteryCharging {
+			if pct >= 100 {
+				sub = "Charged"
+			} else {
+				sub = "Charging"
+			}
 		}
+	}
+	if snap.BatteryCharging != nil && *snap.BatteryCharging {
 		level = protocol.LevelOK
 	}
 	w := protocol.Widget{
@@ -350,6 +449,7 @@ func buildBatteryWidget(id string, slot *config.MonitorSlot, snap *platform.Snap
 		Sub:      sub,
 		Progress: &prog,
 		Level:    level,
+		Color:    slot.Color,
 	}
 	if w.Kind == protocol.WidgetKindSparkline {
 		w.Series = hist.Battery
@@ -413,35 +513,53 @@ func buildTempsWidget(id string, slot *config.MonitorSlot, snap *platform.Snapsh
 	}
 }
 
-func formatCPUSub(snap *platform.Snapshot) string {
+func hasField(fields []string, target string, defaults []string) bool {
+	if len(fields) == 0 {
+		return slices.Contains(defaults, target)
+	}
+	return slices.Contains(fields, target)
+}
+
+func formatCPUSub(snap *platform.Snapshot, fields []string) string {
+	defs := []string{"temp", "clock", "power"}
 	var parts []string
-	if snap.CPUTempC != nil {
+	if hasField(fields, "temp", defs) && snap.CPUTempC != nil {
 		parts = append(parts, fmt.Sprintf("%.0f°C", math.Round(*snap.CPUTempC)))
 	}
-	if snap.CPUClockMHz != nil && *snap.CPUClockMHz > 0 {
+	if hasField(fields, "clock", defs) && snap.CPUClockMHz != nil && *snap.CPUClockMHz > 0 {
 		parts = append(parts, formatClock(*snap.CPUClockMHz))
 	}
-	if snap.CPUPowerW != nil && *snap.CPUPowerW > 0 {
+	if hasField(fields, "power", defs) && snap.CPUPowerW != nil && *snap.CPUPowerW > 0 {
 		parts = append(parts, fmt.Sprintf("%.0fW", math.Round(*snap.CPUPowerW)))
+	}
+	if hasField(fields, "fan", defs) && snap.FanRPM != nil && *snap.FanRPM > 0 {
+		parts = append(parts, fmt.Sprintf("%.0f RPM", math.Round(*snap.FanRPM)))
 	}
 	return strings.Join(parts, " · ")
 }
 
-func formatGPUSub(snap *platform.Snapshot) string {
+func formatGPUSub(snap *platform.Snapshot, fields []string) string {
+	defs := []string{"temp", "vram", "power"}
 	var parts []string
-	if snap.GPUTempC != nil {
+	if hasField(fields, "temp", defs) && snap.GPUTempC != nil {
 		parts = append(parts, fmt.Sprintf("%.0f°C", math.Round(*snap.GPUTempC)))
 	}
-	switch {
-	case snap.VRAMUsedGB != nil && snap.VRAMTotalGB != nil && *snap.VRAMTotalGB > 0:
-		parts = append(parts, fmt.Sprintf("%.1f/%.0f GB", *snap.VRAMUsedGB, math.Round(*snap.VRAMTotalGB)))
-	case snap.VRAMUsedGB != nil && *snap.VRAMUsedGB > 0:
-		parts = append(parts, fmt.Sprintf("%.1f GB", *snap.VRAMUsedGB))
+	if hasField(fields, "vram", defs) {
+		switch {
+		case snap.VRAMUsedGB != nil && snap.VRAMTotalGB != nil && *snap.VRAMTotalGB > 0:
+			parts = append(parts, fmt.Sprintf("%.1f/%.0f GB", *snap.VRAMUsedGB, math.Round(*snap.VRAMTotalGB)))
+		case snap.VRAMUsedGB != nil && *snap.VRAMUsedGB > 0:
+			parts = append(parts, fmt.Sprintf("%.1f GB", *snap.VRAMUsedGB))
+		}
 	}
-	if snap.GPUPowerW != nil && *snap.GPUPowerW > 0 {
+	if hasField(fields, "power", defs) && snap.GPUPowerW != nil && *snap.GPUPowerW > 0 {
 		parts = append(parts, fmt.Sprintf("%.0fW", math.Round(*snap.GPUPowerW)))
-	} else if snap.GPUClockMHz != nil && *snap.GPUClockMHz > 0 {
+	}
+	if hasField(fields, "clock", defs) && snap.GPUClockMHz != nil && *snap.GPUClockMHz > 0 {
 		parts = append(parts, formatClock(*snap.GPUClockMHz))
+	}
+	if hasField(fields, "fan", defs) && snap.GPUFanPct != nil {
+		parts = append(parts, fmt.Sprintf("Fan %.0f%%", math.Round(*snap.GPUFanPct)))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -454,10 +572,14 @@ func formatClock(mhz float64) string {
 }
 
 func singleWidgetKind(style string) string {
-	if style == config.SlotStyleMetric {
+	switch style {
+	case config.SlotStyleMetric:
 		return protocol.WidgetKindMetric
+	case config.SlotStyleRing:
+		return protocol.WidgetKindRing
+	default:
+		return protocol.WidgetKindSparkline
 	}
-	return protocol.WidgetKindSparkline
 }
 
 func slotLabel(custom, fallback string) string {

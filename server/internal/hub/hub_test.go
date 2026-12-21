@@ -297,4 +297,35 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	if tmpW.AValue != "58°C" || tmpW.BValue != "67°C" {
 		t.Fatalf("unexpected temps widget: %+v", tmpW)
 	}
+
+	// Verify ring style, selective fields, RAM pct unit, NET bits (Mbps), and unified disk card.
+	cfg2 := config.Default()
+	cfg2.Monitor.Pages = []config.MonitorPage{
+		{
+			ID:       "custom",
+			Template: config.TemplateGrid2x2,
+			Slots: []config.MonitorSlot{
+				{Metric: config.MetricCPU, Style: config.SlotStyleRing, Fields: []string{"temp", "fan"}, Color: "#34D399"},
+				{Metric: config.MetricRAM, Style: config.SlotStyleRing, Fields: []string{"free"}, Unit: "pct"},
+				{Metric: config.MetricNet, Style: config.SlotStyleStatPair, Unit: "bits"},
+				{Metric: config.MetricDisk, Style: config.SlotStyleMetric, Fields: []string{"space", "io"}},
+			},
+		},
+	}
+	pages2, _ := BuildFramePages(snap, &histSnap, &cfg2, nil)
+	if pages2[0].Widgets[0].Kind != protocol.WidgetKindRing || pages2[0].Widgets[0].Color != "#34D399" {
+		t.Fatalf("expected ring CPU widget with custom color, got %+v", pages2[0].Widgets[0])
+	}
+	if !strings.Contains(pages2[0].Widgets[0].Sub, "58°C") || !strings.Contains(pages2[0].Widgets[0].Sub, "1350 RPM") || strings.Contains(pages2[0].Widgets[0].Sub, "42W") {
+		t.Fatalf("expected CPU sub respecting selected fields [temp, fan], got %q", pages2[0].Widgets[0].Sub)
+	}
+	if pages2[0].Widgets[1].Value != "50" || pages2[0].Widgets[1].Unit != "%" || !strings.Contains(pages2[0].Widgets[1].Sub, "16.0G free") {
+		t.Fatalf("expected RAM pct primary + free sub, got %+v", pages2[0].Widgets[1])
+	}
+	if !strings.Contains(pages2[0].Widgets[2].AValue, "Mbps") || !strings.Contains(pages2[0].Widgets[2].BValue, "Mbps") {
+		t.Fatalf("expected Mbps net unit, got %+v", pages2[0].Widgets[2])
+	}
+	if !strings.Contains(pages2[0].Widgets[3].Sub, "240/500 GB") || !strings.Contains(pages2[0].Widgets[3].Sub, "R 12.0 MB/s") {
+		t.Fatalf("expected unified disk sub with space + io, got %+v", pages2[0].Widgets[3].Sub)
+	}
 }

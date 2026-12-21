@@ -111,6 +111,12 @@ func (a *App) handleAdminStatus(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 
+	lanAddrs := detectLANAddrs()
+	lanIPs := make([]string, len(lanAddrs))
+	for i := range lanAddrs {
+		lanIPs[i] = lanAddrs[i].IP
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":                a.version,
 		"host_id":                a.state.HostID(),
@@ -120,7 +126,8 @@ func (a *App) handleAdminStatus(w http.ResponseWriter, _ *http.Request) {
 		"console_addr":           a.adminAddr,
 		"tls_addr":               a.tlsAddr,
 		"udp_port":               cfg.UDPPort,
-		"lan_ips":                detectLANIPv4s(),
+		"lan_ips":                lanIPs,
+		"lan_addrs":              lanAddrs,
 		"fingerprint":            a.tlsID.Fingerprint,
 		"connected_clients":      total,
 		"active_metrics_clients": active,
@@ -343,6 +350,11 @@ func (a *App) handleConsoleDiagnostics(w http.ResponseWriter, _ *http.Request) {
 	if sources == nil {
 		sources = []platform.SensorSourceStatus{}
 	}
+	lanAddrs := detectLANAddrs()
+	lanIPs := make([]string, len(lanAddrs))
+	for i := range lanAddrs {
+		lanIPs[i] = lanAddrs[i].IP
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":                a.version,
 		"go_version":             runtime.Version(),
@@ -352,7 +364,8 @@ func (a *App) handleConsoleDiagnostics(w http.ResponseWriter, _ *http.Request) {
 		"log_path":               filepath.Join(a.configDir, instance.DefaultLogFileName),
 		"lhm_url":                cfg.Windows.LHMURL,
 		"uptime_sec":             int64(time.Since(a.startedAt).Seconds()),
-		"lan_ips":                detectLANIPv4s(),
+		"lan_ips":                lanIPs,
+		"lan_addrs":              lanAddrs,
 		"connected_clients":      total,
 		"active_metrics_clients": active,
 		"sources":                sources,
@@ -430,12 +443,18 @@ func readBoundedLogTail(dir, name string, maxLines int) (lines []string, exists 
 	return parts, true, nil
 }
 
-func detectLANIPv4s() []string {
+type lanAddrEntry struct {
+	IP    string `json:"ip"`
+	Label string `json:"label"`
+}
+
+func detectLANAddrs() []lanAddrEntry {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return []string{}
+		return []lanAddrEntry{}
 	}
-	var ips []string
+	var out []lanAddrEntry
+	seen := make(map[string]struct{})
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
@@ -450,17 +469,57 @@ func detectLANIPv4s() []string {
 				continue
 			}
 			v4 := ipNet.IP.To4()
-			if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() {
+			if v4 == nil {
+				continue
+			}
+			label, keep := classifyReachableIPv4(iface.Name, v4)
+			if !keep {
 				continue
 			}
 			s := v4.String()
-			if !slices.Contains(ips, s) {
-				ips = append(ips, s)
+			if _, dup := seen[s]; dup {
+				continue
 			}
+			seen[s] = struct{}{}
+			out = append(out, lanAddrEntry{IP: s, Label: label})
 		}
 	}
-	if ips == nil {
-		return []string{}
+	// Put primary LAN addresses before Tailscale overlays.
+	slices.SortStableFunc(out, func(a, b lanAddrEntry) int {
+		if a.Label == b.Label {
+			return 0
+		}
+		if a.Label == "LAN" {
+			return -1
+		}
+		return 1
+	})
+	if out == nil {
+		return []lanAddrEntry{}
 	}
-	return ips
+	return out
+}
+
+func classifyReachableIPv4(ifaceName string, v4 net.IP) (label string, keep bool) {
+	if len(v4) != net.IPv4len || v4.IsLoopback() || v4.IsLinkLocalUnicast() || v4.IsMulticast() || v4.IsUnspecified() {
+		return "", false
+	}
+	// Reject RFC 2544 benchmark / proxy fake-IP TUN range (198.18.0.0/15, used by Surge/Clash/mihomo).
+	if v4[0] == 198 && (v4[1] == 18 || v4[1] == 19) {
+		return "", false
+	}
+	// Tailscale CGNAT overlay (100.64.0.0/10) is useful for cross-subnet manual pairing even on utun*.
+	if v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+		return "Tailscale", true
+	}
+	lower := strings.ToLower(strings.TrimSpace(ifaceName))
+	for _, skip := range []string{
+		"utun", "awdl", "llw", "bridge", "gif", "stf", "anpi", "ap",
+		"docker", "veth", "br-", "virbr", "vmnet", "vboxnet", "vethernet", "wsl", "hyper-v",
+	} {
+		if strings.HasPrefix(lower, skip) || strings.Contains(lower, "vethernet") || strings.Contains(lower, "wsl") {
+			return "", false
+		}
+	}
+	return "LAN", true
 }

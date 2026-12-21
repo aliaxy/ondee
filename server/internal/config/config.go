@@ -53,19 +53,27 @@ const (
 	MetricGPU       = "gpu"
 	MetricRAM       = "ram"
 	MetricNet       = "net"
-	MetricDiskIO    = "disk_io"
-	MetricDiskSpace = "disk_space"
+	MetricDisk      = "disk"
 	MetricBattery   = "battery"
-	MetricPowerFan  = "power_fan"
-	MetricTemps     = "temps"
+	MetricDiskIO    = "disk_io"    // legacy alias normalized to disk + fields:["io"]
+	MetricDiskSpace = "disk_space" // legacy alias normalized to disk + fields:["space"]
+	MetricPowerFan  = "power_fan"  // legacy compatibility
+	MetricTemps     = "temps"      // legacy compatibility
 )
 
 // Monitor card visual styles supported in MonitorSlot.Style.
 const (
 	SlotStyleSparkline = "sparkline"
+	SlotStyleRing      = "ring"
 	SlotStyleMetric    = "metric"
 	SlotStyleStatPair  = "stat_pair"
 )
+
+// LauncherGridConfig configures the panel launcher grid dimensions (cols x rows).
+type LauncherGridConfig struct {
+	Cols int `yaml:"cols,omitempty" json:"cols,omitempty"`
+	Rows int `yaml:"rows,omitempty" json:"rows,omitempty"`
+}
 
 // Monitor page layout templates.
 const (
@@ -104,9 +112,12 @@ type Action struct {
 
 // MonitorSlot configures one cell inside a MonitorPage template.
 type MonitorSlot struct {
-	Metric string `yaml:"metric" json:"metric"`
-	Style  string `yaml:"style,omitempty" json:"style,omitempty"`
-	Label  string `yaml:"label,omitempty" json:"label,omitempty"`
+	Metric string   `yaml:"metric" json:"metric"`
+	Style  string   `yaml:"style,omitempty" json:"style,omitempty"`
+	Label  string   `yaml:"label,omitempty" json:"label,omitempty"`
+	Fields []string `yaml:"fields,omitempty" json:"fields,omitempty"`
+	Unit   string   `yaml:"unit,omitempty" json:"unit,omitempty"`
+	Color  string   `yaml:"color,omitempty" json:"color,omitempty"`
 }
 
 // MonitorPage defines one template-based telemetry page on connected panels.
@@ -135,16 +146,17 @@ type WindowsConfig struct {
 
 // Config is the user-editable server configuration persisted in config.yaml.
 type Config struct {
-	HostName   string        `yaml:"host_name" json:"host_name"`
-	AdminAddr  string        `yaml:"admin_addr" json:"admin_addr"`
-	TLSAddr    string        `yaml:"tls_addr" json:"tls_addr"`
-	UDPPort    int           `yaml:"udp_port" json:"udp_port"`
-	IntervalMS int           `yaml:"interval_ms" json:"interval_ms"`
-	Thresholds Thresholds    `yaml:"thresholds" json:"thresholds"`
-	Monitor    MonitorConfig `yaml:"monitor,omitempty" json:"monitor"`
-	Actions    []Action      `yaml:"actions" json:"actions"`
-	UI         UIConfig      `yaml:"ui,omitempty" json:"ui"`
-	Windows    WindowsConfig `yaml:"windows,omitempty" json:"windows,omitzero"`
+	HostName   string             `yaml:"host_name" json:"host_name"`
+	AdminAddr  string             `yaml:"admin_addr" json:"admin_addr"`
+	TLSAddr    string             `yaml:"tls_addr" json:"tls_addr"`
+	UDPPort    int                `yaml:"udp_port" json:"udp_port"`
+	IntervalMS int                `yaml:"interval_ms" json:"interval_ms"`
+	Thresholds Thresholds         `yaml:"thresholds" json:"thresholds"`
+	Monitor    MonitorConfig      `yaml:"monitor,omitempty" json:"monitor"`
+	Launcher   LauncherGridConfig `yaml:"launcher,omitempty" json:"launcher"`
+	Actions    []Action           `yaml:"actions" json:"actions"`
+	UI         UIConfig           `yaml:"ui,omitempty" json:"ui"`
+	Windows    WindowsConfig      `yaml:"windows,omitempty" json:"windows,omitzero"`
 }
 
 // TemplateSlotCount returns the fixed slot capacity for a monitor template, or 0 if invalid.
@@ -172,10 +184,10 @@ func DefaultMonitorConfig() MonitorConfig {
 				Title:    "Overview",
 				Template: TemplateGrid2x2,
 				Slots: []MonitorSlot{
-					{Metric: MetricCPU, Style: SlotStyleSparkline},
-					{Metric: MetricGPU, Style: SlotStyleSparkline},
-					{Metric: MetricRAM, Style: SlotStyleSparkline},
-					{Metric: MetricNet, Style: SlotStyleSparkline},
+					{Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "power"}},
+					{Metric: MetricGPU, Style: SlotStyleSparkline, Fields: []string{"temp", "vram", "power"}},
+					{Metric: MetricRAM, Style: SlotStyleSparkline, Fields: []string{"used_total"}, Unit: "gb"},
+					{Metric: MetricNet, Style: SlotStyleSparkline, Unit: "bytes"},
 				},
 			},
 		},
@@ -199,8 +211,9 @@ func Default() Config {
 			GPU: Threshold{Warn: 75, Crit: 90},
 			RAM: Threshold{Warn: 80, Crit: 92},
 		},
-		Monitor: DefaultMonitorConfig(),
-		Actions: []Action{},
+		Monitor:  DefaultMonitorConfig(),
+		Launcher: LauncherGridConfig{Cols: 4, Rows: 2},
+		Actions:  []Action{},
 		UI: UIConfig{
 			Lang:  "zh",
 			Theme: "dark",
@@ -280,10 +293,12 @@ func (c *Config) Normalize() {
 				}
 			}
 			for j := range p.Slots {
-				p.Slots[j].Metric = strings.TrimSpace(p.Slots[j].Metric)
-				p.Slots[j].Style = normalizeSlotStyle(p.Slots[j].Metric, p.Slots[j].Style)
+				normalizeMonitorSlot(&p.Slots[j])
 			}
 		}
+	}
+	if c.Launcher.Cols == 0 && c.Launcher.Rows == 0 {
+		c.Launcher = def.Launcher
 	}
 	if strings.TrimSpace(c.UI.Lang) == "" {
 		c.UI.Lang = def.UI.Lang
@@ -325,6 +340,9 @@ func (c *Config) Validate() error {
 	if err := validateMonitorConfig(&c.Monitor); err != nil {
 		return err
 	}
+	if err := validateLauncherGrid(&c.Launcher); err != nil {
+		return err
+	}
 	if err := validateUIConfig(&c.UI); err != nil {
 		return err
 	}
@@ -362,7 +380,12 @@ func (c *Config) Clone() Config {
 		out.Monitor.Pages = make([]MonitorPage, len(c.Monitor.Pages))
 		for i := range c.Monitor.Pages {
 			p := c.Monitor.Pages[i]
-			p.Slots = slices.Clone(p.Slots)
+			p.Slots = make([]MonitorSlot, len(c.Monitor.Pages[i].Slots))
+			for j := range c.Monitor.Pages[i].Slots {
+				sl := c.Monitor.Pages[i].Slots[j]
+				sl.Fields = slices.Clone(sl.Fields)
+				p.Slots[j] = sl
+			}
 			out.Monitor.Pages[i] = p
 		}
 	} else {
@@ -494,15 +517,78 @@ func isValidActionKind(kind string) bool {
 
 func isValidMetricKey(metric string) bool {
 	switch metric {
-	case MetricEmpty, MetricCPU, MetricGPU, MetricRAM, MetricNet,
-		MetricDiskIO, MetricDiskSpace, MetricBattery, MetricPowerFan, MetricTemps:
+	case MetricEmpty, MetricCPU, MetricGPU, MetricRAM, MetricNet, MetricDisk, MetricBattery,
+		MetricDiskIO, MetricDiskSpace, MetricPowerFan, MetricTemps:
 		return true
 	default:
 		return false
 	}
 }
 
-func normalizeSlotStyle(metric, style string) string {
+func normalizeMonitorSlot(sl *MonitorSlot) {
+	sl.Metric = strings.TrimSpace(sl.Metric)
+	sl.Label = strings.TrimSpace(sl.Label)
+	sl.Unit = strings.TrimSpace(sl.Unit)
+	sl.Color = strings.TrimSpace(sl.Color)
+
+	// Migrate legacy disk_io / disk_space slots into the unified disk card.
+	switch sl.Metric {
+	case MetricDiskIO:
+		sl.Metric = MetricDisk
+		if len(sl.Fields) == 0 {
+			sl.Fields = []string{"io"}
+		}
+	case MetricDiskSpace:
+		sl.Metric = MetricDisk
+		if len(sl.Fields) == 0 {
+			sl.Fields = []string{"space"}
+		}
+	}
+
+	sl.Style = normalizeSlotStyle(sl.Metric, sl.Style, sl.Fields)
+	if sl.Metric == MetricEmpty {
+		sl.Fields = nil
+		sl.Unit = ""
+		sl.Color = ""
+		return
+	}
+	if len(sl.Fields) == 0 {
+		sl.Fields = defaultSlotFields(sl.Metric)
+	}
+	if sl.Unit == "" {
+		sl.Unit = defaultSlotUnit(sl.Metric)
+	}
+}
+
+func defaultSlotFields(metric string) []string {
+	switch metric {
+	case MetricCPU:
+		return []string{"temp", "clock", "power"}
+	case MetricGPU:
+		return []string{"temp", "vram", "power"}
+	case MetricRAM:
+		return []string{"used_total"}
+	case MetricDisk:
+		return []string{"space", "io"}
+	case MetricBattery:
+		return []string{"status"}
+	default:
+		return nil
+	}
+}
+
+func defaultSlotUnit(metric string) string {
+	switch metric {
+	case MetricRAM:
+		return "gb"
+	case MetricNet:
+		return "bytes"
+	default:
+		return ""
+	}
+}
+
+func normalizeSlotStyle(metric, style string, fields []string) string {
 	if metric == MetricEmpty {
 		return ""
 	}
@@ -510,17 +596,38 @@ func normalizeSlotStyle(metric, style string) string {
 	switch metric {
 	case MetricPowerFan, MetricTemps:
 		return SlotStyleStatPair
-	case MetricNet, MetricDiskIO:
+	case MetricNet:
 		if s == SlotStyleStatPair {
 			return SlotStyleStatPair
 		}
 		return SlotStyleSparkline
+	case MetricDisk:
+		if len(fields) == 1 && fields[0] == "io" {
+			if s == SlotStyleStatPair {
+				return SlotStyleStatPair
+			}
+			return SlotStyleSparkline
+		}
+		if s == SlotStyleMetric || s == SlotStyleRing || s == SlotStyleStatPair {
+			return s
+		}
+		return SlotStyleSparkline
 	default:
-		if s == SlotStyleMetric {
-			return SlotStyleMetric
+		if s == SlotStyleMetric || s == SlotStyleRing {
+			return s
 		}
 		return SlotStyleSparkline
 	}
+}
+
+func validateLauncherGrid(l *LauncherGridConfig) error {
+	if l.Cols == 0 && l.Rows == 0 {
+		return nil
+	}
+	if l.Cols < 2 || l.Cols > 6 || l.Rows < 1 || l.Rows > 4 {
+		return fmt.Errorf("%w: launcher grid %dx%d out of safe range (cols 2..6, rows 1..4)", ErrInvalidConfig, l.Cols, l.Rows)
+	}
+	return nil
 }
 
 func validateMonitorConfig(m *MonitorConfig) error {
@@ -552,7 +659,7 @@ func validateMonitorConfig(m *MonitorConfig) error {
 			if !isValidMetricKey(sl.Metric) {
 				return fmt.Errorf("%w: monitor.pages[%d].slots[%d] unknown metric %q", ErrInvalidConfig, i, j, sl.Metric)
 			}
-			if sl.Style != "" && sl.Style != SlotStyleSparkline && sl.Style != SlotStyleMetric && sl.Style != SlotStyleStatPair {
+			if sl.Style != "" && sl.Style != SlotStyleSparkline && sl.Style != SlotStyleRing && sl.Style != SlotStyleMetric && sl.Style != SlotStyleStatPair {
 				return fmt.Errorf("%w: monitor.pages[%d].slots[%d] invalid style %q", ErrInvalidConfig, i, j, sl.Style)
 			}
 		}

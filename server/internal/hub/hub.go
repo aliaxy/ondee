@@ -550,6 +550,10 @@ func (h *Hub) marshalLayoutLocked() ([]byte, error) {
 			Name: h.cfg.HostName,
 			OS:   runtime.GOOS,
 		},
+		Launcher: &protocol.LauncherGrid{
+			Cols: h.cfg.Launcher.Cols,
+			Rows: h.cfg.Launcher.Rows,
+		},
 		Actions: actions,
 	})
 }

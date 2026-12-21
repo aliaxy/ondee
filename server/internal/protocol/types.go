@@ -22,6 +22,7 @@ const (
 // Widget primitive kind constants.
 const (
 	WidgetKindMetric     = "metric"
+	WidgetKindRing       = "ring"
 	WidgetKindSparkline  = "sparkline"
 	WidgetKindStatPair   = "stat_pair"
 	WidgetKindActionGrid = "action_grid"
@@ -135,12 +136,19 @@ type LayoutAction struct {
 	Color string `json:"color,omitempty"`
 }
 
-// LayoutMessage sends host metadata and configured launcher actions to clients.
+// LauncherGrid carries the user-selected launcher grid dimensions (cols x rows).
+type LauncherGrid struct {
+	Cols int `json:"cols"`
+	Rows int `json:"rows"`
+}
+
+// LayoutMessage sends host metadata, optional launcher grid sizing, and configured actions.
 type LayoutMessage struct {
-	Type    string         `json:"type"`
-	Rev     uint64         `json:"rev"`
-	Host    HostInfo       `json:"host"`
-	Actions []LayoutAction `json:"actions"`
+	Type     string         `json:"type"`
+	Rev      uint64         `json:"rev"`
+	Host     HostInfo       `json:"host"`
+	Launcher *LauncherGrid  `json:"launcher,omitempty"`
+	Actions  []LayoutAction `json:"actions"`
 }
 
 // MonitorPageFrame describes one template-arranged monitor page in a FrameMessage.
@@ -170,6 +178,7 @@ type Widget struct {
 	Sub      string         `json:"sub,omitempty"`
 	Progress *float64       `json:"progress,omitempty"`
 	Level    string         `json:"level,omitempty"`
+	Color    string         `json:"color,omitempty"`
 	ALabel   string         `json:"a_label,omitempty"`
 	AValue   string         `json:"a_value,omitempty"`
 	BLabel   string         `json:"b_label,omitempty"`
@@ -205,9 +214,9 @@ func (w *Widget) Validate() error {
 	}
 
 	switch w.Kind {
-	case WidgetKindMetric:
+	case WidgetKindMetric, WidgetKindRing:
 		if strings.TrimSpace(w.Value) == "" {
-			return fmt.Errorf("%w: metric requires value", ErrInvalidWidget)
+			return fmt.Errorf("%w: %s requires value", ErrInvalidWidget, w.Kind)
 		}
 	case WidgetKindSparkline:
 		hasSingle := strings.TrimSpace(w.Value) != ""

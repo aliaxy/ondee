@@ -123,6 +123,24 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 	if err := badKind.Validate(); err == nil {
 		t.Fatal("expected invalid action kind to fail validation")
 	}
+
+	// Legacy disk_io/disk_space normalize cleanly into unified disk card, and launcher grid validates.
+	legacy := cfg.Clone()
+	legacy.Launcher = LauncherGridConfig{Cols: 3, Rows: 3}
+	legacy.Monitor.Pages[0].Slots[0] = MonitorSlot{Metric: MetricDiskIO, Style: SlotStyleSparkline}
+	legacy.Monitor.Pages[0].Slots[1] = MonitorSlot{Metric: MetricCPU, Style: SlotStyleRing, Fields: []string{"temp", "fan"}, Color: "#34D399"}
+	legacy.Normalize()
+	if legacy.Monitor.Pages[0].Slots[0].Metric != MetricDisk {
+		t.Fatalf("expected legacy disk_io normalized to disk, got %+v", legacy.Monitor.Pages[0].Slots[0])
+	}
+	if err := legacy.Validate(); err != nil {
+		t.Fatalf("expected ring + 3x3 launcher config valid: %v", err)
+	}
+	badGrid := cfg.Clone()
+	badGrid.Launcher = LauncherGridConfig{Cols: 9, Rows: 9}
+	if err := badGrid.Validate(); err == nil {
+		t.Fatal("expected 9x9 launcher grid to fail validation")
+	}
 }
 
 func TestStateStoreAuthAndRevoke(t *testing.T) {

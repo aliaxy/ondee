@@ -12,6 +12,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -386,5 +387,28 @@ func TestConsolePreviewZeroPollDiagnosticsAndLogs(t *testing.T) {
 	_ = testResp.Body.Close()
 	if len(launcher.launched) != 1 || launcher.launched[0] != "url:https://example.com" {
 		t.Fatalf("unexpected launched actions: %+v", launcher.launched)
+	}
+}
+
+func TestClassifyReachableIPv4FiltersVirtualAndProxyRanges(t *testing.T) {
+	cases := []struct {
+		iface string
+		ip    string
+		want  string
+		keep  bool
+	}{
+		{"en0", "192.168.8.208", "LAN", true},
+		{"utun4", "198.18.0.1", "", false},
+		{"en0", "198.19.255.1", "", false},
+		{"utun5", "100.100.12.34", "Tailscale", true},
+		{"bridge100", "192.168.64.1", "", false},
+		{"vEthernet (WSL)", "172.24.0.1", "", false},
+		{"lo0", "127.0.0.1", "", false},
+	}
+	for _, tc := range cases {
+		lbl, ok := classifyReachableIPv4(tc.iface, net.ParseIP(tc.ip).To4())
+		if ok != tc.keep || lbl != tc.want {
+			t.Errorf("classifyReachableIPv4(%q, %q) = (%q, %v), want (%q, %v)", tc.iface, tc.ip, lbl, ok, tc.want, tc.keep)
+		}
 	}
 }
