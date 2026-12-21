@@ -44,6 +44,7 @@ type Options struct {
 type App struct {
 	configDir string
 	version   string
+	startedAt time.Time
 	logger    *slog.Logger
 	state     *config.StateStore
 	tlsID     *tlsutil.Identity
@@ -124,6 +125,7 @@ func New(opts Options) (*App, error) {
 	a := &App{
 		configDir: cfgDir,
 		version:   ver,
+		startedAt: time.Now(),
 		logger:    logger,
 		state:     stateStore,
 		tlsID:     tlsID,
@@ -332,7 +334,7 @@ func (a *App) applyPlatformConfig(cfg *config.Config) {
 
 func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) {
 	cur := a.getConfig()
-	// Preserve listener addresses, UDP port & OS-specific settings when omitted by Admin UI form.
+	// Preserve listener addresses and UDP port when omitted by Console UI form.
 	if next.AdminAddr == "" {
 		next.AdminAddr = cur.AdminAddr
 	}
@@ -341,9 +343,6 @@ func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) 
 	}
 	if next.UDPPort == 0 {
 		next.UDPPort = cur.UDPPort
-	}
-	if next.Windows.LHMURL == "" {
-		next.Windows.LHMURL = cur.Windows.LHMURL
 	}
 	next.Normalize()
 	if err := next.Validate(); err != nil {

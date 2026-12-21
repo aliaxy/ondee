@@ -41,10 +41,10 @@ func runPlatform(ctx context.Context, hooks *Hooks) error {
 		}
 
 		statusTitle := formatStatusTitle(hooks.Version, hooks.AdminURL)
-		mStatus := systray.AddMenuItem(statusTitle, "Local dashboard address")
+		mStatus := systray.AddMenuItem(statusTitle, "Local console address")
 		mStatus.Disable()
 
-		mOpen := systray.AddMenuItem("Open ondee", "Open ondee settings in default browser")
+		mOpen := systray.AddMenuItem("Open ondee Console", "Open ondee console in default browser")
 
 		var mAuto *systray.MenuItem
 		if hooks.AutostartSupported {

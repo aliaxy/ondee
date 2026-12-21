@@ -17,11 +17,21 @@ import (
 )
 
 const (
-	clientSendQueueSize = 16
-	clientWriteTimeout  = 5 * time.Second
-	clientReadLimit     = 4096
-	warmupDeltaDelay    = 250 * time.Millisecond
+	clientSendQueueSize  = 16
+	previewSendQueueSize = 4
+	clientWriteTimeout   = 5 * time.Second
+	clientReadLimit      = 4096
+	warmupDeltaDelay     = 250 * time.Millisecond
 )
+
+// PreviewPayload is streamed over loopback SSE to the Web Console live preview
+// only while an overview/monitor tab is actively open.
+type PreviewPayload struct {
+	TS       int64                 `json:"ts"`
+	Snapshot *platform.Snapshot    `json:"snapshot"`
+	History  HistorySnapshot       `json:"history"`
+	Frame    protocol.FrameMessage `json:"frame"`
+}
 
 type clientConn struct {
 	deviceID string
@@ -42,16 +52,18 @@ type Hub struct {
 	onClientsChanged func()
 	onDeviceSeen     func(deviceID string)
 
-	mu            sync.Mutex
-	cfg           config.Config
-	clients       map[*clientConn]struct{}
-	history       *MetricHistory
-	layoutRev     uint64
-	frameRev      uint64
-	lastSnap      *platform.Snapshot
-	lastDigest    [32]byte
-	hasLastDigest bool
-	lastFrameJSON []byte
+	mu              sync.Mutex
+	cfg             config.Config
+	clients         map[*clientConn]struct{}
+	previewSubs     map[chan []byte]struct{}
+	history         *MetricHistory
+	layoutRev       uint64
+	frameRev        uint64
+	lastSnap        *platform.Snapshot
+	lastDigest      [32]byte
+	hasLastDigest   bool
+	lastFrameJSON   []byte
+	lastPreviewJSON []byte
 
 	collectorCancel context.CancelFunc
 	collectorDone   chan struct{}
@@ -84,6 +96,7 @@ func New(
 		onClientsChanged: onClientsChanged,
 		onDeviceSeen:     onDeviceSeen,
 		clients:          make(map[*clientConn]struct{}),
+		previewSubs:      make(map[chan []byte]struct{}),
 		history:          NewMetricHistory(),
 		layoutRev:        1,
 		intervalChanged:  make(chan struct{}, 1),
@@ -101,6 +114,47 @@ func (h *Hub) Stats() (total, activeMetrics int) {
 		}
 	}
 	return total, activeMetrics
+}
+
+// ClientStates returns a map of currently connected deviceID -> active page.
+func (h *Hub) ClientStates() map[string]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make(map[string]string, len(h.clients))
+	for c := range h.clients {
+		out[c.deviceID] = c.page
+	}
+	return out
+}
+
+// SubscribePreview registers an on-demand Web Console live preview subscriber.
+// Telemetry polling starts automatically when needed and stops immediately once
+// all preview subscribers and Android metrics clients disconnect.
+func (h *Hub) SubscribePreview() (ch <-chan []byte, unsub func()) {
+	sub := make(chan []byte, previewSendQueueSize)
+
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		close(sub)
+		return sub, func() {}
+	}
+	h.previewSubs[sub] = struct{}{}
+	if len(h.lastPreviewJSON) > 0 {
+		sub <- h.lastPreviewJSON
+	}
+	h.recomputeCollectorLocked()
+	h.mu.Unlock()
+
+	var once sync.Once
+	return sub, func() {
+		once.Do(func() {
+			h.mu.Lock()
+			delete(h.previewSubs, sub)
+			h.recomputeCollectorLocked()
+			h.mu.Unlock()
+		})
+	}
 }
 
 // UpdateConfig applies a new configuration, broadcasts an updated layout to all
@@ -335,6 +389,7 @@ func (h *Hub) recomputeCollectorLocked() {
 		h.collectorDone = nil
 		h.lastSnap = nil
 		h.lastFrameJSON = nil
+		h.lastPreviewJSON = nil
 		h.hasLastDigest = false
 		h.history.Reset()
 	}
@@ -400,6 +455,29 @@ func (h *Hub) emitFrame(snap *platform.Snapshot) {
 	}
 	histSnap := h.history.Snapshot()
 	pages, widgets := BuildFramePages(h.lastSnap, &histSnap, &h.cfg, pushed)
+	nowUnix := time.Now().Unix()
+
+	if len(h.previewSubs) > 0 {
+		previewBytes, pErr := json.Marshal(PreviewPayload{
+			TS:       nowUnix,
+			Snapshot: h.lastSnap,
+			History:  histSnap,
+			Frame: protocol.FrameMessage{
+				Type:    "frame",
+				Rev:     h.frameRev,
+				TS:      nowUnix,
+				Widgets: widgets,
+				Pages:   pages,
+			},
+		})
+		if pErr == nil {
+			h.lastPreviewJSON = previewBytes
+			for sub := range h.previewSubs {
+				enqueueChan(sub, previewBytes)
+			}
+		}
+	}
+
 	digest, err := FrameDigest(pages, widgets)
 	if err != nil {
 		h.mu.Unlock()
@@ -413,7 +491,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot) {
 	frameBytes, err := json.Marshal(protocol.FrameMessage{
 		Type:    "frame",
 		Rev:     h.frameRev,
-		TS:      time.Now().Unix(),
+		TS:      nowUnix,
 		Widgets: widgets,
 		Pages:   pages,
 	})
@@ -444,7 +522,7 @@ func (h *Hub) currentInterval() time.Duration {
 }
 
 func (h *Hub) metricsClientCountLocked() int {
-	n := 0
+	n := len(h.previewSubs)
 	for c := range h.clients {
 		if c.page == protocol.PageMetrics {
 			n++
@@ -477,16 +555,20 @@ func (h *Hub) marshalLayoutLocked() ([]byte, error) {
 }
 
 func (h *Hub) enqueueLocked(c *clientConn, payload []byte) {
+	enqueueChan(c.send, payload)
+}
+
+func enqueueChan(ch chan []byte, payload []byte) {
 	select {
-	case c.send <- payload:
+	case ch <- payload:
 	default:
 		// Drop oldest stale frame so slow clients never block broadcast.
 		select {
-		case <-c.send:
+		case <-ch:
 		default:
 		}
 		select {
-		case c.send <- payload:
+		case ch <- payload:
 		default:
 		}
 	}

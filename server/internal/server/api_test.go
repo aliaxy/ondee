@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -12,22 +13,30 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/aliaxy/ondee/server/internal/config"
+	"github.com/aliaxy/ondee/server/internal/instance"
 	"github.com/aliaxy/ondee/server/internal/pairing"
 	"github.com/aliaxy/ondee/server/internal/platform"
 	"github.com/aliaxy/ondee/server/internal/protocol"
 )
 
-type stubTestCollector struct{}
+type stubTestCollector struct {
+	calls *atomic.Int64
+}
 
-func (stubTestCollector) Collect(context.Context) (platform.Snapshot, error) {
+func (s stubTestCollector) Collect(context.Context) (platform.Snapshot, error) {
+	if s.calls != nil {
+		s.calls.Add(1)
+	}
 	gpu := 42.0
 	return platform.Snapshot{
 		CPUPercent:   25.0,
@@ -40,6 +49,11 @@ func (stubTestCollector) Collect(context.Context) (platform.Snapshot, error) {
 	}, nil
 }
 func (stubTestCollector) Reset() {}
+func (stubTestCollector) Diagnostics() []platform.SensorSourceStatus {
+	return []platform.SensorSourceStatus{
+		{Key: "cpu", Source: "stub", Available: true},
+	}
+}
 
 type stubTestLauncher struct {
 	launched []string
@@ -259,4 +273,118 @@ func TestEndToEndPairingWSPushActionAndRevoke(t *testing.T) {
 		t.Fatalf("expected 401 after revoke, got err=%v status=%v", err, unauthResp)
 	}
 	_ = unauthResp.Body.Close()
+}
+
+func TestConsolePreviewZeroPollDiagnosticsAndLogs(t *testing.T) {
+	cfgDir := t.TempDir()
+	icons, err := platform.NewIconCache(filepath.Join(cfgDir, "cache", "icons"))
+	if err != nil {
+		t.Fatalf("NewIconCache: %v", err)
+	}
+	var calls atomic.Int64
+	launcher := &stubTestLauncher{}
+	app, err := New(Options{
+		ConfigDir:  cfgDir,
+		DisableUDP: true,
+		Platform: &platform.Provider{
+			Collector: stubTestCollector{calls: &calls},
+			Launcher:  launcher,
+			Autostart: &stubTestAutostart{},
+			Icons:     icons,
+		},
+		ConfigPatch: func(c *config.Config) {
+			c.AdminAddr = "127.0.0.1:0"
+			c.TLSAddr = "127.0.0.1:0"
+			c.UDPPort = 0
+			c.IntervalMS = 250
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := app.Start(t.Context(), true); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer app.Close()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+
+	// Idle with zero clients & zero preview tabs -> strictly 0 collector calls.
+	time.Sleep(150 * time.Millisecond)
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("expected 0 calls when idle, got %d", got)
+	}
+
+	// Open /api/console/preview SSE -> collector starts and streams preview payload.
+	prevCtx, prevCancel := context.WithCancel(t.Context())
+	req, _ := http.NewRequestWithContext(prevCtx, http.MethodGet, app.AdminURL()+"/api/console/preview", http.NoBody)
+	resp, err := client.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		prevCancel()
+		t.Fatalf("GET /api/console/preview: err=%v resp=%v", err, resp)
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	gotData := ""
+	for scanner.Scan() {
+		line := scanner.Text()
+		if after, ok := strings.CutPrefix(line, "data: "); ok {
+			gotData = after
+			break
+		}
+	}
+	prevCancel()
+	_ = resp.Body.Close()
+
+	if !strings.Contains(gotData, `"snapshot"`) || !strings.Contains(gotData, `"history"`) {
+		t.Fatalf("expected preview JSON payload, got %q", gotData)
+	}
+
+	// After closing preview SSE -> collector MUST stop polling (0.0% idle CPU invariant).
+	time.Sleep(120 * time.Millisecond)
+	afterClose := calls.Load()
+	time.Sleep(450 * time.Millisecond)
+	if later := calls.Load(); later != afterClose {
+		t.Fatalf("collector kept polling after preview SSE closed: before=%d after=%d", afterClose, later)
+	}
+
+	// Verify diagnostics endpoint.
+	diagResp, err := client.Get(app.AdminURL() + "/api/console/diagnostics")
+	if err != nil || diagResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/console/diagnostics: err=%v resp=%v", err, diagResp)
+	}
+	var diag map[string]any
+	_ = json.NewDecoder(diagResp.Body).Decode(&diag)
+	_ = diagResp.Body.Close()
+	if sources, ok := diag["sources"].([]any); !ok || len(sources) != 1 {
+		t.Fatalf("unexpected diagnostics payload: %+v", diag)
+	}
+
+	// Verify bounded log tail endpoint.
+	logContent := "line1\nline2\nline3\nline4\n"
+	if err := os.WriteFile(filepath.Join(cfgDir, instance.DefaultLogFileName), []byte(logContent), 0o600); err != nil {
+		t.Fatalf("write ondee.log: %v", err)
+	}
+	logResp, err := client.Get(app.AdminURL() + "/api/console/logs?lines=2")
+	if err != nil || logResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/console/logs: err=%v resp=%v", err, logResp)
+	}
+	var logPayload struct {
+		Exists bool     `json:"exists"`
+		Lines  []string `json:"lines"`
+	}
+	_ = json.NewDecoder(logResp.Body).Decode(&logPayload)
+	_ = logResp.Body.Close()
+	if !logPayload.Exists || len(logPayload.Lines) != 2 || logPayload.Lines[0] != "line3" || logPayload.Lines[1] != "line4" {
+		t.Fatalf("unexpected log tail: %+v", logPayload)
+	}
+
+	// Verify /api/console/actions/test forwards custom kind.
+	testResp, err := client.Post(app.AdminURL()+"/api/console/actions/test", "application/json", strings.NewReader(`{"kind":"url","target":"https://example.com"}`))
+	if err != nil || testResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/console/actions/test: err=%v resp=%v", err, testResp)
+	}
+	_ = testResp.Body.Close()
+	if len(launcher.launched) != 1 || launcher.launched[0] != "url:https://example.com" {
+		t.Fatalf("unexpected launched actions: %+v", launcher.launched)
+	}
 }
