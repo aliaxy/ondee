@@ -220,6 +220,7 @@ func isWindowCloaked(hwnd uintptr) bool {
 type windowsLauncher struct {
 	icons  *IconCache
 	logger *slog.Logger
+	system SystemController
 }
 
 func newWindowsLauncher(icons *IconCache, logger *slog.Logger) *windowsLauncher {
@@ -419,6 +420,15 @@ func (l *windowsLauncher) LaunchAction(ctx context.Context, kind, target string)
 			_ = cmd.Wait()
 		}()
 		return LaunchModeLaunched, nil
+	case "system":
+		sys := l.system
+		if sys == nil {
+			sys = newWindowsSystemController(l.logger)
+		}
+		if err := sys.ExecuteSystemAction(ctx, target); err != nil {
+			return "", err
+		}
+		return LaunchModeExecuted, nil
 	default:
 		return "", fmt.Errorf("%w: unsupported action kind %q", ErrInvalidActionTarget, kind)
 	}

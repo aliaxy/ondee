@@ -116,9 +116,13 @@ var (
 )
 
 func newPlatform(icons *IconCache, logger *slog.Logger, opts platformOptions) (*Provider, error) {
+	launcher := newWindowsLauncher(icons, logger)
+	sysCtrl := newWindowsSystemController(logger)
+	launcher.system = sysCtrl
 	return &Provider{
 		Collector: newWindowsCollector(opts.lhmURL, logger),
-		Launcher:  newWindowsLauncher(icons, logger),
+		Launcher:  launcher,
+		System:    sysCtrl,
 		Autostart: newWindowsAutostart(),
 		Icons:     icons,
 	}, nil

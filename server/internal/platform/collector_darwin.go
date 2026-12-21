@@ -58,9 +58,12 @@ func newPlatform(icons *IconCache, logger *slog.Logger, _ platformOptions) (*Pro
 		return nil, err
 	}
 	launcher := newDarwinLauncher(icons, logger)
+	sysCtrl := newDarwinSystemController(logger)
+	launcher.system = sysCtrl
 	return &Provider{
 		Collector: collector,
 		Launcher:  launcher,
+		System:    sysCtrl,
 		Autostart: autostart,
 		Icons:     icons,
 	}, nil

@@ -11,6 +11,7 @@ func newPlatform(icons *IconCache, _ *slog.Logger, _ platformOptions) (*Provider
 	return &Provider{
 		Collector: stubCollector{},
 		Launcher:  stubLauncher{},
+		System:    stubSystemController{},
 		Autostart: stubAutostart{},
 		Icons:     icons,
 	}, nil
@@ -39,3 +40,23 @@ type stubAutostart struct{}
 func (stubAutostart) Supported() bool        { return false }
 func (stubAutostart) Enabled() (bool, error) { return false, nil }
 func (stubAutostart) SetEnabled(bool) error  { return ErrUnsupported }
+
+type stubSystemController struct{}
+
+func (stubSystemController) GetAudioState(context.Context) (AudioState, error) {
+	return AudioState{Available: false}, nil
+}
+
+func (stubSystemController) AdjustVolume(context.Context, int) (AudioState, error) {
+	return AudioState{}, ErrUnsupported
+}
+
+func (stubSystemController) SetVolume(context.Context, int) (AudioState, error) {
+	return AudioState{}, ErrUnsupported
+}
+
+func (stubSystemController) ToggleMute(context.Context) (AudioState, error) {
+	return AudioState{}, ErrUnsupported
+}
+
+func (stubSystemController) ExecuteSystemAction(context.Context, string) error { return ErrUnsupported }

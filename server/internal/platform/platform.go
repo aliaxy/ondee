@@ -20,7 +20,29 @@ const (
 	LaunchModeFocused LaunchMode = "focused"
 	// LaunchModeLaunched means a new application instance was started.
 	LaunchModeLaunched LaunchMode = "launched"
+	// LaunchModeExecuted means a built-in system control action was executed.
+	LaunchModeExecuted LaunchMode = "executed"
 )
+
+// DefaultVolumeStep is the default percentage step for volume_up / volume_down.
+const DefaultVolumeStep = 5
+
+// AudioState represents the host's default output master audio volume and mute state.
+type AudioState struct {
+	Volume    int  `json:"volume"`
+	Muted     bool `json:"muted"`
+	Available bool `json:"available"`
+}
+
+// SystemController provides in-process host audio volume control and built-in
+// cross-platform system quick actions without per-tick subprocess polling.
+type SystemController interface {
+	GetAudioState(ctx context.Context) (AudioState, error)
+	AdjustVolume(ctx context.Context, delta int) (AudioState, error)
+	SetVolume(ctx context.Context, level int) (AudioState, error)
+	ToggleMute(ctx context.Context) (AudioState, error)
+	ExecuteSystemAction(ctx context.Context, target string) error
+}
 
 // DiskVolume summarizes capacity for one mounted fixed disk or volume.
 type DiskVolume struct {
@@ -135,6 +157,7 @@ func WithLHMURL(url string) Option {
 type Provider struct {
 	Collector Collector
 	Launcher  Launcher
+	System    SystemController
 	Autostart Autostart
 	Icons     *IconCache
 }
