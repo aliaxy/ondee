@@ -198,9 +198,10 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
     }
 }
 
-/** Native 'stat_pair' primitive card (e.g. NET live download/upload). */
+/** Native 'stat_pair' primitive card (e.g. NET live upload/download with optional Ping sub). */
 class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
+    private val subView: TextView
     private val aLabelView: TextView
     private val aValueView: TextView
     private val bLabelView: TextView
@@ -213,6 +214,11 @@ class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(contex
         val padV = OndeeTheme.dp(context, if (compact) 8f else 11f)
         setPadding(padH, padV, padH, padV)
 
+        val header =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
         labelView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
@@ -220,7 +226,26 @@ class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(contex
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 maxLines = 1
             }
-        addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        subView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12.5f)
+                fontFeatureSettings = "tnum"
+                gravity = Gravity.END
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        header.addView(
+            labelView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
+        header.addView(
+            subView,
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = OndeeTheme.dp(context, 6f)
+            },
+        )
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val pairContainer =
             LinearLayout(context).apply {
@@ -287,10 +312,21 @@ class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(contex
 
     override fun bind(widget: Widget) {
         if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        if (subView.text.toString() != widget.sub) subView.text = widget.sub
+        subView.visibility = if (widget.sub.isEmpty()) GONE else VISIBLE
         if (aLabelView.text.toString() != widget.aLabel) aLabelView.text = widget.aLabel
         if (aValueView.text.toString() != widget.aValue) aValueView.text = widget.aValue
         if (bLabelView.text.toString() != widget.bLabel) bLabelView.text = widget.bLabel
         if (bValueView.text.toString() != widget.bValue) bValueView.text = widget.bValue
+        val aColor =
+            if (widget.color.isNotEmpty()) {
+                OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.ACCENT_SKY)
+            } else {
+                OndeeTheme.ACCENT_SKY
+            }
+        if (aLabelView.currentTextColor != aColor) {
+            aLabelView.setTextColor(aColor)
+        }
     }
 }
 
@@ -650,15 +686,36 @@ class ActionTileView(
 ) : LinearLayout(context) {
     private val iconImage: ImageView
     private val monogramView: TextView
+    private val accentColor = OndeeTheme.parseColorOrNull(action.color)
     private val normalBg =
-        OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 10f)
+        if (accentColor != null) {
+            OndeeTheme.roundedCardDrawable(
+                context = context,
+                fillColor = OndeeTheme.blendColor(OndeeTheme.SURFACE, accentColor, 0.16f),
+                strokeColor = OndeeTheme.blendColor(OndeeTheme.BORDER, accentColor, 0.72f),
+                radiusDp = 10f,
+                strokeWidthDp = 1.25f,
+            )
+        } else {
+            OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 10f)
+        }
     private val pressedBg =
-        OndeeTheme.roundedCardDrawable(
-            context,
-            OndeeTheme.SURFACE_PRESSED,
-            OndeeTheme.ACCENT_MOON,
-            10f,
-        )
+        if (accentColor != null) {
+            OndeeTheme.roundedCardDrawable(
+                context = context,
+                fillColor = OndeeTheme.blendColor(OndeeTheme.SURFACE_PRESSED, accentColor, 0.28f),
+                strokeColor = accentColor,
+                radiusDp = 10f,
+                strokeWidthDp = 1.5f,
+            )
+        } else {
+            OndeeTheme.roundedCardDrawable(
+                context,
+                OndeeTheme.SURFACE_PRESSED,
+                OndeeTheme.ACCENT_MOON,
+                10f,
+            )
+        }
 
     init {
         orientation = VERTICAL

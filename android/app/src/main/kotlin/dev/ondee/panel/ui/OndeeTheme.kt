@@ -64,6 +64,24 @@ object OndeeTheme {
         }
     }
 
+    fun parseColorOrNull(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            Color.parseColor(raw.trim())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun blendColor(base: Int, tint: Int, ratio: Float): Int {
+        val t = ratio.coerceIn(0f, 1f)
+        val inv = 1f - t
+        val r = (Color.red(base) * inv + Color.red(tint) * t).toInt().coerceIn(0, 255)
+        val g = (Color.green(base) * inv + Color.green(tint) * t).toInt().coerceIn(0, 255)
+        val b = (Color.blue(base) * inv + Color.blue(tint) * t).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+
     fun dp(context: Context, value: Float): Int =
         (value * context.resources.displayMetrics.density + 0.5f).toInt()
 

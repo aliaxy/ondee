@@ -386,21 +386,26 @@ class SparklineCardView(
         val isDual = widget.aValue.isNotEmpty() || widget.bValue.isNotEmpty()
         if (isDual) {
             singleRow.visibility = GONE
-            subView.visibility = GONE
+            subView.visibility = if (widget.sub.isEmpty()) GONE else VISIBLE
+            if (subView.text.toString() != widget.sub) subView.text = widget.sub
             pairRow.visibility = VISIBLE
             if (aLabelView.text.toString() != widget.aLabel) aLabelView.text = widget.aLabel
             if (aValueView.text.toString() != widget.aValue) aValueView.text = widget.aValue
             if (bLabelView.text.toString() != widget.bLabel) bLabelView.text = widget.bLabel
             if (bValueView.text.toString() != widget.bValue) bValueView.text = widget.bValue
+            val aColor =
+                if (widget.color.isNotEmpty()) {
+                    OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.ACCENT_SKY)
+                } else {
+                    OndeeTheme.ACCENT_SKY
+                }
+            if (aLabelView.currentTextColor != aColor) {
+                aLabelView.setTextColor(aColor)
+            }
             sparklineView.setData(
                 seriesA = widget.series,
                 seriesB = widget.seriesB,
-                colorA =
-                    if (widget.color.isNotEmpty()) {
-                        OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.ACCENT_SKY)
-                    } else {
-                        OndeeTheme.ACCENT_SKY
-                    },
+                colorA = aColor,
                 colorB = OndeeTheme.ACCENT_RAIN,
                 grid = hero,
             )
