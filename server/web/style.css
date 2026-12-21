@@ -1036,14 +1036,21 @@ body {
 }
 
 .lx04-pair-inline {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 3px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
   font-size: 16px;
   line-height: 1.15;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.lx04-pair-inline > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lx04-grid.grid_3x2 .lx04-pair,
@@ -1054,7 +1061,7 @@ body {
 .lx04-grid.grid_3x2 .lx04-pair-inline,
 .lx04-grid.hero_left_3 .lx04-slot:not(:first-child) .lx04-pair-inline,
 .lx04-bento-card .lx04-pair-inline {
-  font-size: 12.5px;
+  font-size: 11.5px;
 }
 
 .lx04-pair-a {

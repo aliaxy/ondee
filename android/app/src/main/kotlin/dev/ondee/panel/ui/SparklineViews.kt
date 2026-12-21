@@ -322,35 +322,38 @@ class SparklineCardView(
             },
         )
 
-        // Dual-series readout rows (NET ↑ top / ↓ bottom, DISK R / W)
+        // Dual-series readout row (fixed left/right 50/50 halves: ↑ left, ↓ right)
         pairRow =
             LinearLayout(context).apply {
-                orientation = VERTICAL
+                orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 visibility = GONE
             }
         val pairSz =
             when {
                 hero -> if (compact) 20f else 23f
-                dense -> if (compact) 12.5f else 14f
-                else -> if (compact) 16.5f else 19f
+                dense -> if (compact) 11.5f else 13f
+                else -> if (compact) 15.5f else 18f
             }
         aLabelView = makePairText(context, pairSz, OndeeTheme.ACCENT_SKY)
         aValueView = makePairText(context, pairSz, OndeeTheme.TEXT_PRIMARY)
         bLabelView = makePairText(context, pairSz, OndeeTheme.ACCENT_RAIN)
         bValueView = makePairText(context, pairSz, OndeeTheme.TEXT_PRIMARY)
 
-        pairRow.addView(wrapPairLine(context, aLabelView, aValueView))
+        pairRow.addView(
+            wrapPairLine(context, aLabelView, aValueView),
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
+        )
         pairRow.addView(
             wrapPairLine(context, bLabelView, bValueView),
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(context, if (dense) 1f else 2f)
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = OndeeTheme.dp(context, if (dense) 4f else 6f)
             },
         )
         addView(
             pairRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(context, if (dense) 2f else 3f)
+                topMargin = OndeeTheme.dp(context, if (dense) 2f else 4f)
             },
         )
 
