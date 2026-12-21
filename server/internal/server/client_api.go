@@ -88,19 +88,25 @@ func (a *App) handleActionExec(w http.ResponseWriter, r *http.Request, _ *config
 	}
 
 	cfg := a.getConfig()
-	var target string
+	var (
+		found  bool
+		kind   string
+		target string
+	)
 	for i := range cfg.Actions {
 		if cfg.Actions[i].ID == req.ActionID {
+			found = true
+			kind = cfg.Actions[i].Kind
 			target = cfg.Actions[i].Target
 			break
 		}
 	}
-	if target == "" {
+	if !found || target == "" {
 		writeJSON(w, http.StatusNotFound, protocol.ActionExecResponse{OK: false, Error: "unknown action_id"})
 		return
 	}
 
-	mode, err := a.plat.Launcher.LaunchOrFocus(r.Context(), target)
+	mode, err := a.plat.Launcher.LaunchAction(r.Context(), kind, target)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, protocol.ActionExecResponse{OK: false, Error: err.Error()})
 		return

@@ -324,20 +324,62 @@ func bundleIconModTime(appPath, iconFile string) time.Time {
 }
 
 func (l *darwinLauncher) LaunchOrFocus(ctx context.Context, target string) (LaunchMode, error) {
-	clean, err := validateAppBundlePath(target)
-	if err != nil {
-		return "", err
-	}
+	return l.LaunchAction(ctx, "app", target)
+}
 
-	wasRunning := l.isAppRunning(clean)
-	cmd := exec.CommandContext(ctx, "/usr/bin/open", "-a", clean)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("open %q failed: %w (%s)", clean, err, strings.TrimSpace(string(out)))
+func (l *darwinLauncher) LaunchAction(ctx context.Context, kind, target string) (LaunchMode, error) {
+	switch strings.TrimSpace(kind) {
+	case "", "app":
+		clean, err := validateAppBundlePath(target)
+		if err != nil {
+			return "", err
+		}
+		wasRunning := l.isAppRunning(clean)
+		cmd := exec.CommandContext(ctx, "/usr/bin/open", "-a", clean)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("open %q failed: %w (%s)", clean, err, strings.TrimSpace(string(out)))
+		}
+		if wasRunning {
+			return LaunchModeFocused, nil
+		}
+		return LaunchModeLaunched, nil
+	case "url":
+		u, err := ValidateURLTarget(target)
+		if err != nil {
+			return "", err
+		}
+		cmd := exec.CommandContext(ctx, "/usr/bin/open", u)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("open url failed: %w (%s)", err, strings.TrimSpace(string(out)))
+		}
+		return LaunchModeLaunched, nil
+	case "folder":
+		dir, err := ValidateFolderTarget(target)
+		if err != nil {
+			return "", err
+		}
+		cmd := exec.CommandContext(ctx, "/usr/bin/open", dir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("open folder failed: %w (%s)", err, strings.TrimSpace(string(out)))
+		}
+		return LaunchModeLaunched, nil
+	case "command":
+		cmdStr, err := ValidateCommandTarget(target)
+		if err != nil {
+			return "", err
+		}
+		//nolint:noctx // detached user-configured local desktop command outlives HTTP request context
+		cmd := exec.Command("/bin/sh", "-c", cmdStr)
+		if err := cmd.Start(); err != nil {
+			return "", fmt.Errorf("start command failed: %w", err)
+		}
+		go func() {
+			_ = cmd.Wait()
+		}()
+		return LaunchModeLaunched, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported action kind %q", ErrInvalidActionTarget, kind)
 	}
-	if wasRunning {
-		return LaunchModeFocused, nil
-	}
-	return LaunchModeLaunched, nil
 }
 
 func (l *darwinLauncher) isAppRunning(appPath string) bool {

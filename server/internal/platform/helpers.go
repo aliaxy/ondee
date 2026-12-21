@@ -2,6 +2,8 @@ package platform
 
 import (
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,41 @@ const bytesPerGiB = 1024 * 1024 * 1024
 // ErrEphemeralExecutable is returned when attempting to register a temporary
 // binary (such as `go run`) as a login autostart item.
 var ErrEphemeralExecutable = errors.New("refusing to enable autostart for temporary go-run executable")
+
+// ErrInvalidActionTarget indicates a custom launcher target failed validation for its kind.
+var ErrInvalidActionTarget = errors.New("invalid launcher action target")
+
+// ValidateURLTarget verifies that raw is an http:// or https:// URL with a non-empty host.
+func ValidateURLTarget(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	u, err := url.Parse(trimmed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || strings.TrimSpace(u.Host) == "" {
+		return "", fmt.Errorf("%w: url must use http:// or https:// with a host", ErrInvalidActionTarget)
+	}
+	return trimmed, nil
+}
+
+// ValidateFolderTarget verifies that raw is an absolute path to an existing directory.
+func ValidateFolderTarget(raw string) (string, error) {
+	clean := filepath.Clean(strings.TrimSpace(raw))
+	if !filepath.IsAbs(clean) {
+		return "", fmt.Errorf("%w: folder path must be absolute", ErrInvalidActionTarget)
+	}
+	info, err := os.Stat(clean)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("%w: folder does not exist: %q", ErrInvalidActionTarget, clean)
+	}
+	return clean, nil
+}
+
+// ValidateCommandTarget verifies that a local shell command string is non-empty.
+func ValidateCommandTarget(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("%w: command must not be empty", ErrInvalidActionTarget)
+	}
+	return trimmed, nil
+}
 
 func isEphemeralBinary(exePath string) bool {
 	clean := filepath.Clean(exePath)

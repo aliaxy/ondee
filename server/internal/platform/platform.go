@@ -77,10 +77,12 @@ type AppInfo struct {
 	IconHash string `json:"icon,omitempty"`
 }
 
-// Launcher scans installed applications, extracts icons, and launches or focuses apps.
+// Launcher scans installed applications, extracts icons, and launches or focuses apps
+// as well as user-configured URL, folder, and command actions.
 type Launcher interface {
 	ScanApps(ctx context.Context) ([]AppInfo, error)
 	LaunchOrFocus(ctx context.Context, target string) (LaunchMode, error)
+	LaunchAction(ctx context.Context, kind, target string) (LaunchMode, error)
 	ExtractIcon(ctx context.Context, target string) (string, error)
 }
 

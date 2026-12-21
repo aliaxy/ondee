@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -372,9 +373,58 @@ func (l *windowsLauncher) ExtractIcon(ctx context.Context, target string) (strin
 }
 
 func (l *windowsLauncher) LaunchOrFocus(ctx context.Context, target string) (LaunchMode, error) {
+	return l.LaunchAction(ctx, "app", target)
+}
+
+func (l *windowsLauncher) LaunchAction(ctx context.Context, kind, target string) (LaunchMode, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	switch strings.TrimSpace(kind) {
+	case "", "app":
+		return l.launchApp(target)
+	case "url":
+		u, err := ValidateURLTarget(target)
+		if err != nil {
+			return "", err
+		}
+		if err := shellExecuteOpen(u, ""); err != nil {
+			return "", err
+		}
+		return LaunchModeLaunched, nil
+	case "folder":
+		dir, err := ValidateFolderTarget(target)
+		if err != nil {
+			return "", err
+		}
+		if err := shellExecuteOpen(dir, dir); err != nil {
+			return "", err
+		}
+		return LaunchModeLaunched, nil
+	case "command":
+		cmdStr, err := ValidateCommandTarget(target)
+		if err != nil {
+			return "", err
+		}
+		//nolint:noctx // detached user-configured local desktop command outlives HTTP request context
+		cmd := exec.Command("cmd.exe", "/C", cmdStr)
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			HideWindow:    true,
+			CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+		}
+		if err := cmd.Start(); err != nil {
+			return "", fmt.Errorf("start command failed: %w", err)
+		}
+		go func() {
+			_ = cmd.Wait()
+		}()
+		return LaunchModeLaunched, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported action kind %q", ErrInvalidActionTarget, kind)
+	}
+}
+
+func (l *windowsLauncher) launchApp(target string) (LaunchMode, error) {
 	clean, err := validateWindowsTarget(target)
 	if err != nil {
 		return "", err

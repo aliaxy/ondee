@@ -28,6 +28,10 @@ func (stubLauncher) LaunchOrFocus(context.Context, string) (LaunchMode, error) {
 	return "", ErrUnsupported
 }
 
+func (stubLauncher) LaunchAction(context.Context, string, string) (LaunchMode, error) {
+	return "", ErrUnsupported
+}
+
 func (stubLauncher) ExtractIcon(context.Context, string) (string, error) { return "", ErrUnsupported }
 
 type stubAutostart struct{}

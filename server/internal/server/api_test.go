@@ -51,8 +51,12 @@ func (l *stubTestLauncher) ScanApps(context.Context) ([]platform.AppInfo, error)
 	}, nil
 }
 
-func (l *stubTestLauncher) LaunchOrFocus(_ context.Context, target string) (platform.LaunchMode, error) {
-	l.launched = append(l.launched, target)
+func (l *stubTestLauncher) LaunchOrFocus(ctx context.Context, target string) (platform.LaunchMode, error) {
+	return l.LaunchAction(ctx, "app", target)
+}
+
+func (l *stubTestLauncher) LaunchAction(_ context.Context, kind, target string) (platform.LaunchMode, error) {
+	l.launched = append(l.launched, kind+":"+target)
 	return platform.LaunchModeFocused, nil
 }
 
