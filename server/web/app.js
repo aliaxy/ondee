@@ -270,6 +270,8 @@ function buildMonitorCtx() {
     preview: state.preview,
     getPreview: () => state.preview,
     status: state.status,
+    uiState: state.uiState,
+    rerender: renderActivePage,
     onSelectPage: (idx) => {
       state.selectedPage = idx;
       state.selectedSlot = 0;

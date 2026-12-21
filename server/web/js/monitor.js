@@ -1,7 +1,9 @@
 import { t } from "./i18n.js";
 import {
+  CARD_ACCENTS,
   METRICS,
   TEMPLATES,
+  getMetricMeta,
   isMetricAvailable,
   renderMonitorPreview,
   templateSlotCount,
@@ -16,11 +18,19 @@ function esc(s) {
 }
 
 function resizeSlots(slots, targetCount) {
-  const next = slots.slice(0, targetCount).map((s) => ({ ...s }));
+  const next = slots.slice(0, targetCount).map((s) => ({
+    ...s,
+    fields: Array.isArray(s.fields) ? [...s.fields] : undefined,
+  }));
   while (next.length < targetCount) {
     next.push({ metric: "", style: "", label: "" });
   }
   return next;
+}
+
+function normalizeMetricId(id) {
+  if (id === "disk_io" || id === "disk_space") return "disk";
+  return id || "";
 }
 
 export function renderMonitor(root, ctx) {
@@ -31,11 +41,13 @@ export function renderMonitor(root, ctx) {
     selectedSlot,
     preview,
     status,
+    uiState,
     onSelectPage,
     onSelectSlot,
     onMutate,
     onSave,
     onRevert,
+    rerender,
   } = ctx;
 
   const pages = draft.monitor?.pages || [];
@@ -48,7 +60,15 @@ export function renderMonitor(root, ctx) {
   };
   const slotIdx = Math.min(selectedSlot, Math.max((page.slots?.length || 1) - 1, 0));
   const slot = page.slots[slotIdx] || { metric: "", style: "", label: "" };
+  const normMetric = normalizeMetricId(slot.metric);
+  const meta = getMetricMeta(normMetric);
   const snap = preview?.snapshot || null;
+
+  const curFields =
+    Array.isArray(slot.fields) && slot.fields.length > 0 ? slot.fields : meta.defaultFields;
+  const curStyle = slot.style || meta.defaultStyle;
+  const curUnit = slot.unit || meta.defaultUnit;
+  const curColor = slot.color || "";
 
   const pageTabsHTML = pages
     .map(
@@ -67,7 +87,7 @@ export function renderMonitor(root, ctx) {
   }).join("");
 
   const metricChipsHTML = METRICS.map((m) => {
-    const active = (slot.metric || "") === m.id;
+    const active = normMetric === m.id;
     const avail = isMetricAvailable(m.id, snap);
     const key = m.id ? `metric.${m.id}` : "metric.empty";
     return `
@@ -77,23 +97,105 @@ export function renderMonitor(root, ctx) {
       </button>`;
   }).join("");
 
-  const metricMeta = METRICS.find((x) => x.id === (slot.metric || ""));
-  const styles = metricMeta?.styles || [];
+  const allowedStyles =
+    normMetric === "disk" && curFields.length === 1 && curFields[0] === "io"
+      ? ["sparkline", "stat_pair"]
+      : meta.styles;
   const styleButtonsHTML =
-    styles.length > 0
-      ? styles
+    allowedStyles.length > 0
+      ? allowedStyles
           .map(
             (st) =>
-              `<button type="button" class="seg-btn ${(slot.style || metricMeta.defaultStyle) === st ? "active" : ""}" data-style="${st}">${esc(t(`monitor.style.${st}`))}</button>`,
+              `<button type="button" class="seg-btn ${curStyle === st ? "active" : ""}" data-style="${st}">${esc(t(`monitor.style.${st}`))}</button>`,
           )
           .join("")
       : `<span class="muted" style="font-size:12px">—</span>`;
+
+  const fieldsHTML =
+    meta.fields.length > 0
+      ? `
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">${esc(t("monitor.fields"))}</div>
+          <div class="field-checks">
+            ${meta.fields
+              .map((f) => {
+                const checked = curFields.includes(f);
+                return `
+                  <label class="field-check ${checked ? "checked" : ""}">
+                    <input type="checkbox" data-field-chk="${f}" ${checked ? "checked" : ""} />
+                    <span>${esc(t(`field.${f}`))}</span>
+                  </label>`;
+              })
+              .join("")}
+          </div>
+        </div>`
+      : "";
+
+  const unitsHTML =
+    meta.units.length > 0
+      ? `
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">${esc(t("monitor.unit"))}</div>
+          <div class="seg-control">
+            ${meta.units
+              .map(
+                (u) =>
+                  `<button type="button" class="seg-btn ${curUnit === u ? "active" : ""}" data-unit="${u}">${esc(t(`unit.${u}`))}</button>`,
+              )
+              .join("")}
+          </div>
+        </div>`
+      : "";
+
+  const colorsHTML = normMetric
+    ? `
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px">${esc(t("monitor.color"))}</div>
+        <div class="color-swatches">
+          ${CARD_ACCENTS.map((c) => {
+            const active = curColor === c;
+            if (!c) {
+              return `<button type="button" class="btn small ${active ? "primary" : ""}" data-card-color="" style="height:24px;padding:0 8px;font-size:11px">${esc(t("monitor.colorAuto"))}</button>`;
+            }
+            return `<button type="button" class="swatch ${active ? "active" : ""}" data-card-color="${c}" style="background:${c}"></button>`;
+          }).join("")}
+        </div>
+      </div>`
+    : "";
 
   const th = draft.thresholds || {
     cpu: { warn: 75, crit: 90 },
     gpu: { warn: 75, crit: 90 },
     ram: { warn: 80, crit: 92 },
   };
+  const modalHTML = uiState?.thresholdModalOpen
+    ? `
+    <div class="modal-backdrop" id="mon-th-backdrop">
+      <div class="modal-card">
+        <div class="card-head" style="margin-bottom:0">
+          <div>
+            <h2>${esc(t("monitor.thresholds"))}</h2>
+            <p class="hint">${esc(t("monitor.thresholdsHint"))}</p>
+          </div>
+          <button type="button" class="btn small" id="mon-th-close">${esc(t("common.close"))}</button>
+        </div>
+        <div class="threshold-grid">
+          ${["cpu", "gpu", "ram"]
+            .map(
+              (k) => `
+            <div class="card" style="padding:10px 12px;background:var(--surface-2)">
+              <div style="font-weight:650;margin-bottom:8px">${k.toUpperCase()} %</div>
+              <div class="stack" style="gap:8px">
+                <label class="field"><span>${esc(t("monitor.warn"))}</span><input type="number" data-th="${k}.warn" min="1" max="99" value="${th[k].warn}" /></label>
+                <label class="field"><span>${esc(t("monitor.crit"))}</span><input type="number" data-th="${k}.crit" min="2" max="100" value="${th[k].crit}" /></label>
+              </div>
+            </div>`,
+            )
+            .join("")}
+        </div>
+      </div>
+    </div>`
+    : "";
 
   root.innerHTML = `
     <div class="save-bar">
@@ -102,103 +204,96 @@ export function renderMonitor(root, ctx) {
         <span class="hint" style="margin:0">${esc(t("monitor.previewHint"))}</span>
       </div>
       <div class="btn-group">
+        <button type="button" class="btn small" id="mon-th-open">⚙ ${esc(t("monitor.thresholds"))}</button>
         <button type="button" class="btn small" id="mon-revert" ${dirty ? "" : "disabled"}>${esc(t("common.revert"))}</button>
         <button type="button" class="btn small primary" id="mon-save" ${dirty ? "" : "disabled"}>${esc(t("common.savePush"))}</button>
       </div>
     </div>
 
     <div class="monitor-editor">
-      <div class="stack">
-        <section class="card">
-          <div class="card-head">
-            <div class="page-tabs">
-              ${pageTabsHTML}
-              ${pages.length < 6 ? `<button type="button" class="btn small" id="mon-add-page">${esc(t("monitor.addPage"))}</button>` : ""}
-            </div>
-            <div class="btn-group">
-              <input type="text" id="mon-page-title" value="${esc(page.title || "")}" placeholder="${esc(t("monitor.pageTitle"))}" maxlength="32" style="width:140px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 8px;font-size:12.5px" />
-              ${pages.length > 1 ? `<button type="button" class="btn small danger" id="mon-del-page">${esc(t("monitor.deletePage"))}</button>` : ""}
-            </div>
+      <section class="card stack" style="gap:12px">
+        <div class="card-head" style="margin-bottom:0">
+          <div class="page-tabs">
+            ${pageTabsHTML}
+            ${pages.length < 6 ? `<button type="button" class="btn small" id="mon-add-page">${esc(t("monitor.addPage"))}</button>` : ""}
           </div>
-
-          <div id="mon-preview-mount"></div>
-
-          <div style="margin-top:14px">
-            <div class="kpi-label" style="margin-bottom:8px">${esc(t("monitor.templates"))}</div>
-            <div class="template-picker">${tmplHTML}</div>
+          <div class="btn-group">
+            <input type="text" id="mon-page-title" value="${esc(page.title || "")}" placeholder="${esc(t("monitor.pageTitle"))}" maxlength="32" style="width:130px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 8px;font-size:12.5px" />
+            ${pages.length > 1 ? `<button type="button" class="btn small danger" id="mon-del-page">${esc(t("monitor.deletePage"))}</button>` : ""}
           </div>
-        </section>
+        </div>
 
-        <details class="card">
-          <summary style="cursor:pointer;font-weight:650;font-size:14px">${esc(t("monitor.thresholds"))}</summary>
-          <div class="threshold-grid" style="margin-top:12px">
-            ${["cpu", "gpu", "ram"]
-              .map(
-                (k) => `
-              <div class="card" style="padding:10px 12px;background:var(--surface-2)">
-                <div style="font-weight:650;margin-bottom:8px">${k.toUpperCase()} %</div>
-                <div class="grid-2" style="gap:8px">
-                  <label class="field"><span>${esc(t("monitor.warn"))}</span><input type="number" data-th="${k}.warn" min="1" max="99" value="${th[k].warn}" /></label>
-                  <label class="field"><span>${esc(t("monitor.crit"))}</span><input type="number" data-th="${k}.crit" min="2" max="100" value="${th[k].crit}" /></label>
-                </div>
-              </div>`,
-              )
-              .join("")}
-          </div>
-        </details>
-      </div>
+        <div id="mon-preview-mount"></div>
 
-      <section class="card stack">
-        <div class="card-head" style="margin-bottom:4px">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">${esc(t("monitor.templates"))}</div>
+          <div class="template-picker">${tmplHTML}</div>
+        </div>
+      </section>
+
+      <section class="card stack" style="gap:11px">
+        <div class="card-head" style="margin-bottom:0">
           <h2>${esc(t("monitor.inspector"))}</h2>
           <span class="badge accent">${esc(t("monitor.slotLabel", { n: slotIdx + 1 }))}</span>
         </div>
 
         <div>
-          <div class="kpi-label" style="margin-bottom:7px">${esc(t("monitor.metric"))}</div>
+          <div class="kpi-label" style="margin-bottom:6px">${esc(t("monitor.metric"))}</div>
           <div class="metric-chips">${metricChipsHTML}</div>
         </div>
 
+        ${
+          normMetric
+            ? `
         <div>
-          <div class="kpi-label" style="margin-bottom:7px">${esc(t("monitor.style"))}</div>
+          <div class="kpi-label" style="margin-bottom:6px">${esc(t("monitor.style"))}</div>
           <div class="seg-control">${styleButtonsHTML}</div>
-        </div>
+        </div>`
+            : ""
+        }
 
-        <label class="field">
-          <span>${esc(t("monitor.customLabel"))}</span>
-          <input type="text" id="mon-slot-label" value="${esc(slot.label || "")}" maxlength="24" ${slot.metric ? "" : "disabled"} />
-        </label>
+        ${fieldsHTML}
+        ${unitsHTML}
+        ${colorsHTML}
 
-        ${slot.metric ? `<button type="button" class="btn small danger" id="mon-clear-slot">${esc(t("monitor.clearSlot"))}</button>` : ""}
+        ${
+          normMetric
+            ? `
+        <div class="row-between" style="align-items:flex-end">
+          <label class="field" style="flex:1">
+            <span>${esc(t("monitor.customLabel"))}</span>
+            <input type="text" id="mon-slot-label" value="${esc(slot.label || "")}" maxlength="24" />
+          </label>
+          <button type="button" class="btn small danger" id="mon-clear-slot" style="height:35px">${esc(t("monitor.clearSlot"))}</button>
+        </div>`
+            : ""
+        }
       </section>
     </div>
+
+    ${modalHTML}
   `;
 
-  const mountPreview = () => {
-    const mount = root.querySelector("#mon-preview-mount");
-    if (!mount) return;
-    renderMonitorPreview(mount, {
-      hostName: draft.host_name || status?.host_name || "ondee",
-      page: draft.monitor.pages[pageIdx],
-      pageIndex: pageIdx,
-      totalPages: draft.monitor.pages.length,
-      selectedSlot: slotIdx,
-      snap: ctx.getPreview()?.snapshot || null,
-      hist: ctx.getPreview()?.history || null,
-      thresholds: draft.thresholds,
-      onSelectSlot: (idx) => onSelectSlot(idx),
-      onSwapSlots: (from, to) => {
-        onMutate((d) => {
-          const arr = d.monitor.pages[pageIdx].slots;
-          const tmp = arr[from];
-          arr[from] = arr[to];
-          arr[to] = tmp;
-        });
-        onSelectSlot(to);
-      },
-    });
-  };
-  mountPreview();
+  renderMonitorPreview(root.querySelector("#mon-preview-mount"), {
+    hostName: draft.host_name || status?.host_name || "ondee",
+    page: draft.monitor.pages[pageIdx],
+    pageIndex: pageIdx,
+    totalPages: draft.monitor.pages.length,
+    selectedSlot: slotIdx,
+    snap: ctx.getPreview()?.snapshot || null,
+    hist: ctx.getPreview()?.history || null,
+    thresholds: draft.thresholds,
+    onSelectSlot,
+    onSwapSlots: (from, to) => {
+      onMutate((d) => {
+        const arr = d.monitor.pages[pageIdx].slots;
+        const tmp = arr[from];
+        arr[from] = arr[to];
+        arr[to] = tmp;
+      });
+      onSelectSlot(to);
+    },
+  });
 
   root.querySelectorAll(".page-tab").forEach((btn) => {
     btn.addEventListener("click", () => onSelectPage(Number(btn.dataset.pageIdx)));
@@ -210,14 +305,11 @@ export function renderMonitor(root, ctx) {
       d.monitor.pages.push({
         id: `page-${Date.now().toString(36)}`,
         title: `Page ${nextNum}`,
-        template: "grid_3x2",
+        template: "hero_left_2",
         slots: [
-          { metric: "disk_io", style: "sparkline", label: "" },
-          { metric: "disk_space", style: "sparkline", label: "" },
-          { metric: "temps", style: "stat_pair", label: "" },
-          { metric: "power_fan", style: "stat_pair", label: "" },
-          { metric: "battery", style: "metric", label: "" },
-          { metric: "", style: "", label: "" },
+          { metric: "cpu", style: "sparkline", fields: ["temp", "clock", "power"], label: "" },
+          { metric: "disk", style: "ring", fields: ["space", "io"], label: "" },
+          { metric: "battery", style: "ring", fields: ["status"], label: "" },
         ],
       });
     });
@@ -254,11 +346,14 @@ export function renderMonitor(root, ctx) {
   root.querySelectorAll(".metric-chip").forEach((btn) => {
     btn.addEventListener("click", () => {
       const m = btn.dataset.metric;
-      const defStyle = METRICS.find((x) => x.id === m)?.defaultStyle || "";
+      const mMeta = getMetricMeta(m);
       onMutate((d) => {
         d.monitor.pages[pageIdx].slots[slotIdx] = {
           metric: m,
-          style: defStyle,
+          style: mMeta.defaultStyle,
+          fields: [...mMeta.defaultFields],
+          unit: mMeta.defaultUnit,
+          color: "",
           label: "",
         };
       });
@@ -274,6 +369,51 @@ export function renderMonitor(root, ctx) {
     });
   });
 
+  root.querySelectorAll("[data-field-chk]").forEach((inp) => {
+    inp.addEventListener("change", () => {
+      const f = inp.dataset.fieldChk;
+      onMutate((d) => {
+        const sl = d.monitor.pages[pageIdx].slots[slotIdx];
+        const set = new Set(
+          Array.isArray(sl.fields) && sl.fields.length ? sl.fields : meta.defaultFields,
+        );
+        if (inp.checked) set.add(f);
+        else set.delete(f);
+        // For disk, keep at least one of space / io checked.
+        if (normMetric === "disk" && set.size === 0) {
+          set.add(f);
+        }
+        sl.fields = meta.fields.filter((x) => set.has(x));
+        if (
+          normMetric === "disk" &&
+          sl.fields.length === 1 &&
+          sl.fields[0] === "io" &&
+          sl.style === "ring"
+        ) {
+          sl.style = "sparkline";
+        }
+      });
+    });
+  });
+
+  root.querySelectorAll("[data-unit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const u = btn.dataset.unit;
+      onMutate((d) => {
+        d.monitor.pages[pageIdx].slots[slotIdx].unit = u;
+      });
+    });
+  });
+
+  root.querySelectorAll("[data-card-color]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const c = btn.dataset.cardColor;
+      onMutate((d) => {
+        d.monitor.pages[pageIdx].slots[slotIdx].color = c;
+      });
+    });
+  });
+
   root.querySelector("#mon-slot-label")?.addEventListener("change", (e) => {
     const val = e.target.value.trim();
     onMutate((d) => {
@@ -285,6 +425,21 @@ export function renderMonitor(root, ctx) {
     onMutate((d) => {
       d.monitor.pages[pageIdx].slots[slotIdx] = { metric: "", style: "", label: "" };
     });
+  });
+
+  root.querySelector("#mon-th-open")?.addEventListener("click", () => {
+    uiState.thresholdModalOpen = true;
+    rerender();
+  });
+  root.querySelector("#mon-th-close")?.addEventListener("click", () => {
+    uiState.thresholdModalOpen = false;
+    rerender();
+  });
+  root.querySelector("#mon-th-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "mon-th-backdrop") {
+      uiState.thresholdModalOpen = false;
+      rerender();
+    }
   });
 
   root.querySelectorAll("[data-th]").forEach((inp) => {

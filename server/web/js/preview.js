@@ -8,18 +8,78 @@ export const TEMPLATES = [
   { id: "wide_2x1", slots: 2 },
 ];
 
+export const CARD_ACCENTS = ["", "#7dd3fc", "#38bdf8", "#34d399", "#a78bfa", "#f5b041", "#fb7185"];
+
 export const METRICS = [
-  { id: "cpu", styles: ["sparkline", "metric"], defaultStyle: "sparkline" },
-  { id: "gpu", styles: ["sparkline", "metric"], defaultStyle: "sparkline" },
-  { id: "ram", styles: ["sparkline", "metric"], defaultStyle: "sparkline" },
-  { id: "net", styles: ["sparkline", "stat_pair"], defaultStyle: "sparkline" },
-  { id: "disk_io", styles: ["sparkline", "stat_pair"], defaultStyle: "sparkline" },
-  { id: "disk_space", styles: ["sparkline", "metric"], defaultStyle: "sparkline" },
-  { id: "battery", styles: ["sparkline", "metric"], defaultStyle: "metric" },
-  { id: "power_fan", styles: ["stat_pair"], defaultStyle: "stat_pair" },
-  { id: "temps", styles: ["stat_pair"], defaultStyle: "stat_pair" },
-  { id: "", styles: [], defaultStyle: "" },
+  {
+    id: "cpu",
+    styles: ["sparkline", "ring", "metric"],
+    defaultStyle: "sparkline",
+    fields: ["temp", "clock", "power", "fan"],
+    defaultFields: ["temp", "clock", "power"],
+    units: [],
+    defaultUnit: "",
+  },
+  {
+    id: "gpu",
+    styles: ["sparkline", "ring", "metric"],
+    defaultStyle: "sparkline",
+    fields: ["temp", "vram", "power", "clock", "fan"],
+    defaultFields: ["temp", "vram", "power"],
+    units: [],
+    defaultUnit: "",
+  },
+  {
+    id: "ram",
+    styles: ["sparkline", "ring", "metric"],
+    defaultStyle: "sparkline",
+    fields: ["used_total", "free", "pct"],
+    defaultFields: ["used_total"],
+    units: ["gb", "pct"],
+    defaultUnit: "gb",
+  },
+  {
+    id: "net",
+    styles: ["sparkline", "stat_pair"],
+    defaultStyle: "sparkline",
+    fields: [],
+    defaultFields: [],
+    units: ["bytes", "bits"],
+    defaultUnit: "bytes",
+  },
+  {
+    id: "disk",
+    styles: ["sparkline", "ring", "metric", "stat_pair"],
+    defaultStyle: "sparkline",
+    fields: ["space", "io"],
+    defaultFields: ["space", "io"],
+    units: [],
+    defaultUnit: "",
+  },
+  {
+    id: "battery",
+    styles: ["ring", "metric", "sparkline"],
+    defaultStyle: "ring",
+    fields: ["status"],
+    defaultFields: ["status"],
+    units: [],
+    defaultUnit: "",
+  },
+  {
+    id: "",
+    styles: [],
+    defaultStyle: "",
+    fields: [],
+    defaultFields: [],
+    units: [],
+    defaultUnit: "",
+  },
 ];
+
+export function getMetricMeta(id) {
+  const norm = id === "disk_io" || id === "disk_space" ? "disk" : id || "";
+  return METRICS.find((x) => x.id === norm) || METRICS[METRICS.length - 1];
+}
 
 export function templateSlotCount(tmpl) {
   return TEMPLATES.find((x) => x.id === tmpl)?.slots || 4;
@@ -31,6 +91,14 @@ export function formatRate(bytesPerSec) {
   if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)} MB/s`;
   if (v >= 1024) return `${Math.round(v / 1024)} KB/s`;
   return "0 KB/s";
+}
+
+export function formatRateBits(bytesPerSec) {
+  const bits = (Number(bytesPerSec) || 0) * 8;
+  if (bits >= 1e9) return `${(bits / 1e9).toFixed(1)} Gbps`;
+  if (bits >= 1e6) return `${(bits / 1e6).toFixed(1)} Mbps`;
+  if (bits >= 1e3) return `${Math.round(bits / 1e3)} Kbps`;
+  return "0 Kbps";
 }
 
 function formatClock(mhz) {
@@ -48,21 +116,16 @@ export function isMetricAvailable(metric, snap) {
       return true;
     case "gpu":
       return snap.gpu_percent != null;
+    case "disk":
     case "disk_io":
-      return snap.disk_read_bytes_ps != null || snap.disk_write_bytes_ps != null;
     case "disk_space":
-      return snap.disk_percent != null;
+      return (
+        snap.disk_percent != null ||
+        snap.disk_read_bytes_ps != null ||
+        snap.disk_write_bytes_ps != null
+      );
     case "battery":
       return snap.battery_pct != null;
-    case "power_fan":
-      return (
-        snap.cpu_power_w != null ||
-        snap.gpu_power_w != null ||
-        snap.fan_rpm != null ||
-        snap.gpu_fan_pct != null
-      );
-    case "temps":
-      return snap.cpu_temp_c != null || snap.gpu_temp_c != null;
     default:
       return false;
   }
@@ -75,10 +138,25 @@ function levelFor(pct, th) {
   return "ok";
 }
 
+function activeFields(slot, meta) {
+  if (Array.isArray(slot?.fields) && slot.fields.length > 0) return slot.fields;
+  return meta.defaultFields;
+}
+
 export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
-  const m = slot?.metric || "";
-  if (!m) return { kind: "empty" };
-  const style = slot.style || METRICS.find((x) => x.id === m)?.defaultStyle || "sparkline";
+  const rawMetric = slot?.metric || "";
+  if (!rawMetric) return { kind: "empty" };
+  const m = rawMetric === "disk_io" || rawMetric === "disk_space" ? "disk" : rawMetric;
+  const meta = getMetricMeta(m);
+  const style = slot.style || meta.defaultStyle || "sparkline";
+  const fields =
+    rawMetric === "disk_io"
+      ? ["io"]
+      : rawMetric === "disk_space"
+        ? ["space"]
+        : activeFields(slot, meta);
+  const unitPref = slot.unit || meta.defaultUnit || "";
+  const color = (slot.color || "").trim();
   const label = (slot.label || "").trim();
   const h = hist || {};
 
@@ -86,21 +164,29 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
     return { kind: "metric", label: label || m.toUpperCase(), value: "—", unit: "", sub: "…" };
   }
 
+  const singleKind = (st) => (st === "ring" ? "ring" : st === "metric" ? "metric" : "sparkline");
+
   switch (m) {
     case "cpu": {
       const pct = Math.round(snap.cpu_percent || 0);
       const subs = [];
-      if (snap.cpu_temp_c != null) subs.push(`${Math.round(snap.cpu_temp_c)}°C`);
-      if (snap.cpu_clock_mhz != null) subs.push(formatClock(snap.cpu_clock_mhz));
-      if (snap.cpu_power_w != null) subs.push(`${Math.round(snap.cpu_power_w)}W`);
+      if (fields.includes("temp") && snap.cpu_temp_c != null)
+        subs.push(`${Math.round(snap.cpu_temp_c)}°C`);
+      if (fields.includes("clock") && snap.cpu_clock_mhz != null)
+        subs.push(formatClock(snap.cpu_clock_mhz));
+      if (fields.includes("power") && snap.cpu_power_w != null)
+        subs.push(`${Math.round(snap.cpu_power_w)}W`);
+      if (fields.includes("fan") && snap.fan_rpm != null)
+        subs.push(`${Math.round(snap.fan_rpm)} RPM`);
       return {
-        kind: style === "metric" ? "metric" : "sparkline",
+        kind: singleKind(style),
         label: label || "CPU",
         value: String(pct),
         unit: "%",
         sub: subs.join(" · "),
         progress: pct / 100,
         level: levelFor(pct, thresholds?.cpu),
+        color,
         series: h.cpu || [pct],
       };
     }
@@ -110,21 +196,30 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
       }
       const pct = Math.round(snap.gpu_percent);
       const subs = [];
-      if (snap.gpu_temp_c != null) subs.push(`${Math.round(snap.gpu_temp_c)}°C`);
-      if (snap.vram_used_gb != null && snap.vram_total_gb) {
-        subs.push(`${snap.vram_used_gb.toFixed(1)}/${Math.round(snap.vram_total_gb)} GB`);
-      } else if (snap.vram_used_gb != null && snap.vram_used_gb > 0) {
-        subs.push(`${snap.vram_used_gb.toFixed(1)} GB`);
+      if (fields.includes("temp") && snap.gpu_temp_c != null)
+        subs.push(`${Math.round(snap.gpu_temp_c)}°C`);
+      if (fields.includes("vram")) {
+        if (snap.vram_used_gb != null && snap.vram_total_gb) {
+          subs.push(`${snap.vram_used_gb.toFixed(1)}/${Math.round(snap.vram_total_gb)} GB`);
+        } else if (snap.vram_used_gb != null && snap.vram_used_gb > 0) {
+          subs.push(`${snap.vram_used_gb.toFixed(1)} GB`);
+        }
       }
-      if (snap.gpu_power_w != null) subs.push(`${Math.round(snap.gpu_power_w)}W`);
+      if (fields.includes("power") && snap.gpu_power_w != null)
+        subs.push(`${Math.round(snap.gpu_power_w)}W`);
+      if (fields.includes("clock") && snap.gpu_clock_mhz != null)
+        subs.push(formatClock(snap.gpu_clock_mhz));
+      if (fields.includes("fan") && snap.gpu_fan_pct != null)
+        subs.push(`Fan ${Math.round(snap.gpu_fan_pct)}%`);
       return {
-        kind: style === "metric" ? "metric" : "sparkline",
+        kind: singleKind(style),
         label: label || "GPU",
         value: String(pct),
         unit: "%",
         sub: subs.join(" · "),
         progress: pct / 100,
         level: levelFor(pct, thresholds?.gpu),
+        color,
         series: h.gpu || [pct],
       };
     }
@@ -132,56 +227,80 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
       const pct = Math.round(snap.ram_percent || 0);
       const used = (snap.ram_used_gb || 0).toFixed(1);
       const total = Math.round(snap.ram_total_gb || 0);
+      const free = Math.max(0, (snap.ram_total_gb || 0) - (snap.ram_used_gb || 0)).toFixed(1);
+      const subs = [];
+      if (fields.includes("used_total")) subs.push(`${used}/${total} GB`);
+      if (fields.includes("free")) subs.push(`${free}G free`);
+      if (fields.includes("pct") && unitPref !== "pct") subs.push(`${pct}%`);
       return {
-        kind: style === "metric" ? "metric" : "sparkline",
+        kind: singleKind(style),
         label: label || "RAM",
-        value: used,
-        unit: "GB",
-        sub: `${used} / ${total} GB`,
+        value: unitPref === "pct" ? String(pct) : used,
+        unit: unitPref === "pct" ? "%" : "GB",
+        sub: subs.join(" · "),
         progress: pct / 100,
         level: levelFor(pct, thresholds?.ram),
+        color,
         series: h.ram || [pct],
       };
     }
-    case "net":
+    case "net": {
+      const fmt = unitPref === "bits" ? formatRateBits : formatRate;
       return {
         kind: style === "stat_pair" ? "stat_pair" : "sparkline",
         label: label || "NET",
+        color,
         a_label: "↑",
-        a_value: formatRate(snap.net_tx_bytes_ps),
+        a_value: fmt(snap.net_tx_bytes_ps),
         b_label: "↓",
-        b_value: formatRate(snap.net_rx_bytes_ps),
+        b_value: fmt(snap.net_rx_bytes_ps),
         series: h.net_tx || [0],
         series_b: h.net_rx || [0],
       };
-    case "disk_io":
-      if (snap.disk_read_bytes_ps == null && snap.disk_write_bytes_ps == null) {
-        return { kind: "metric", label: label || "DISK I/O", value: "—", unit: "", sub: "N/A" };
+    }
+    case "disk": {
+      const wantSpace = fields.includes("space");
+      const wantIO = fields.includes("io");
+      if (!wantSpace && wantIO) {
+        if (snap.disk_read_bytes_ps == null && snap.disk_write_bytes_ps == null) {
+          return { kind: "metric", label: label || "DISK", value: "—", unit: "", sub: "N/A" };
+        }
+        return {
+          kind: style === "stat_pair" ? "stat_pair" : "sparkline",
+          label: label || "DISK",
+          color,
+          a_label: "R",
+          a_value: formatRate(snap.disk_read_bytes_ps),
+          b_label: "W",
+          b_value: formatRate(snap.disk_write_bytes_ps),
+          series: h.disk_read || [0],
+          series_b: h.disk_write || [0],
+        };
       }
-      return {
-        kind: style === "stat_pair" ? "stat_pair" : "sparkline",
-        label: label || "DISK I/O",
-        a_label: "R",
-        a_value: formatRate(snap.disk_read_bytes_ps),
-        b_label: "W",
-        b_value: formatRate(snap.disk_write_bytes_ps),
-        series: h.disk_read || [0],
-        series_b: h.disk_write || [0],
-      };
-    case "disk_space": {
       if (snap.disk_percent == null) {
         return { kind: "metric", label: label || "DISK", value: "—", unit: "", sub: "N/A" };
       }
       const pct = Math.round(snap.disk_percent);
+      const subs = [
+        `${Math.round(snap.disk_used_gb || 0)}/${Math.round(snap.disk_total_gb || 0)} GB`,
+      ];
+      if (wantIO && (snap.disk_read_bytes_ps != null || snap.disk_write_bytes_ps != null)) {
+        subs.push(
+          `R ${formatRate(snap.disk_read_bytes_ps)} · W ${formatRate(snap.disk_write_bytes_ps)}`,
+        );
+      }
+      const k = singleKind(style);
       return {
-        kind: style === "metric" ? "metric" : "sparkline",
+        kind: k,
         label: label || "DISK",
         value: String(pct),
         unit: "%",
-        sub: `${Math.round(snap.disk_used_gb || 0)} / ${Math.round(snap.disk_total_gb || 0)} GB`,
+        sub: subs.join(" · "),
         progress: pct / 100,
         level: levelFor(pct, thresholds?.ram),
-        series: h.disk_space || [pct],
+        color,
+        series: wantIO && h.disk_read ? h.disk_read : h.disk_space || [pct],
+        series_b: wantIO && h.disk_write ? h.disk_write : undefined,
       };
     }
     case "battery": {
@@ -190,57 +309,23 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
       }
       const pct = Math.round(snap.battery_pct);
       const level = snap.battery_charging ? "ok" : pct <= 15 ? "crit" : pct <= 30 ? "warn" : "ok";
+      const sub = fields.includes("status")
+        ? snap.battery_charging
+          ? pct >= 100
+            ? "Charged"
+            : "Charging"
+          : "Battery"
+        : "";
       return {
-        kind: style === "metric" ? "metric" : "sparkline",
+        kind: singleKind(style),
         label: label || "BATTERY",
         value: String(pct),
         unit: "%",
-        sub: snap.battery_charging ? (pct >= 100 ? "Charged" : "Charging") : "Battery",
+        sub,
         progress: pct / 100,
         level,
+        color,
         series: h.battery || [pct],
-      };
-    }
-    case "power_fan": {
-      const hasAny =
-        snap.cpu_power_w != null ||
-        snap.gpu_power_w != null ||
-        snap.fan_rpm != null ||
-        snap.gpu_fan_pct != null;
-      if (!hasAny) {
-        return { kind: "metric", label: label || "PWR / FAN", value: "—", unit: "", sub: "N/A" };
-      }
-      let pwr = "—";
-      if (snap.cpu_power_w != null && snap.gpu_power_w != null) {
-        pwr = `${Math.round(snap.cpu_power_w)}W · ${Math.round(snap.gpu_power_w)}W`;
-      } else if (snap.gpu_power_w != null) {
-        pwr = `GPU ${Math.round(snap.gpu_power_w)}W`;
-      } else if (snap.cpu_power_w != null) {
-        pwr = `CPU ${Math.round(snap.cpu_power_w)}W`;
-      }
-      let fan = "—";
-      if (snap.fan_rpm != null) fan = `${Math.round(snap.fan_rpm)} RPM`;
-      else if (snap.gpu_fan_pct != null) fan = `GPU ${Math.round(snap.gpu_fan_pct)}%`;
-      return {
-        kind: "stat_pair",
-        label: label || "PWR / FAN",
-        a_label: "⚡",
-        a_value: pwr,
-        b_label: "◎",
-        b_value: fan,
-      };
-    }
-    case "temps": {
-      if (snap.cpu_temp_c == null && snap.gpu_temp_c == null) {
-        return { kind: "metric", label: label || "TEMPS", value: "—", unit: "", sub: "N/A" };
-      }
-      return {
-        kind: "stat_pair",
-        label: label || "TEMPS",
-        a_label: "C",
-        a_value: snap.cpu_temp_c != null ? `${Math.round(snap.cpu_temp_c)}°C` : "—",
-        b_label: "G",
-        b_value: snap.gpu_temp_c != null ? `${Math.round(snap.gpu_temp_c)}°C` : "—",
       };
     }
     default:
@@ -248,9 +333,10 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
   }
 }
 
-function levelColor(level) {
-  if (level === "crit") return "#f06565";
-  if (level === "warn") return "#f5b041";
+function accentColorFor(w) {
+  if (w.level === "crit") return "#f06565";
+  if (w.level === "warn") return "#f5b041";
+  if (w.color) return w.color;
   return "#7dd3fc";
 }
 
@@ -288,6 +374,24 @@ function buildSparkSVG(seriesA, seriesB, colorA, showGrid) {
   }
 
   return `<svg class="lx04-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${inner}</svg>`;
+}
+
+function buildRingSVG(progress, color) {
+  const r = 36;
+  const cx = 46;
+  const cy = 46;
+  const circ = 2 * Math.PI * r;
+  const arcLen = circ * 0.75; // 270 deg open-bottom gauge
+  const filled = arcLen * Math.max(0, Math.min(1, Number(progress) || 0));
+  return `
+    <svg class="lx04-ring-svg" viewBox="0 0 92 92">
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#1c2434" stroke-width="7.5"
+        stroke-dasharray="${arcLen.toFixed(2)} ${circ.toFixed(2)}" stroke-linecap="round"
+        transform="rotate(135 ${cx} ${cy})" />
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="7.5"
+        stroke-dasharray="${filled.toFixed(2)} ${circ.toFixed(2)}" stroke-linecap="round"
+        transform="rotate(135 ${cx} ${cy})" />
+    </svg>`;
 }
 
 function escapeHTML(str) {
@@ -348,19 +452,35 @@ export function renderMonitorPreview(container, opts) {
           <div class="${cls}" draggable="true" data-slot="${idx}">
             <div class="lx04-head"><span>${escapeHTML(w.label)}</span></div>
             <div class="lx04-pair">
-              <div><span class="lx04-pair-a">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</div>
+              <div><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</div>
               <div><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</div>
             </div>
           </div>`;
       }
 
+      if (w.kind === "ring") {
+        const color = accentColorFor(w);
+        return `
+          <div class="${cls}" draggable="true" data-slot="${idx}">
+            <div class="lx04-head"><span>${escapeHTML(w.label)}</span></div>
+            <div class="lx04-ring-wrap">
+              ${buildRingSVG(w.progress, color)}
+              <div class="lx04-ring-center">
+                <span class="lx04-ring-val ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}</span>
+                <span class="lx04-ring-unit">${escapeHTML(w.unit || "")}</span>
+              </div>
+            </div>
+            ${w.sub ? `<div class="lx04-ring-sub">${escapeHTML(w.sub)}</div>` : ""}
+          </div>`;
+      }
+
       if (w.kind === "sparkline" && w.a_value != null) {
-        const spark = buildSparkSVG(w.series, w.series_b, "#38bdf8", isHero || isWide);
+        const spark = buildSparkSVG(w.series, w.series_b, w.color || "#38bdf8", isHero || isWide);
         return `
           <div class="${cls}" draggable="true" data-slot="${idx}">
             <div class="lx04-head"><span>${escapeHTML(w.label)}</span></div>
             <div class="lx04-pair-inline">
-              <span><span class="lx04-pair-a">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</span>
+              <span><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</span>
               <span><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</span>
             </div>
             ${spark}
@@ -368,8 +488,8 @@ export function renderMonitorPreview(container, opts) {
       }
 
       if (w.kind === "sparkline") {
-        const color = levelColor(w.level);
-        const spark = buildSparkSVG(w.series, null, color, isHero || isWide);
+        const color = accentColorFor(w);
+        const spark = buildSparkSVG(w.series, w.series_b, color, isHero || isWide);
         return `
           <div class="${cls}" draggable="true" data-slot="${idx}">
             <div class="lx04-head">
@@ -385,10 +505,11 @@ export function renderMonitorPreview(container, opts) {
       }
 
       // metric card with horizontal progress bar
+      const color = accentColorFor(w);
       const pct = Math.max(0, Math.min(100, Math.round((w.progress ?? 0) * 100)));
       const bar =
         w.progress != null
-          ? `<div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;background:${levelColor(w.level)}"></div></div>`
+          ? `<div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;background:${color}"></div></div>`
           : "";
       return `
         <div class="${cls}" draggable="true" data-slot="${idx}">
@@ -440,25 +561,47 @@ export function renderMonitorPreview(container, opts) {
   });
 }
 
-export function renderLauncherPreview(container, { hostName, actions, pageIndex }) {
-  const perPage = 8;
-  const totalPages = Math.max(1, Math.ceil((actions?.length || 0) / perPage));
-  const cur = Math.min(pageIndex, totalPages - 1);
-  const slice = (actions || []).slice(cur * perPage, (cur + 1) * perPage);
+export function renderLauncherPreview(container, opts) {
+  const {
+    hostName,
+    actions,
+    cols = 4,
+    rows = 2,
+    pageIndex = 0,
+    selectedIndex = -1,
+    onSelectAction,
+    onClickEmpty,
+    onReorder,
+  } = opts;
 
-  const tiles = slice
-    .map((a) => {
+  const perPage = Math.max(1, cols * rows);
+  const totalPages = Math.max(1, Math.ceil(((actions?.length || 0) + 1) / perPage));
+  const cur = Math.min(pageIndex, totalPages - 1);
+  const start = cur * perPage;
+
+  // Auto-scale icon and font size cleanly for 3x2 / 4x2 / 3x3 / 4x3 / 5x2
+  const iconPx = rows >= 3 ? (cols >= 4 ? 26 : 28) : cols >= 5 ? 30 : cols <= 3 ? 40 : 34;
+  const fontPx = rows >= 3 ? 10 : cols >= 5 ? 10.5 : 11.5;
+
+  let dragFrom = -1;
+  const cells = [];
+  for (let i = 0; i < perPage; i++) {
+    const globalIdx = start + i;
+    const a = actions?.[globalIdx];
+    if (a) {
       const bg = a.color || "#1e3a5f";
       const iconHTML = a.icon
         ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
         : escapeHTML((a.label || "?").trim().slice(0, 2).toUpperCase());
-      return `
-        <div class="lx04-tile">
+      cells.push(`
+        <div class="lx04-tile ${globalIdx === selectedIndex ? "selected" : ""}" draggable="true" data-tile-idx="${globalIdx}">
           <div class="lx04-tile-icon" style="background:${escapeHTML(bg)}">${iconHTML}</div>
           <div class="lx04-tile-label">${escapeHTML(a.label)}</div>
-        </div>`;
-    })
-    .join("");
+        </div>`);
+    } else {
+      cells.push(`<div class="lx04-tile empty-add" data-empty-add="1" title="+">+</div>`);
+    }
+  }
 
   const dots = Array.from(
     { length: totalPages },
@@ -472,8 +615,36 @@ export function renderLauncherPreview(container, { hostName, actions, pageIndex 
           <span class="mono">${clockNow()}</span>
           <span class="lx04-pill"><span>${escapeHTML(hostName || "ondee")}</span><span class="lx04-pill-dot"></span></span>
         </div>
-        <div class="lx04-launcher-grid">${tiles}</div>
+        <div class="lx04-launcher-grid" style="--lc-cols:${cols};--lc-rows:${rows};--lc-icon:${iconPx}px;--lc-font:${fontPx}px">
+          ${cells.join("")}
+        </div>
         <div class="lx04-dots">${dots}</div>
       </div>
     </div>`;
+
+  container.querySelectorAll("[data-tile-idx]").forEach((el) => {
+    const idx = Number(el.dataset.tileIdx);
+    el.addEventListener("click", () => onSelectAction?.(idx));
+    el.addEventListener("dragstart", (e) => {
+      dragFrom = idx;
+      e.dataTransfer.effectAllowed = "move";
+    });
+    el.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      el.classList.add("drag-over");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+    el.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.classList.remove("drag-over");
+      if (dragFrom >= 0 && dragFrom !== idx) {
+        onReorder?.(dragFrom, idx);
+      }
+      dragFrom = -1;
+    });
+  });
+
+  container.querySelectorAll("[data-empty-add]").forEach((el) => {
+    el.addEventListener("click", () => onClickEmpty?.());
+  });
 }
