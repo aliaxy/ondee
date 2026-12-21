@@ -57,6 +57,7 @@ type Hub struct {
 	clients         map[*clientConn]struct{}
 	previewSubs     map[chan []byte]struct{}
 	history         *MetricHistory
+	ping            *pingProber
 	layoutRev       uint64
 	frameRev        uint64
 	lastSnap        *platform.Snapshot
@@ -98,6 +99,7 @@ func New(
 		clients:          make(map[*clientConn]struct{}),
 		previewSubs:      make(map[chan []byte]struct{}),
 		history:          NewMetricHistory(),
+		ping:             newPingProber(initialCfg.PingTarget),
 		layoutRev:        1,
 		intervalChanged:  make(chan struct{}, 1),
 	}
@@ -167,6 +169,7 @@ func (h *Hub) UpdateConfig(cfg *config.Config) {
 	}
 	oldInterval := h.cfg.IntervalMS
 	h.cfg = cfg.Clone()
+	h.ping.SetTarget(h.cfg.PingTarget)
 	h.layoutRev++
 	layoutBytes, err := h.marshalLayoutLocked()
 	if err == nil {
@@ -392,6 +395,7 @@ func (h *Hub) recomputeCollectorLocked() {
 		h.lastPreviewJSON = nil
 		h.hasLastDigest = false
 		h.history.Reset()
+		h.ping.Reset()
 	}
 }
 
@@ -433,6 +437,11 @@ func (h *Hub) sampleAndEmit(ctx context.Context) {
 			h.logger.Debug("telemetry collect error", "err", err)
 		}
 		return
+	}
+	if pr := h.ping.Sample(ctx); !pr.Disabled {
+		snap.PingMs = pr.Ms
+		snap.PingLossPct = pr.LossPct
+		snap.PingTarget = pr.Target
 	}
 	h.emitFrame(&snap)
 }

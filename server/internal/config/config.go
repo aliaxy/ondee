@@ -32,6 +32,8 @@ const (
 	DefaultUDPPort = 9092
 	// DefaultIntervalMS is the default telemetry refresh interval in milliseconds.
 	DefaultIntervalMS = 1000
+	// DefaultPingTarget is the default TCP latency probe target (DNS TCP port, no root ICMP required).
+	DefaultPingTarget = "223.5.5.5:53"
 
 	minIntervalMS   = 250
 	maxIntervalMS   = 10000
@@ -53,8 +55,10 @@ const (
 	MetricGPU       = "gpu"
 	MetricRAM       = "ram"
 	MetricNet       = "net"
+	MetricPing      = "ping"
 	MetricDisk      = "disk"
 	MetricBattery   = "battery"
+	MetricUptime    = "uptime"
 	MetricDiskIO    = "disk_io"    // legacy alias normalized to disk + fields:["io"]
 	MetricDiskSpace = "disk_space" // legacy alias normalized to disk + fields:["space"]
 	MetricPowerFan  = "power_fan"  // legacy compatibility
@@ -118,6 +122,7 @@ type MonitorSlot struct {
 	Fields []string `yaml:"fields,omitempty" json:"fields,omitempty"`
 	Unit   string   `yaml:"unit,omitempty" json:"unit,omitempty"`
 	Color  string   `yaml:"color,omitempty" json:"color,omitempty"`
+	Target string   `yaml:"target,omitempty" json:"target,omitempty"`
 }
 
 // MonitorPage defines one template-based telemetry page on connected panels.
@@ -151,6 +156,7 @@ type Config struct {
 	TLSAddr    string             `yaml:"tls_addr" json:"tls_addr"`
 	UDPPort    int                `yaml:"udp_port" json:"udp_port"`
 	IntervalMS int                `yaml:"interval_ms" json:"interval_ms"`
+	PingTarget string             `yaml:"ping_target,omitempty" json:"ping_target,omitempty"`
 	Thresholds Thresholds         `yaml:"thresholds" json:"thresholds"`
 	Monitor    MonitorConfig      `yaml:"monitor,omitempty" json:"monitor"`
 	Launcher   LauncherGridConfig `yaml:"launcher,omitempty" json:"launcher"`
@@ -187,7 +193,7 @@ func DefaultMonitorConfig() MonitorConfig {
 					{Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "power"}},
 					{Metric: MetricGPU, Style: SlotStyleSparkline, Fields: []string{"temp", "vram", "power"}},
 					{Metric: MetricRAM, Style: SlotStyleSparkline, Fields: []string{"used_total"}, Unit: "gb"},
-					{Metric: MetricNet, Style: SlotStyleSparkline, Unit: "bytes"},
+					{Metric: MetricNet, Style: SlotStyleSparkline, Fields: []string{"ping"}, Unit: "bytes"},
 				},
 			},
 		},
@@ -206,6 +212,7 @@ func Default() Config {
 		TLSAddr:    DefaultTLSAddr,
 		UDPPort:    DefaultUDPPort,
 		IntervalMS: DefaultIntervalMS,
+		PingTarget: DefaultPingTarget,
 		Thresholds: Thresholds{
 			CPU: Threshold{Warn: 75, Crit: 90},
 			GPU: Threshold{Warn: 75, Crit: 90},
@@ -299,6 +306,11 @@ func (c *Config) Normalize() {
 	}
 	if c.Launcher.Cols == 0 && c.Launcher.Rows == 0 {
 		c.Launcher = def.Launcher
+	}
+	if strings.TrimSpace(c.PingTarget) == "" {
+		c.PingTarget = DefaultPingTarget
+	} else {
+		c.PingTarget = strings.TrimSpace(c.PingTarget)
 	}
 	if strings.TrimSpace(c.UI.Lang) == "" {
 		c.UI.Lang = def.UI.Lang
@@ -517,7 +529,7 @@ func isValidActionKind(kind string) bool {
 
 func isValidMetricKey(metric string) bool {
 	switch metric {
-	case MetricEmpty, MetricCPU, MetricGPU, MetricRAM, MetricNet, MetricDisk, MetricBattery,
+	case MetricEmpty, MetricCPU, MetricGPU, MetricRAM, MetricNet, MetricPing, MetricDisk, MetricBattery, MetricUptime,
 		MetricDiskIO, MetricDiskSpace, MetricPowerFan, MetricTemps:
 		return true
 	default:
@@ -530,6 +542,7 @@ func normalizeMonitorSlot(sl *MonitorSlot) {
 	sl.Label = strings.TrimSpace(sl.Label)
 	sl.Unit = strings.TrimSpace(sl.Unit)
 	sl.Color = strings.TrimSpace(sl.Color)
+	sl.Target = strings.TrimSpace(sl.Target)
 
 	// Migrate legacy disk_io / disk_space slots into the unified disk card.
 	switch sl.Metric {
@@ -568,6 +581,10 @@ func defaultSlotFields(metric string) []string {
 		return []string{"temp", "vram", "power"}
 	case MetricRAM:
 		return []string{"used_total"}
+	case MetricNet:
+		return []string{"ping"}
+	case MetricPing:
+		return []string{"loss", "target"}
 	case MetricDisk:
 		return []string{"space", "io"}
 	case MetricBattery:
@@ -596,6 +613,8 @@ func normalizeSlotStyle(metric, style string, fields []string) string {
 	switch metric {
 	case MetricPowerFan, MetricTemps:
 		return SlotStyleStatPair
+	case MetricUptime:
+		return SlotStyleMetric
 	case MetricNet:
 		if s == SlotStyleStatPair {
 			return SlotStyleStatPair

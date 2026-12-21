@@ -116,6 +116,7 @@ func TestEndToEndPairingWSPushActionAndRevoke(t *testing.T) {
 			c.TLSAddr = "127.0.0.1:0"
 			c.UDPPort = 0
 			c.IntervalMS = 250
+			c.PingTarget = "off"
 			c.Actions = []config.Action{
 				{ID: "demo", Label: "Demo", Target: "/Applications/Demo.app", Icon: iconHash, Color: "#38BDF8"},
 			}
@@ -298,6 +299,7 @@ func TestConsolePreviewZeroPollDiagnosticsAndLogs(t *testing.T) {
 			c.TLSAddr = "127.0.0.1:0"
 			c.UDPPort = 0
 			c.IntervalMS = 250
+			c.PingTarget = "off"
 		},
 	})
 	if err != nil {

@@ -14,6 +14,7 @@ const (
 	// noise (e.g. 2 KB/s) does not stretch to 100% of the sparkline height.
 	netScaleFloorBytesPS  = 128 * 1024.0      // 128 KB/s
 	diskScaleFloorBytesPS = 4 * 1024 * 1024.0 // 4 MB/s
+	pingScaleFloorMs      = 100.0             // 100 ms floor so 15 ms renders proportionally
 )
 
 // HistorySnapshot is a JSON-serializable map of normalized 0..100 sparkline series
@@ -24,6 +25,7 @@ type HistorySnapshot struct {
 	RAM       []int `json:"ram,omitempty"`
 	NetTx     []int `json:"net_tx,omitempty"`
 	NetRx     []int `json:"net_rx,omitempty"`
+	Ping      []int `json:"ping,omitempty"`
 	DiskRead  []int `json:"disk_read,omitempty"`
 	DiskWrite []int `json:"disk_write,omitempty"`
 	DiskSpace []int `json:"disk_space,omitempty"`
@@ -121,6 +123,7 @@ type MetricHistory struct {
 	diskSpace percentRing
 	battery   percentRing
 	net       ratePairRing
+	ping      ratePairRing
 	diskIO    ratePairRing
 }
 
@@ -145,6 +148,9 @@ func (m *MetricHistory) Push(snap *platform.Snapshot) {
 	}
 	m.ram.push(snap.RAMPercent, false)
 	m.net.push(snap.NetTxBytesPS, snap.NetRxBytesPS)
+	if snap.PingMs != nil {
+		m.ping.push(*snap.PingMs, 0)
+	}
 	if snap.DiskReadBytesPS != nil || snap.DiskWriteBytesPS != nil {
 		var r, w float64
 		if snap.DiskReadBytesPS != nil {
@@ -169,6 +175,7 @@ func (m *MetricHistory) Snapshot() HistorySnapshot {
 		return HistorySnapshot{}
 	}
 	netTx, netRx := m.net.normalized(netScaleFloorBytesPS)
+	pingSer, _ := m.ping.normalized(pingScaleFloorMs)
 	diskR, diskW := m.diskIO.normalized(diskScaleFloorBytesPS)
 	return HistorySnapshot{
 		CPU:       m.cpu.slice(),
@@ -176,6 +183,7 @@ func (m *MetricHistory) Snapshot() HistorySnapshot {
 		RAM:       m.ram.slice(),
 		NetTx:     netTx,
 		NetRx:     netRx,
+		Ping:      pingSer,
 		DiskRead:  diskR,
 		DiskWrite: diskW,
 		DiskSpace: m.diskSpace.slice(),

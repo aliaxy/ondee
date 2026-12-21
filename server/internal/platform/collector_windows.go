@@ -17,13 +17,19 @@ import (
 	"github.com/aliaxy/ondee/server/internal/platform/winsys"
 )
 
-const winDiskSpaceCacheTTL = 30 * time.Second
+const (
+	winDiskSpaceCacheTTL = 30 * time.Second
+	winDriveFixed        = 3
+)
 
 var (
 	modKernel32Win      = windows.NewLazySystemDLL("kernel32.dll")
 	procGetSystemTimes  = modKernel32Win.NewProc("GetSystemTimes")
 	procGlobalMemStat   = modKernel32Win.NewProc("GlobalMemoryStatusEx")
 	procGetDiskFreeExW  = modKernel32Win.NewProc("GetDiskFreeSpaceExW")
+	procGetLogicalDrvs  = modKernel32Win.NewProc("GetLogicalDrives")
+	procGetDriveTypeW   = modKernel32Win.NewProc("GetDriveTypeW")
+	procGetTickCount64  = modKernel32Win.NewProc("GetTickCount64")
 	procGetSysPowerStat = modKernel32Win.NewProc("GetSystemPowerStatus")
 
 	modIPHlpAPI      = windows.NewLazySystemDLL("iphlpapi.dll")
@@ -140,6 +146,7 @@ type windowsCollector struct {
 	diskUsedGB    float64
 	diskTotalGB   float64
 	diskPercent   float64
+	diskVolumes   []DiskVolume
 	hasDiskSpace  bool
 	lastDiskIOOK  bool
 	lastBatteryOK bool
@@ -249,13 +256,18 @@ func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
 	}
 	snap.CPUPercent = cpuPct
 
-	usedGB, totalGB, ramPct, err := readWindowsRAM()
+	usedGB, totalGB, ramPct, swUsed, swTotal, swPct, hasSwap, err := readWindowsRAMAndSwap()
 	if err != nil {
 		return Snapshot{}, err
 	}
 	snap.RAMUsedGB = usedGB
 	snap.RAMTotalGB = totalGB
 	snap.RAMPercent = ramPct
+	if hasSwap {
+		snap.SwapUsedGB = &swUsed
+		snap.SwapTotalGB = &swTotal
+		snap.SwapPercent = &swPct
+	}
 
 	if rxPS, txPS, netErr := c.readNetLocked(); netErr == nil {
 		snap.NetRxBytesPS = rxPS
@@ -282,10 +294,14 @@ func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
 		snap.DiskReadBytesPS = &readPS
 		snap.DiskWriteBytesPS = &writePS
 	}
-	if usedGB, totalGB, pct, ok := c.readDiskSpaceLocked(); ok {
+	if usedGB, totalGB, pct, vols, ok := c.readDiskSpaceLocked(); ok {
 		snap.DiskUsedGB = &usedGB
 		snap.DiskTotalGB = &totalGB
 		snap.DiskPercent = &pct
+		snap.DiskVolumes = vols
+	}
+	if up, ok := readWindowsUptime(); ok {
+		snap.UptimeSec = &up
 	}
 	if batPct, charging, ok := readWindowsBattery(); ok {
 		c.lastBatteryOK = true
@@ -326,15 +342,15 @@ func (c *windowsCollector) readCPULocked() (float64, error) {
 	return pct, nil
 }
 
-func readWindowsRAM() (usedGB, totalGB, pct float64, err error) {
+func readWindowsRAMAndSwap() (usedGB, totalGB, pct, swUsedGB, swTotalGB, swPct float64, hasSwap bool, err error) {
 	var ms memoryStatusEx
 	ms.Length = uint32(unsafe.Sizeof(ms))
 	r, _, callErr := procGlobalMemStat.Call(uintptr(unsafe.Pointer(&ms)))
 	if r == 0 {
-		return 0, 0, 0, fmt.Errorf("GlobalMemoryStatusEx failed: %w", callErr)
+		return 0, 0, 0, 0, 0, 0, false, fmt.Errorf("GlobalMemoryStatusEx failed: %w", callErr)
 	}
 	if ms.TotalPhys == 0 {
-		return 0, 0, 0, nil
+		return 0, 0, 0, 0, 0, 0, false, nil
 	}
 
 	var usedBytes uint64
@@ -344,7 +360,23 @@ func readWindowsRAM() (usedGB, totalGB, pct float64, err error) {
 	totalGB = float64(ms.TotalPhys) / bytesPerGiB
 	usedGB = float64(usedBytes) / bytesPerGiB
 	pct = clampPercent(float64(usedBytes) * 100.0 / float64(ms.TotalPhys))
-	return usedGB, totalGB, pct, nil
+
+	if ms.TotalPageFile > ms.TotalPhys {
+		swTotalBytes := ms.TotalPageFile - ms.TotalPhys
+		var commitUsed uint64
+		if ms.TotalPageFile > ms.AvailPageFile {
+			commitUsed = ms.TotalPageFile - ms.AvailPageFile
+		}
+		var swUsedBytes uint64
+		if commitUsed > usedBytes {
+			swUsedBytes = min(commitUsed-usedBytes, swTotalBytes)
+		}
+		swTotalGB = float64(swTotalBytes) / bytesPerGiB
+		swUsedGB = float64(swUsedBytes) / bytesPerGiB
+		swPct = clampPercent(float64(swUsedBytes) * 100.0 / float64(swTotalBytes))
+		hasSwap = true
+	}
+	return usedGB, totalGB, pct, swUsedGB, swTotalGB, swPct, hasSwap, nil
 }
 
 func (c *windowsCollector) readNetLocked() (rxPS, txPS float64, err error) {
@@ -422,38 +454,92 @@ func systemDriveRoot() string {
 	return drive
 }
 
-func (c *windowsCollector) readDiskSpaceLocked() (usedGB, totalGB, pct float64, ok bool) {
+func (c *windowsCollector) readDiskSpaceLocked() (usedGB, totalGB, pct float64, vols []DiskVolume, ok bool) {
 	now := time.Now()
 	if c.hasDiskSpace && now.Sub(c.diskSpaceAt) < winDiskSpaceCacheTTL {
-		return c.diskUsedGB, c.diskTotalGB, c.diskPercent, true
+		return c.diskUsedGB, c.diskTotalGB, c.diskPercent, c.diskVolumes, true
 	}
-	rootPtr, err := windows.UTF16PtrFromString(systemDriveRoot())
-	if err != nil {
-		return 0, 0, 0, false
+
+	var roots []string
+	if mask, _, _ := procGetLogicalDrvs.Call(); mask != 0 {
+		for bit := range 26 {
+			if mask&(1<<uint(bit)) == 0 {
+				continue
+			}
+			root := fmt.Sprintf(`%c:\`, 'A'+bit)
+			ptr, err := windows.UTF16PtrFromString(root)
+			if err != nil {
+				continue
+			}
+			if dt, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(ptr))); dt == winDriveFixed {
+				roots = append(roots, root)
+			}
+		}
 	}
-	var freeAvail, totalBytes, totalFree uint64
-	r, _, _ := procGetDiskFreeExW.Call(
-		uintptr(unsafe.Pointer(rootPtr)),
-		uintptr(unsafe.Pointer(&freeAvail)),
-		uintptr(unsafe.Pointer(&totalBytes)),
-		uintptr(unsafe.Pointer(&totalFree)),
+	if len(roots) == 0 {
+		roots = []string{systemDriveRoot()}
+	}
+
+	var (
+		sumTotal uint64
+		sumUsed  uint64
+		outVols  []DiskVolume
 	)
-	if r == 0 || totalBytes == 0 {
-		return 0, 0, 0, false
+	for _, root := range roots {
+		rootPtr, err := windows.UTF16PtrFromString(root)
+		if err != nil {
+			continue
+		}
+		var freeAvail, totalBytes, totalFree uint64
+		r, _, _ := procGetDiskFreeExW.Call(
+			uintptr(unsafe.Pointer(rootPtr)),
+			uintptr(unsafe.Pointer(&freeAvail)),
+			uintptr(unsafe.Pointer(&totalBytes)),
+			uintptr(unsafe.Pointer(&totalFree)),
+		)
+		if r == 0 || totalBytes == 0 {
+			continue
+		}
+		var usedBytes uint64
+		if totalBytes > totalFree {
+			usedBytes = totalBytes - totalFree
+		}
+		sumTotal += totalBytes
+		sumUsed += usedBytes
+		id := strings.TrimSuffix(root, `\`)
+		outVols = append(outVols, DiskVolume{
+			ID:      id,
+			Label:   id,
+			UsedGB:  float64(usedBytes) / bytesPerGiB,
+			TotalGB: float64(totalBytes) / bytesPerGiB,
+			Percent: clampPercent(float64(usedBytes) * 100.0 / float64(totalBytes)),
+		})
 	}
-	var usedBytes uint64
-	if totalBytes > totalFree {
-		usedBytes = totalBytes - totalFree
+	if sumTotal == 0 {
+		return 0, 0, 0, nil, false
 	}
-	totalGB = float64(totalBytes) / bytesPerGiB
-	usedGB = float64(usedBytes) / bytesPerGiB
-	pct = clampPercent(float64(usedBytes) * 100.0 / float64(totalBytes))
+
+	totalGB = float64(sumTotal) / bytesPerGiB
+	usedGB = float64(sumUsed) / bytesPerGiB
+	pct = clampPercent(float64(sumUsed) * 100.0 / float64(sumTotal))
 	c.diskUsedGB = usedGB
 	c.diskTotalGB = totalGB
 	c.diskPercent = pct
+	c.diskVolumes = outVols
 	c.diskSpaceAt = now
 	c.hasDiskSpace = true
-	return usedGB, totalGB, pct, true
+	return usedGB, totalGB, pct, outVols, true
+}
+
+func readWindowsUptime() (uint64, bool) {
+	if procGetTickCount64.Find() != nil {
+		return 0, false
+	}
+	ms, _, _ := procGetTickCount64.Call()
+	if ms == 0 {
+		return 0, false
+	}
+	return uint64(ms) / 1000, true
 }
 
 func readWindowsBattery() (pct float64, charging, ok bool) {

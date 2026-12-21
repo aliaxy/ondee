@@ -39,6 +39,9 @@ func TestDarwinCollectorLiveSample(t *testing.T) {
 	if s2.DiskTotalGB == nil || *s2.DiskTotalGB <= 0 || s2.DiskPercent == nil || *s2.DiskPercent < 0 || *s2.DiskPercent > 100 {
 		t.Fatalf("unexpected disk space sample: total=%v pct=%v", s2.DiskTotalGB, s2.DiskPercent)
 	}
+	if len(s2.DiskVolumes) == 0 || s2.UptimeSec == nil || *s2.UptimeSec == 0 {
+		t.Fatalf("expected non-empty disk volumes and uptime, vols=%d uptime=%v", len(s2.DiskVolumes), s2.UptimeSec)
+	}
 	if s2.DiskReadBytesPS != nil && *s2.DiskReadBytesPS < 0 {
 		t.Fatalf("negative disk read rate: %v", *s2.DiskReadBytesPS)
 	}

@@ -168,6 +168,8 @@ func buildSlotWidget(
 		return buildRAMWidget(id, slot, snap, hist, th.RAM)
 	case config.MetricNet:
 		return buildNetWidget(id, slot, snap, hist)
+	case config.MetricPing:
+		return buildPingWidget(id, slot, snap, hist)
 	case config.MetricDisk:
 		return buildDiskWidget(id, slot, snap, hist, th.RAM)
 	case config.MetricDiskIO:
@@ -176,6 +178,8 @@ func buildSlotWidget(
 		return buildDiskSpaceWidget(id, slot, snap, hist, th.RAM)
 	case config.MetricBattery:
 		return buildBatteryWidget(id, slot, snap, hist)
+	case config.MetricUptime:
+		return buildUptimeWidget(id, slot, snap)
 	case config.MetricPowerFan:
 		return buildPowerFanWidget(id, slot, snap)
 	case config.MetricTemps:
@@ -261,6 +265,9 @@ func buildRAMWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 	if hasField(slot.Fields, "pct", []string{"used_total"}) && slot.Unit != "pct" {
 		parts = append(parts, fmt.Sprintf("%.0f%%", ramPct))
 	}
+	if hasField(slot.Fields, "swap", []string{"used_total"}) && snap.SwapUsedGB != nil && snap.SwapTotalGB != nil && *snap.SwapTotalGB > 0 {
+		parts = append(parts, fmt.Sprintf("Swap %.1f/%.0fG", *snap.SwapUsedGB, math.Round(*snap.SwapTotalGB)))
+	}
 
 	w := protocol.Widget{
 		ID:       id,
@@ -292,11 +299,16 @@ func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 	if slot.Unit == "bits" {
 		fmtFn = FormatRateBits
 	}
+	var sub string
+	if hasField(slot.Fields, "ping", []string{"ping"}) && snap.PingMs != nil {
+		sub = fmt.Sprintf("%.0f ms", math.Round(*snap.PingMs))
+	}
 	// Upload (↑) on top, Download (↓) on bottom.
 	w := protocol.Widget{
 		ID:     id,
 		Kind:   kind,
 		Label:  label,
+		Sub:    sub,
 		Color:  slot.Color,
 		ALabel: "↑",
 		AValue: fmtFn(snap.NetTxBytesPS),
@@ -308,6 +320,80 @@ func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 		w.SeriesB = hist.NetRx
 	}
 	return w
+}
+
+func buildPingWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, hist *HistorySnapshot) protocol.Widget {
+	label := slotLabel(slot.Label, "PING")
+	if snap == nil || snap.PingMs == nil {
+		return unavailableWidget(id, label)
+	}
+	ms := *snap.PingMs
+	prog := clampPercent(ms/200.0*100.0) / 100.0
+	level := protocol.LevelOK
+	if ms >= 140 || (snap.PingLossPct != nil && *snap.PingLossPct >= 10) {
+		level = protocol.LevelCrit
+	} else if ms >= 60 || (snap.PingLossPct != nil && *snap.PingLossPct > 0) {
+		level = protocol.LevelWarn
+	}
+
+	defs := []string{"loss", "target"}
+	var parts []string
+	if hasField(slot.Fields, "loss", defs) && snap.PingLossPct != nil {
+		parts = append(parts, fmt.Sprintf("%.0f%% loss", math.Round(*snap.PingLossPct)))
+	}
+	if hasField(slot.Fields, "target", defs) && snap.PingTarget != "" {
+		parts = append(parts, snap.PingTarget)
+	}
+
+	w := protocol.Widget{
+		ID:       id,
+		Kind:     singleWidgetKind(slot.Style),
+		Label:    label,
+		Value:    fmt.Sprintf("%.0f", math.Round(ms)),
+		Unit:     "ms",
+		Sub:      strings.Join(parts, " · "),
+		Progress: &prog,
+		Level:    level,
+		Color:    slot.Color,
+	}
+	if w.Kind == protocol.WidgetKindSparkline {
+		w.Series = hist.Ping
+	}
+	return w
+}
+
+func buildUptimeWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot) protocol.Widget {
+	label := slotLabel(slot.Label, "UPTIME")
+	if snap == nil || snap.UptimeSec == nil {
+		return unavailableWidget(id, label)
+	}
+	sec := *snap.UptimeSec
+	days := sec / 86400
+	hours := (sec % 86400) / 3600
+	mins := (sec % 3600) / 60
+
+	var val, unit, sub string
+	switch {
+	case days > 0:
+		val = fmt.Sprintf("%dd %dh", days, hours)
+		sub = fmt.Sprintf("%dm", mins)
+	case hours > 0:
+		val = fmt.Sprintf("%dh %dm", hours, mins)
+	default:
+		val = fmt.Sprintf("%d", max(mins, 1))
+		unit = "min"
+	}
+
+	return protocol.Widget{
+		ID:    id,
+		Kind:  protocol.WidgetKindMetric,
+		Label: label,
+		Value: val,
+		Unit:  unit,
+		Sub:   sub,
+		Level: protocol.LevelOK,
+		Color: slot.Color,
+	}
 }
 
 func buildDiskWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, hist *HistorySnapshot, th config.Threshold) protocol.Widget {
@@ -322,22 +408,44 @@ func buildDiskWidget(id string, slot *config.MonitorSlot, snap *platform.Snapsho
 		return buildDiskIOWidget(id, slot, snap, hist)
 	}
 
-	label := slotLabel(slot.Label, "DISK")
-	if snap == nil || snap.DiskPercent == nil || snap.DiskTotalGB == nil {
+	var (
+		usedGB  float64
+		totalGB float64
+		pct     float64
+		hasData bool
+		defLbl  = "DISK"
+	)
+	if snap != nil && slot.Target != "" {
+		for i := range snap.DiskVolumes {
+			v := &snap.DiskVolumes[i]
+			if strings.EqualFold(v.ID, slot.Target) {
+				usedGB = v.UsedGB
+				totalGB = v.TotalGB
+				pct = math.Round(clampPercent(v.Percent))
+				defLbl = "DISK " + v.Label
+				hasData = true
+				break
+			}
+		}
+	}
+	if !hasData && snap != nil && snap.DiskPercent != nil && snap.DiskTotalGB != nil {
+		if snap.DiskUsedGB != nil {
+			usedGB = *snap.DiskUsedGB
+		}
+		totalGB = *snap.DiskTotalGB
+		pct = math.Round(clampPercent(*snap.DiskPercent))
+		hasData = true
+	}
+
+	label := slotLabel(slot.Label, defLbl)
+	if !hasData {
 		if wantIO && snap != nil && (snap.DiskReadBytesPS != nil || snap.DiskWriteBytesPS != nil) {
 			return buildDiskIOWidget(id, slot, snap, hist)
 		}
 		return unavailableWidget(id, label)
 	}
 
-	pct := math.Round(clampPercent(*snap.DiskPercent))
 	prog := pct / 100.0
-	var usedGB float64
-	if snap.DiskUsedGB != nil {
-		usedGB = *snap.DiskUsedGB
-	}
-	totalGB := *snap.DiskTotalGB
-
 	var parts []string
 	parts = append(parts, fmt.Sprintf("%.0f/%.0f GB", math.Round(usedGB), math.Round(totalGB)))
 	if wantIO && (snap.DiskReadBytesPS != nil || snap.DiskWriteBytesPS != nil) {

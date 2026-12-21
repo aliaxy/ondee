@@ -120,6 +120,7 @@ type darwinCollector struct {
 	diskUsedGB    float64
 	diskTotalGB   float64
 	diskPercent   float64
+	diskVolumes   []DiskVolume
 	hasDiskSpace  bool
 	lastGPUAvail  bool
 	lastDiskIOOK  bool
@@ -291,10 +292,21 @@ func (c *darwinCollector) Collect(ctx context.Context) (Snapshot, error) {
 		snap.DiskWriteBytesPS = &writePS
 	}
 
-	if usedGB, totalGB, pct, ok := c.readDiskSpaceLocked(); ok {
+	if usedGB, totalGB, pct, vols, ok := c.readDiskSpaceLocked(); ok {
 		snap.DiskUsedGB = &usedGB
 		snap.DiskTotalGB = &totalGB
 		snap.DiskPercent = &pct
+		snap.DiskVolumes = vols
+	}
+
+	if swUsed, swTot, swPct, ok := readDarwinSwap(); ok {
+		snap.SwapUsedGB = &swUsed
+		snap.SwapTotalGB = &swTot
+		snap.SwapPercent = &swPct
+	}
+
+	if up, ok := readDarwinUptime(); ok {
+		snap.UptimeSec = &up
 	}
 
 	if batPct, charging, ok := c.readBattery(); ok {
@@ -537,32 +549,110 @@ func (c *darwinCollector) readEntryBool(entry uint32, key uintptr) (bool, bool) 
 	return c.cfBoolGetVal(prop), true
 }
 
-func (c *darwinCollector) readDiskSpaceLocked() (usedGB, totalGB, pct float64, ok bool) {
+func (c *darwinCollector) readDiskSpaceLocked() (usedGB, totalGB, pct float64, vols []DiskVolume, ok bool) {
 	now := time.Now()
 	if c.hasDiskSpace && now.Sub(c.diskSpaceAt) < diskSpaceCacheTTL {
-		return c.diskUsedGB, c.diskTotalGB, c.diskPercent, true
+		return c.diskUsedGB, c.diskTotalGB, c.diskPercent, c.diskVolumes, true
 	}
-	var st unix.Statfs_t
-	if err := unix.Statfs("/", &st); err != nil || st.Blocks == 0 || st.Bsize <= 0 {
-		return 0, 0, 0, false
+
+	candidates := []struct {
+		id    string
+		label string
+		path  string
+	}{
+		{id: "/", label: "System (/)", path: "/"},
 	}
-	bsize := uint64(st.Bsize)
-	totalBytes := st.Blocks * bsize
-	availBytes := st.Bavail * bsize
-	var usedBytes uint64
-	if totalBytes > availBytes {
-		usedBytes = totalBytes - availBytes
+	if entries, err := os.ReadDir("/Volumes"); err == nil {
+		for _, e := range entries {
+			name := e.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			full := "/Volumes/" + name
+			candidates = append(candidates, struct {
+				id    string
+				label string
+				path  string
+			}{id: full, label: name, path: full})
+		}
 	}
-	totalGB = float64(totalBytes) / bytesPerGiB
-	usedGB = float64(usedBytes) / bytesPerGiB
-	pct = clampPercent(float64(usedBytes) * 100.0 / float64(totalBytes))
+
+	seenFS := make(map[unix.Fsid]struct{})
+	var (
+		sumTotal uint64
+		sumUsed  uint64
+		outVols  []DiskVolume
+	)
+	for _, cand := range candidates {
+		var st unix.Statfs_t
+		if err := unix.Statfs(cand.path, &st); err != nil || st.Blocks == 0 || st.Bsize <= 0 {
+			continue
+		}
+		if _, dup := seenFS[st.Fsid]; dup {
+			continue
+		}
+		seenFS[st.Fsid] = struct{}{}
+		bsize := uint64(st.Bsize)
+		tBytes := st.Blocks * bsize
+		aBytes := st.Bavail * bsize
+		var uBytes uint64
+		if tBytes > aBytes {
+			uBytes = tBytes - aBytes
+		}
+		sumTotal += tBytes
+		sumUsed += uBytes
+		outVols = append(outVols, DiskVolume{
+			ID:      cand.id,
+			Label:   cand.label,
+			UsedGB:  float64(uBytes) / bytesPerGiB,
+			TotalGB: float64(tBytes) / bytesPerGiB,
+			Percent: clampPercent(float64(uBytes) * 100.0 / float64(tBytes)),
+		})
+	}
+	if sumTotal == 0 {
+		return 0, 0, 0, nil, false
+	}
+
+	totalGB = float64(sumTotal) / bytesPerGiB
+	usedGB = float64(sumUsed) / bytesPerGiB
+	pct = clampPercent(float64(sumUsed) * 100.0 / float64(sumTotal))
 
 	c.diskUsedGB = usedGB
 	c.diskTotalGB = totalGB
 	c.diskPercent = pct
+	c.diskVolumes = outVols
 	c.diskSpaceAt = now
 	c.hasDiskSpace = true
+	return usedGB, totalGB, pct, outVols, true
+}
+
+func readDarwinSwap() (usedGB, totalGB, pct float64, ok bool) {
+	raw, err := unix.SysctlRaw("vm.swapusage")
+	if err != nil || len(raw) < 24 {
+		return 0, 0, 0, false
+	}
+	totalBytes := binary.LittleEndian.Uint64(raw[0:8])
+	usedBytes := binary.LittleEndian.Uint64(raw[16:24])
+	if totalBytes == 0 {
+		return 0, 0, 0, false
+	}
+	totalGB = float64(totalBytes) / bytesPerGiB
+	usedGB = float64(usedBytes) / bytesPerGiB
+	pct = clampPercent(float64(usedBytes) * 100.0 / float64(totalBytes))
 	return usedGB, totalGB, pct, true
+}
+
+func readDarwinUptime() (uint64, bool) {
+	tv, err := unix.SysctlTimeval("kern.boottime")
+	if err != nil || tv.Sec <= 0 {
+		return 0, false
+	}
+	nowSec := time.Now().Unix()
+	diff := nowSec - tv.Sec
+	if diff <= 0 {
+		return 0, false
+	}
+	return uint64(diff), true
 }
 
 func (c *darwinCollector) readDiskIOLocked() (readPS, writePS float64, ok bool) {

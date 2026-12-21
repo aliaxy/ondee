@@ -41,6 +41,7 @@ func (f *fakeCollector) Reset() {
 func TestHubZeroPollPageAwareDiffAndHotReload(t *testing.T) {
 	cfg := config.Default()
 	cfg.IntervalMS = 250
+	cfg.PingTarget = "off"
 	fc := &fakeCollector{
 		snap: platform.Snapshot{
 			CPUPercent:   33.8,
@@ -327,5 +328,53 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	}
 	if !strings.Contains(pages2[0].Widgets[3].Sub, "240/500 GB") || !strings.Contains(pages2[0].Widgets[3].Sub, "R 12.0 MB/s") {
 		t.Fatalf("expected unified disk sub with space + io, got %+v", pages2[0].Widgets[3].Sub)
+	}
+
+	// Verify Ping, Uptime, Swap, NET+Ping header, and specific disk drive selection.
+	pingMs := 18.4
+	pingLoss := 0.0
+	swUsed := 2.4
+	swTot := 8.0
+	swPct := 30.0
+	upSec := uint64(3*86400 + 5*3600 + 12*60)
+	snap.PingMs = &pingMs
+	snap.PingLossPct = &pingLoss
+	snap.PingTarget = "223.5.5.5"
+	snap.SwapUsedGB = &swUsed
+	snap.SwapTotalGB = &swTot
+	snap.SwapPercent = &swPct
+	snap.UptimeSec = &upSec
+	snap.DiskVolumes = []platform.DiskVolume{
+		{ID: "C:", Label: "C:", UsedGB: 100, TotalGB: 250, Percent: 40},
+		{ID: "D:", Label: "D:", UsedGB: 600, TotalGB: 1000, Percent: 60},
+	}
+	hist.Push(snap)
+	histSnap2 := hist.Snapshot()
+
+	cfg3 := config.Default()
+	cfg3.Monitor.Pages = []config.MonitorPage{
+		{
+			ID:       "extra",
+			Template: config.TemplateGrid2x2,
+			Slots: []config.MonitorSlot{
+				{Metric: config.MetricPing, Style: config.SlotStyleSparkline, Fields: []string{"loss", "target"}},
+				{Metric: config.MetricUptime, Style: config.SlotStyleMetric},
+				{Metric: config.MetricRAM, Style: config.SlotStyleMetric, Fields: []string{"swap"}},
+				{Metric: config.MetricDisk, Style: config.SlotStyleRing, Fields: []string{"space"}, Target: "D:"},
+			},
+		},
+	}
+	pages3, _ := BuildFramePages(snap, &histSnap2, &cfg3, nil)
+	if pages3[0].Widgets[0].Value != "18" || pages3[0].Widgets[0].Unit != "ms" || !strings.Contains(pages3[0].Widgets[0].Sub, "223.5.5.5") {
+		t.Fatalf("unexpected ping widget: %+v", pages3[0].Widgets[0])
+	}
+	if pages3[0].Widgets[1].Value != "3d 5h" {
+		t.Fatalf("unexpected uptime widget: %+v", pages3[0].Widgets[1])
+	}
+	if !strings.Contains(pages3[0].Widgets[2].Sub, "Swap 2.4/8G") {
+		t.Fatalf("expected Swap in RAM sub, got %q", pages3[0].Widgets[2].Sub)
+	}
+	if pages3[0].Widgets[3].Label != "DISK D:" || pages3[0].Widgets[3].Value != "60" || !strings.Contains(pages3[0].Widgets[3].Sub, "600/1000 GB") {
+		t.Fatalf("expected D: volume disk widget, got %+v", pages3[0].Widgets[3])
 	}
 }
