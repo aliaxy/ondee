@@ -194,8 +194,19 @@ Primary V1 targets:
    cross-platform single-instance lock & bounded `ondee.log`, bidirectional tray autostart sync, Windows
    `DWMWA_CLOAKED` + foreground activation hardening, macOS 1-level `Utilities` scan & `ondee-launchagent.sh`, GitHub
    Actions CI/Release workflows (desktop artifacts), and local signed APK upload helper (`scripts/release-upload-apk.sh`).
-6. **v0.2.0 — Rich Telemetry, Multi-Page Templates & Web Console Redesign** *(Done)*: network `↑`/`↓` ordering fix,
-   zero-driver disk space/I/O, laptop battery, Windows NVML/LHM/HWiNFO clock/power/fan sensors + diagnostics, custom
-   launcher actions (`app`/`url`/`folder`/`command`), 60-sample ring buffer + native Canvas `sparkline` & 5 safe
-   monitor templates on Android, and redesigned 5-page bilingual/multi-theme Web Console with on-demand LX04 live
-   preview.
+6. **v0.2.0 — Rich Telemetry, Multi-Page Templates & Web Console Redesign** *(Released)*: network `↑`/`↓` ordering fix,
+   zero-driver multi-disk volume scanning & I/O, Swap, Uptime, zero-poll TCP Ping (inline on `NET`), laptop battery,
+   Windows NVML/LHM/HWiNFO clock/power/fan sensors + diagnostics, custom launcher actions
+   (`app`/`url`/`folder`/`command`), 60-sample ring buffer + native Canvas `sparkline` & `ring` gauges, per-card
+   sub-fields/units/colors, 5 safe monitor templates, WYSIWYG drag-and-drop frosted-glass launcher grid (`3×2`–`5×2`),
+   and redesigned 5-page bilingual/multi-theme Web Console with on-demand LX04 live preview (`87.2 KB` signed Release
+   APK).
+7. **v0.3.0 — Media Playback & System Quick Controls** *(Planned)*: native `media` UI primitive (embeddable in
+   `hero_left_*` / `wide_2x1` monitor templates or a dedicated full-page template) for Now Playing, play/pause/next/prev,
+   and volume control (Windows SMTC/CoreAudio, macOS media/CoreAudio), plus built-in `system` launcher actions
+   (lock screen, display sleep, mute, volume +/-, screenshot) reusing the frosted-glass launcher grid.
+8. **v0.4.0 — Standby Clock Refinement & Push Plugin Ecosystem** *(Planned)*: multiple standby clock layouts (date,
+   weekday, weather, custom status line), official lightweight Push API example plugins (weather, Pomodoro, AI quota,
+   Home Assistant), and a Web Console Push widgets manager.
+9. **Backlog**: unprivileged native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), Linux server
+   adapter, scheduled LX04 night-dimming/sleep rules, and extra panel color themes.
