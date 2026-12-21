@@ -101,26 +101,50 @@ object ProtocolCodec {
     }
 
     private fun decodeFrame(obj: JSONObject): ServerMessage.Frame {
-        val arr = obj.optJSONArray("widgets")
-        val widgets = ArrayList<Widget>(arr?.length() ?: 0)
-        if (arr != null) {
-            for (i in 0 until arr.length()) {
-                val wObj = arr.optJSONObject(i) ?: continue
-                decodeWidget(wObj)?.let(widgets::add)
+        val widgets = decodeWidgets(obj.optJSONArray("widgets"))
+        val pagesArr = obj.optJSONArray("pages")
+        val pages = ArrayList<MonitorPageData>(pagesArr?.length() ?: 0)
+        if (pagesArr != null) {
+            for (i in 0 until pagesArr.length()) {
+                val pObj = pagesArr.optJSONObject(i) ?: continue
+                val pWidgets = decodeWidgets(pObj.optJSONArray("widgets"))
+                pages.add(
+                    MonitorPageData(
+                        id = pObj.optString("id").trim().ifEmpty { "page-$i" },
+                        title = pObj.optString("title").trim(),
+                        template = MonitorTemplate.fromWire(pObj.optString("template").trim()),
+                        widgets = pWidgets,
+                    )
+                )
             }
         }
         return ServerMessage.Frame(
             rev = obj.optLong("rev", 0L),
             ts = obj.optLong("ts", 0L),
             widgets = widgets,
+            pages = pages,
         )
+    }
+
+    private fun decodeWidgets(arr: JSONArray?): List<Widget> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val widgets = ArrayList<Widget>(arr.length())
+        for (i in 0 until arr.length()) {
+            val wObj = arr.optJSONObject(i) ?: continue
+            decodeWidget(wObj)?.let(widgets::add)
+        }
+        return widgets
     }
 
     private fun decodeWidget(obj: JSONObject): Widget? {
         val id = obj.optString("id").trim()
         val label = obj.optString("label").trim()
         val kind = WidgetKind.fromWire(obj.optString("kind").trim()) ?: return null
-        if (id.isEmpty() || label.isEmpty()) return null
+        if (id.isEmpty()) return null
+        if (kind == WidgetKind.EMPTY) {
+            return Widget(id = id, kind = WidgetKind.EMPTY)
+        }
+        if (label.isEmpty()) return null
 
         val progress: Float? =
             if (obj.has("progress") && !obj.isNull("progress")) {
@@ -145,7 +169,19 @@ object ProtocolCodec {
             bValue = obj.optString("b_value"),
             body = obj.optString("body"),
             items = decodeActions(obj.optJSONArray("items")),
+            series = decodeIntSeries(obj.optJSONArray("series")),
+            seriesB = decodeIntSeries(obj.optJSONArray("series_b")),
         )
+    }
+
+    private fun decodeIntSeries(arr: JSONArray?): List<Int> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val limit = arr.length().coerceAtMost(120)
+        val out = ArrayList<Int>(limit)
+        for (i in 0 until limit) {
+            out.add(arr.optInt(i, 0).coerceIn(0, 100))
+        }
+        return out
     }
 
     private fun decodeActions(arr: JSONArray?): List<LayoutAction> {

@@ -33,6 +33,7 @@ import dev.ondee.panel.net.HostSessionManager
 import dev.ondee.panel.net.OndeApiClient
 import dev.ondee.panel.net.UdpDiscoveryClient
 import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.MonitorPageData
 import dev.ondee.panel.protocol.PageState
 import dev.ondee.panel.protocol.ServerMessage
 import dev.ondee.panel.protocol.Widget
@@ -79,6 +80,7 @@ class MainActivity : Activity() {
     private var layoutSpec: LayoutSpec = ResponsiveLayout.computeSpec(533, 320)
 
     private var currentWidgets: List<Widget> = emptyList()
+    private var currentMonitorPages: List<MonitorPageData> = emptyList()
     private var currentActions: List<LayoutAction> = emptyList()
     private var currentPages: List<PanelPage> = emptyList()
     private var lastPageTypes: List<String> = emptyList()
@@ -483,6 +485,7 @@ class MainActivity : Activity() {
                 onSelectHost = { selected ->
                     hostRepo.setActiveHostId(selected.hostId)
                     currentWidgets = emptyList()
+                    currentMonitorPages = emptyList()
                     currentActions = emptyList()
                     renderPages()
                     applyTransition(stateMachine.selectHost(panelState, selected.hostId, nowMs()))
@@ -491,6 +494,7 @@ class MainActivity : Activity() {
                     hosts = hostRepo.removeHost(removed.hostId)
                     if (panelState.activeHostId == removed.hostId) {
                         currentWidgets = emptyList()
+                        currentMonitorPages = emptyList()
                         currentActions = emptyList()
                     }
                     applyTransition(
@@ -531,6 +535,7 @@ class MainActivity : Activity() {
                         hosts = hostRepo.upsertHost(newHost)
                         hostRepo.setActiveHostId(newHost.hostId)
                         currentWidgets = emptyList()
+                        currentMonitorPages = emptyList()
                         currentActions = emptyList()
                         var step =
                             stateMachine.setHosts(panelState, hosts.map { it.hostId }, nowMs())
@@ -629,6 +634,7 @@ class MainActivity : Activity() {
             }
             is ServerMessage.Frame -> {
                 currentWidgets = message.widgets
+                currentMonitorPages = message.pages
                 renderPages()
             }
             is ServerMessage.Pong,
@@ -637,7 +643,13 @@ class MainActivity : Activity() {
     }
 
     private fun renderPages() {
-        val pages = ResponsiveLayout.buildPages(currentWidgets, currentActions, layoutSpec)
+        val pages =
+            ResponsiveLayout.buildPages(
+                widgets = currentWidgets,
+                actions = currentActions,
+                spec = layoutSpec,
+                monitorPages = currentMonitorPages,
+            )
         currentPages = pages
 
         val activeStatus = panelState.activeHostStatus
@@ -660,11 +672,13 @@ class MainActivity : Activity() {
                     is PanelPage.Metrics -> {
                         val view = MetricsPageView(this, ::executeAction)
                         view.update(
-                            page.widgets,
-                            layoutSpec.metricCols,
-                            layoutSpec.metricRows,
-                            layoutSpec.isCompact,
-                            emptyText,
+                            widgets = page.widgets,
+                            cols = layoutSpec.metricCols,
+                            rows = layoutSpec.metricRows,
+                            compact = layoutSpec.isCompact,
+                            emptyText = emptyText,
+                            template = page.template,
+                            isPortrait = layoutSpec.isPortrait,
                         )
                         pager.addView(view)
                     }
@@ -701,11 +715,13 @@ class MainActivity : Activity() {
                 when (page) {
                     is PanelPage.Metrics -> {
                         (pager.getChildAt(idx) as? MetricsPageView)?.update(
-                            page.widgets,
-                            layoutSpec.metricCols,
-                            layoutSpec.metricRows,
-                            layoutSpec.isCompact,
-                            emptyText,
+                            widgets = page.widgets,
+                            cols = layoutSpec.metricCols,
+                            rows = layoutSpec.metricRows,
+                            compact = layoutSpec.isCompact,
+                            emptyText = emptyText,
+                            template = page.template,
+                            isPortrait = layoutSpec.isPortrait,
                         )
                     }
                     is PanelPage.Launcher -> {

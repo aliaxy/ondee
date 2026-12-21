@@ -1,6 +1,8 @@
 package dev.ondee.panel.layout
 
 import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.MonitorPageData
+import dev.ondee.panel.protocol.MonitorTemplate
 import dev.ondee.panel.protocol.PageState
 import dev.ondee.panel.protocol.Widget
 import dev.ondee.panel.protocol.WidgetKind
@@ -85,5 +87,47 @@ class ResponsiveLayoutTest {
         val pages = ResponsiveLayout.buildPages(emptyList(), emptyList(), spec)
         assertEquals(1, pages.size)
         assertTrue(pages[0] is PanelPage.Metrics)
+    }
+
+    @Test
+    fun buildPagesUsesServerMonitorTemplatesWhenPresent() {
+        val spec = ResponsiveLayout.computeSpec(533, 320)
+        val mp =
+            listOf(
+                MonitorPageData(
+                    id = "p1",
+                    title = "Core",
+                    template = MonitorTemplate.HERO_LEFT_2,
+                    widgets =
+                        listOf(
+                            Widget(
+                                id = "cpu",
+                                kind = WidgetKind.SPARKLINE,
+                                label = "CPU",
+                                value = "22",
+                            )
+                        ),
+                ),
+                MonitorPageData(
+                    id = "p2",
+                    title = "Sensors",
+                    template = MonitorTemplate.GRID_3X2,
+                    widgets =
+                        listOf(
+                            Widget(
+                                id = "disk",
+                                kind = WidgetKind.METRIC,
+                                label = "DISK",
+                                value = "40",
+                            )
+                        ),
+                ),
+            )
+        val pages = ResponsiveLayout.buildPages(emptyList(), emptyList(), spec, mp)
+        assertEquals(2, pages.size)
+        val m0 = pages[0] as PanelPage.Metrics
+        val m1 = pages[1] as PanelPage.Metrics
+        assertEquals(MonitorTemplate.HERO_LEFT_2, m0.template)
+        assertEquals(MonitorTemplate.GRID_3X2, m1.template)
     }
 }

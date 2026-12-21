@@ -16,12 +16,27 @@ enum class PageState(val wireValue: String) {
 
 enum class WidgetKind(val wireValue: String) {
     METRIC("metric"),
+    SPARKLINE("sparkline"),
     STAT_PAIR("stat_pair"),
     ACTION_GRID("action_grid"),
-    TEXT("text");
+    TEXT("text"),
+    EMPTY("empty");
 
     companion object {
         fun fromWire(value: String): WidgetKind? = entries.firstOrNull { it.wireValue == value }
+    }
+}
+
+enum class MonitorTemplate(val wireValue: String) {
+    GRID_2X2("grid_2x2"),
+    GRID_3X2("grid_3x2"),
+    HERO_LEFT_2("hero_left_2"),
+    HERO_LEFT_3("hero_left_3"),
+    WIDE_2X1("wide_2x1");
+
+    companion object {
+        fun fromWire(value: String?): MonitorTemplate =
+            entries.firstOrNull { it.wireValue == value } ?: GRID_2X2
     }
 }
 
@@ -97,7 +112,7 @@ data class LayoutAction(
 data class Widget(
     val id: String,
     val kind: WidgetKind,
-    val label: String,
+    val label: String = "",
     val value: String = "",
     val unit: String = "",
     val sub: String = "",
@@ -109,6 +124,15 @@ data class Widget(
     val bValue: String = "",
     val body: String = "",
     val items: List<LayoutAction> = emptyList(),
+    val series: List<Int> = emptyList(),
+    val seriesB: List<Int> = emptyList(),
+)
+
+data class MonitorPageData(
+    val id: String,
+    val title: String = "",
+    val template: MonitorTemplate = MonitorTemplate.GRID_2X2,
+    val widgets: List<Widget> = emptyList(),
 )
 
 sealed interface ServerMessage {
@@ -122,6 +146,7 @@ sealed interface ServerMessage {
         val rev: Long,
         val ts: Long,
         val widgets: List<Widget>,
+        val pages: List<MonitorPageData> = emptyList(),
     ) : ServerMessage
 
     data class Pong(val ts: Long) : ServerMessage

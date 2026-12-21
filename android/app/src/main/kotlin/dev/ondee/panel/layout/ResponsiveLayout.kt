@@ -1,6 +1,8 @@
 package dev.ondee.panel.layout
 
 import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.MonitorPageData
+import dev.ondee.panel.protocol.MonitorTemplate
 import dev.ondee.panel.protocol.PageState
 import dev.ondee.panel.protocol.Widget
 import dev.ondee.panel.state.DisplayMode
@@ -24,6 +26,7 @@ sealed interface PanelPage {
     data class Metrics(
         val pageIndex: Int,
         val widgets: List<Widget>,
+        val template: MonitorTemplate? = null,
     ) : PanelPage
 
     data class Launcher(
@@ -99,13 +102,28 @@ object ResponsiveLayout {
         widgets: List<Widget>,
         actions: List<LayoutAction>,
         spec: LayoutSpec,
+        monitorPages: List<MonitorPageData> = emptyList(),
     ): List<PanelPage> {
         val pages = ArrayList<PanelPage>()
-        if (widgets.isEmpty()) {
-            pages.add(PanelPage.Metrics(pageIndex = 0, widgets = emptyList()))
-        } else {
-            widgets.chunked(spec.metricsPerPage).forEachIndexed { idx, chunk ->
-                pages.add(PanelPage.Metrics(pageIndex = idx, widgets = chunk))
+        when {
+            monitorPages.isNotEmpty() -> {
+                monitorPages.forEachIndexed { idx, mp ->
+                    pages.add(
+                        PanelPage.Metrics(
+                            pageIndex = idx,
+                            widgets = mp.widgets,
+                            template = mp.template,
+                        )
+                    )
+                }
+            }
+            widgets.isEmpty() -> {
+                pages.add(PanelPage.Metrics(pageIndex = 0, widgets = emptyList()))
+            }
+            else -> {
+                widgets.chunked(spec.metricsPerPage).forEachIndexed { idx, chunk ->
+                    pages.add(PanelPage.Metrics(pageIndex = idx, widgets = chunk))
+                }
             }
         }
         if (actions.isNotEmpty()) {

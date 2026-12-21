@@ -110,21 +110,39 @@ class ProtocolCodecTest {
                 "widgets":[
                     {"id":"cpu","kind":"metric","label":"CPU","value":"34","unit":"%","sub":"62°C","progress":0.34,"level":"ok"},
                     {"id":"gpu","kind":"metric","label":"GPU","value":"88","unit":"%","sub":"74°C · 6.2/12 GB","progress":1.5,"level":"crit"},
-                    {"id":"net","kind":"stat_pair","label":"NET","a_label":"↓","a_value":"12.4 MB/s","b_label":"↑","b_value":"1.2 MB/s"},
+                    {"id":"net","kind":"stat_pair","label":"NET","a_label":"↑","a_value":"1.2 MB/s","b_label":"↓","b_value":"12.4 MB/s"},
                     {"id":"note","kind":"text","label":"WEATHER","body":"Clear 18°C","level":"warn"},
-                    {"id":"future","kind":"sparkline","label":"IGNORED"}
+                    {"id":"spark","kind":"sparkline","label":"CPU","value":"34","unit":"%","series":[10,20,34],"series_b":[5,12,25]},
+                    {"id":"blank","kind":"empty"},
+                    {"id":"future","kind":"future_widget","label":"IGNORED"}
+                ],
+                "pages":[
+                    {
+                        "id":"overview","title":"Core","template":"hero_left_3",
+                        "widgets":[
+                            {"id":"p0_0_cpu","kind":"sparkline","label":"CPU","value":"34","unit":"%","series":[10,34]},
+                            {"id":"p0_1_empty","kind":"empty"}
+                        ]
+                    }
                 ]
             }"""
             ) as ServerMessage.Frame
         assertEquals(12L, frameMsg.rev)
-        assertEquals(4, frameMsg.widgets.size)
+        assertEquals(6, frameMsg.widgets.size)
         assertEquals(0.34f, frameMsg.widgets[0].progress!!, 0.0001f)
         assertEquals(1.0f, frameMsg.widgets[1].progress!!, 0.0001f) // clamped
         assertEquals(MetricLevel.CRIT, frameMsg.widgets[1].level)
         assertEquals(WidgetKind.STAT_PAIR, frameMsg.widgets[2].kind)
-        assertEquals("12.4 MB/s", frameMsg.widgets[2].aValue)
+        assertEquals("1.2 MB/s", frameMsg.widgets[2].aValue)
         assertEquals(WidgetKind.TEXT, frameMsg.widgets[3].kind)
         assertEquals("Clear 18°C", frameMsg.widgets[3].body)
+        assertEquals(WidgetKind.SPARKLINE, frameMsg.widgets[4].kind)
+        assertEquals(listOf(10, 20, 34), frameMsg.widgets[4].series)
+        assertEquals(listOf(5, 12, 25), frameMsg.widgets[4].seriesB)
+        assertEquals(WidgetKind.EMPTY, frameMsg.widgets[5].kind)
+        assertEquals(1, frameMsg.pages.size)
+        assertEquals(MonitorTemplate.HERO_LEFT_3, frameMsg.pages[0].template)
+        assertEquals(2, frameMsg.pages[0].widgets.size)
 
         val pong =
             ProtocolCodec.decodeServerMessage("""{"type":"pong","ts":1734567899}""")

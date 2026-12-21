@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.ondee.panel.protocol.LayoutAction
 import dev.ondee.panel.protocol.MetricLevel
+import dev.ondee.panel.protocol.MonitorTemplate
 import dev.ondee.panel.protocol.Widget
 import dev.ondee.panel.protocol.WidgetKind
 
@@ -426,7 +427,7 @@ class ActionGridCardView(
     }
 }
 
-/** Uniform fixed-grid ViewGroup for metric/pushed widgets with in-place diff updates. */
+/** Template-aware ViewGroup for metric/sparkline/pushed widgets with in-place diff updates. */
 class MetricsPageView(
     context: Context,
     private val onActionClick: (LayoutAction) -> Unit,
@@ -434,9 +435,11 @@ class MetricsPageView(
     private var cols = 2
     private var rows = 2
     private var compact = true
+    private var isPortrait = false
+    private var template: MonitorTemplate? = null
     private var gapPx = OndeeTheme.dp(context, 8f)
     private var padPx = OndeeTheme.dp(context, 8f)
-    private var lastSignature: List<Pair<String, WidgetKind>> = emptyList()
+    private var lastSignature: List<Triple<String, WidgetKind, Boolean>> = emptyList()
 
     private val emptyHint =
         TextView(context).apply {
@@ -451,12 +454,23 @@ class MetricsPageView(
         rows: Int,
         compact: Boolean,
         emptyText: String,
+        template: MonitorTemplate? = null,
+        isPortrait: Boolean = false,
     ) {
-        val layoutChanged = this.cols != cols || this.rows != rows || this.compact != compact
+        val layoutChanged =
+            this.cols != cols ||
+                this.rows != rows ||
+                this.compact != compact ||
+                this.template != template ||
+                this.isPortrait != isPortrait
         this.cols = cols.coerceAtLeast(1)
         this.rows = rows.coerceAtLeast(1)
         this.compact = compact
-        gapPx = OndeeTheme.dp(context, if (compact) 8f else 10f)
+        this.template = template
+        this.isPortrait = isPortrait
+        val denseGap =
+            template == MonitorTemplate.GRID_3X2 || template == MonitorTemplate.HERO_LEFT_3
+        gapPx = OndeeTheme.dp(context, if (denseGap) 6f else if (compact) 8f else 10f)
         padPx = OndeeTheme.dp(context, if (compact) 8f else 12f)
 
         if (widgets.isEmpty()) {
@@ -469,18 +483,22 @@ class MetricsPageView(
             return
         }
 
-        val signature = widgets.map { it.id to it.kind }
+        val signature = widgets.mapIndexed { idx, w -> Triple(w.id, w.kind, isHeroSlot(idx)) }
         if (layoutChanged || signature != lastSignature) {
             removeAllViews()
             lastSignature = signature
-            for (w in widgets) {
+            for ((idx, w) in widgets.withIndex()) {
+                val hero = isHeroSlot(idx)
+                val dense = isDenseSlot(idx)
                 val card: View =
                     when (w.kind) {
-                        WidgetKind.METRIC -> MetricCardView(context, compact)
-                        WidgetKind.STAT_PAIR -> StatPairCardView(context, compact)
-                        WidgetKind.TEXT -> TextCardView(context, compact)
+                        WidgetKind.METRIC -> MetricCardView(context, compact || dense)
+                        WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, dense)
+                        WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || dense)
+                        WidgetKind.TEXT -> TextCardView(context, compact || dense)
                         WidgetKind.ACTION_GRID ->
-                            ActionGridCardView(context, compact, onActionClick)
+                            ActionGridCardView(context, compact || dense, onActionClick)
+                        WidgetKind.EMPTY -> EmptySlotView(context, compact)
                     }
                 (card as WidgetBindable).bind(w)
                 addView(card)
@@ -492,6 +510,35 @@ class MetricsPageView(
             }
         }
     }
+
+    private fun isHeroSlot(index: Int): Boolean =
+        when (template) {
+            MonitorTemplate.HERO_LEFT_2,
+            MonitorTemplate.HERO_LEFT_3 -> index == 0
+            MonitorTemplate.WIDE_2X1 -> true
+            else -> false
+        }
+
+    private fun isDenseSlot(index: Int): Boolean =
+        when (template) {
+            MonitorTemplate.GRID_3X2 -> true
+            MonitorTemplate.HERO_LEFT_3 -> index > 0
+            else -> false
+        }
+
+    private fun effectiveGrid(): Pair<Int, Int> =
+        when (template) {
+            MonitorTemplate.GRID_2X2 -> if (isPortrait && compact) 1 to 4 else 2 to 2
+            MonitorTemplate.GRID_3X2 -> if (isPortrait) 2 to 3 else 3 to 2
+            MonitorTemplate.WIDE_2X1 -> 1 to 2
+            MonitorTemplate.HERO_LEFT_2 -> if (isPortrait) 1 to 3 else 2 to 2
+            MonitorTemplate.HERO_LEFT_3 -> if (isPortrait) 1 to 4 else 2 to 3
+            null -> cols to rows
+        }
+
+    private fun isHeroSplitLayout(): Boolean =
+        !isPortrait &&
+            (template == MonitorTemplate.HERO_LEFT_2 || template == MonitorTemplate.HERO_LEFT_3)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -505,10 +552,34 @@ class MetricsPageView(
             )
             return
         }
-        val availW = (w - padPx * 2 - gapPx * (cols - 1)).coerceAtLeast(1)
-        val availH = (h - padPx * 2 - gapPx * (rows - 1)).coerceAtLeast(1)
-        val cellW = availW / cols
-        val cellH = availH / rows
+
+        if (isHeroSplitLayout()) {
+            val sideRows = if (template == MonitorTemplate.HERO_LEFT_3) 3 else 2
+            val availW = (w - padPx * 2 - gapPx).coerceAtLeast(1)
+            val availH = (h - padPx * 2).coerceAtLeast(1)
+            val leftW =
+                if (template == MonitorTemplate.HERO_LEFT_2) (availW * 54) / 100 else availW / 2
+            val rightW = (availW - leftW).coerceAtLeast(1)
+            val rightCellH = ((availH - gapPx * (sideRows - 1)).coerceAtLeast(1)) / sideRows
+
+            getChildAt(0)
+                .measure(
+                    MeasureSpec.makeMeasureSpec(leftW, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(availH, MeasureSpec.EXACTLY),
+                )
+            val rwSpec = MeasureSpec.makeMeasureSpec(rightW, MeasureSpec.EXACTLY)
+            val rhSpec = MeasureSpec.makeMeasureSpec(rightCellH, MeasureSpec.EXACTLY)
+            for (i in 1 until childCount) {
+                getChildAt(i).measure(rwSpec, rhSpec)
+            }
+            return
+        }
+
+        val (gCols, gRows) = effectiveGrid()
+        val availW = (w - padPx * 2 - gapPx * (gCols - 1)).coerceAtLeast(1)
+        val availH = (h - padPx * 2 - gapPx * (gRows - 1)).coerceAtLeast(1)
+        val cellW = availW / gCols
+        val cellH = availH / gRows
         val cwSpec = MeasureSpec.makeMeasureSpec(cellW, MeasureSpec.EXACTLY)
         val chSpec = MeasureSpec.makeMeasureSpec(cellH, MeasureSpec.EXACTLY)
         for (i in 0 until childCount) {
@@ -524,13 +595,34 @@ class MetricsPageView(
             emptyHint.layout(0, 0, w, h)
             return
         }
-        val availW = (w - padPx * 2 - gapPx * (cols - 1)).coerceAtLeast(1)
-        val availH = (h - padPx * 2 - gapPx * (rows - 1)).coerceAtLeast(1)
-        val cellW = availW / cols
-        val cellH = availH / rows
+
+        if (isHeroSplitLayout()) {
+            val sideRows = if (template == MonitorTemplate.HERO_LEFT_3) 3 else 2
+            val availW = (w - padPx * 2 - gapPx).coerceAtLeast(1)
+            val availH = (h - padPx * 2).coerceAtLeast(1)
+            val leftW =
+                if (template == MonitorTemplate.HERO_LEFT_2) (availW * 54) / 100 else availW / 2
+            val rightW = (availW - leftW).coerceAtLeast(1)
+            val rightCellH = ((availH - gapPx * (sideRows - 1)).coerceAtLeast(1)) / sideRows
+
+            getChildAt(0).layout(padPx, padPx, padPx + leftW, padPx + availH)
+            val rightX = padPx + leftW + gapPx
+            for (i in 1 until childCount) {
+                val rowIdx = (i - 1).coerceAtMost(sideRows - 1)
+                val cy = padPx + rowIdx * (rightCellH + gapPx)
+                getChildAt(i).layout(rightX, cy, rightX + rightW, cy + rightCellH)
+            }
+            return
+        }
+
+        val (gCols, gRows) = effectiveGrid()
+        val availW = (w - padPx * 2 - gapPx * (gCols - 1)).coerceAtLeast(1)
+        val availH = (h - padPx * 2 - gapPx * (gRows - 1)).coerceAtLeast(1)
+        val cellW = availW / gCols
+        val cellH = availH / gRows
         for (i in 0 until childCount) {
-            val col = i % cols
-            val row = i / cols
+            val col = i % gCols
+            val row = i / gCols
             val cx = padPx + col * (cellW + gapPx)
             val cy = padPx + row * (cellH + gapPx)
             getChildAt(i).layout(cx, cy, cx + cellW, cy + cellH)
