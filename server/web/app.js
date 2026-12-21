@@ -67,7 +67,10 @@ function isMonitorDirty() {
 
 function isLauncherDirty() {
   if (!state.savedConfig || !state.draftConfig) return false;
-  return JSON.stringify(state.savedConfig.actions) !== JSON.stringify(state.draftConfig.actions);
+  return (
+    JSON.stringify(state.savedConfig.actions) !== JSON.stringify(state.draftConfig.actions) ||
+    JSON.stringify(state.savedConfig.launcher) !== JSON.stringify(state.draftConfig.launcher)
+  );
 }
 
 function toast(msg, isError = false) {
@@ -333,6 +336,7 @@ function renderActivePage() {
         onSave: () => saveDraftConfig(state.draftConfig),
         onRevert: () => {
           state.draftConfig.actions = deepClone(state.savedConfig.actions);
+          state.draftConfig.launcher = deepClone(state.savedConfig.launcher);
           updateSidebarChrome();
           renderActivePage();
         },

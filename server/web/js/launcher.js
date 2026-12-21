@@ -4,6 +4,14 @@ import { renderLauncherPreview } from "./preview.js";
 
 const SWATCHES = ["#0284c7", "#2563eb", "#7c3aed", "#059669", "#d97706", "#e11d48", "#334155"];
 
+const GRID_PRESETS = [
+  { cols: 3, rows: 2, label: "3×2" },
+  { cols: 4, rows: 2, label: "4×2" },
+  { cols: 3, rows: 3, label: "3×3" },
+  { cols: 4, rows: 3, label: "4×3" },
+  { cols: 5, rows: 2, label: "5×2" },
+];
+
 function esc(s) {
   return String(s ?? "")
     .replaceAll("&", "&amp;")
@@ -43,132 +51,164 @@ function placeholderForKind(kind, os) {
 export function renderLauncher(root, ctx) {
   const { draft, dirty, status, uiState, onMutate, onSave, onRevert, toast, rerender } = ctx;
   const actions = draft.actions || [];
-  const totalPages = Math.max(1, Math.ceil(actions.length / 8));
+  const cols = draft.launcher?.cols || 4;
+  const rows = draft.launcher?.rows || 2;
+  const perPage = Math.max(1, cols * rows);
+  const totalPages = Math.max(1, Math.ceil((actions.length + 1) / perPage));
   uiState.launcherPage = Math.min(uiState.launcherPage || 0, totalPages - 1);
 
-  const formOpen = Boolean(uiState.customFormOpen);
-  const editIdx = uiState.editActionIdx ?? -1;
-  const form = uiState.customForm || { kind: "url", label: "", target: "", color: SWATCHES[0] };
+  if (uiState.selectedActionIdx != null && uiState.selectedActionIdx >= actions.length) {
+    uiState.selectedActionIdx = -1;
+  }
+  const selIdx = uiState.selectedActionIdx ?? -1;
+  const selectedAction = selIdx >= 0 ? actions[selIdx] : null;
+  const addTab = uiState.launcherAddTab || "scan";
 
-  const customFormHTML = formOpen
-    ? `
-    <section class="card stack" style="border-color:var(--accent-2)">
+  const gridBtnsHTML = GRID_PRESETS.map(
+    (g) =>
+      `<button type="button" class="seg-btn ${cols === g.cols && rows === g.rows ? "active" : ""}" data-grid="${g.cols}x${g.rows}">${g.label}</button>`,
+  ).join("");
+
+  let inspectorHTML = "";
+  if (selectedAction) {
+    const curKind = selectedAction.kind || "app";
+    const curColor = selectedAction.color || SWATCHES[0];
+    inspectorHTML = `
       <div class="card-head" style="margin-bottom:0">
-        <h3>${esc(editIdx >= 0 ? t("launcher.form.update") : t("launcher.newCustom"))}</h3>
-        <button type="button" class="btn small ghost" id="lc-form-cancel">${esc(t("launcher.form.cancel"))}</button>
+        <h2>${esc(t("launcher.inspectorEdit"))}</h2>
+        <button type="button" class="btn small primary" id="lc-switch-add">+ ${esc(t("launcher.inspectorAdd"))}</button>
       </div>
       <div class="grid-2">
         <label class="field">
           <span>${esc(t("launcher.form.kind"))}</span>
-          <select id="lc-kind">
+          <select id="lc-edit-kind">
             ${["app", "url", "folder", "command"]
               .map(
                 (k) =>
-                  `<option value="${k}" ${form.kind === k ? "selected" : ""}>${esc(t(`launcher.kind.${k}`))}</option>`,
+                  `<option value="${k}" ${curKind === k ? "selected" : ""}>${esc(t(`launcher.kind.${k}`))}</option>`,
               )
               .join("")}
           </select>
         </label>
         <label class="field">
           <span>${esc(t("launcher.form.label"))}</span>
-          <input type="text" id="lc-label" value="${esc(form.label)}" maxlength="32" />
+          <input type="text" id="lc-edit-label" value="${esc(selectedAction.label)}" maxlength="32" />
         </label>
       </div>
       <label class="field">
         <span>${esc(t("launcher.form.target"))}</span>
-        <input type="text" id="lc-target" value="${esc(form.target)}" placeholder="${esc(placeholderForKind(form.kind, status?.os))}" />
+        <input type="text" id="lc-edit-target" value="${esc(selectedAction.target)}" placeholder="${esc(placeholderForKind(curKind, status?.os))}" />
       </label>
       <div>
         <div class="kpi-label" style="margin-bottom:6px">${esc(t("launcher.form.color"))}</div>
         <div class="color-swatches">
           ${SWATCHES.map(
             (c) =>
-              `<button type="button" class="swatch ${form.color === c ? "active" : ""}" data-swatch="${c}" style="background:${c}"></button>`,
+              `<button type="button" class="swatch ${curColor === c ? "active" : ""}" data-edit-swatch="${c}" style="background:${c}"></button>`,
           ).join("")}
         </div>
       </div>
-      <div class="btn-group">
-        <button type="button" class="btn small primary" id="lc-form-submit">${esc(editIdx >= 0 ? t("launcher.form.update") : t("launcher.form.add"))}</button>
-        <button type="button" class="btn small" id="lc-form-test">${esc(t("common.test"))}</button>
-      </div>
-    </section>`
-    : "";
+      <div class="row-between" style="margin-top:4px">
+        <div class="btn-group">
+          <button type="button" class="btn small primary" id="lc-edit-apply">${esc(t("launcher.form.apply"))}</button>
+          <button type="button" class="btn small" id="lc-edit-test">${esc(t("common.test"))}</button>
+        </div>
+        <button type="button" class="btn small danger" id="lc-edit-del">${esc(t("common.delete"))}</button>
+      </div>`;
+  } else {
+    const form = uiState.customForm || { kind: "url", label: "", target: "", color: SWATCHES[0] };
+    const scanned = uiState.scannedApps || null;
+    const query = (uiState.scanQuery || "").toLowerCase();
+    const filteredApps = scanned
+      ? scanned.filter(
+          (a) => a.label.toLowerCase().includes(query) || a.target.toLowerCase().includes(query),
+        )
+      : [];
 
-  const scanned = uiState.scannedApps || null;
-  const query = (uiState.scanQuery || "").toLowerCase();
-  const filteredApps = scanned
-    ? scanned.filter(
-        (a) => a.label.toLowerCase().includes(query) || a.target.toLowerCase().includes(query),
-      )
-    : [];
+    const addBodyHTML =
+      addTab === "scan"
+        ? `
+          <div class="btn-group" style="width:100%">
+            <button type="button" class="btn small primary" id="lc-scan-btn">${esc(t(scanned ? "launcher.rescanApps" : "launcher.scanApps"))}</button>
+            ${
+              scanned
+                ? `<input type="search" id="lc-scan-search" value="${esc(uiState.scanQuery || "")}" placeholder="${esc(t("launcher.searchApps"))}" style="flex:1;min-width:140px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 9px;font-size:12.5px" />`
+                : ""
+            }
+          </div>
+          ${
+            scanned
+              ? `<div class="scanner-grid" style="grid-template-columns:1fr;max-height:calc(100vh - 370px)">
+                  ${filteredApps
+                    .map((a) => {
+                      const exists = actions.some((x) => x.target === a.target);
+                      const icon = a.icon
+                        ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
+                        : esc(a.label.slice(0, 2).toUpperCase());
+                      return `
+                      <div class="list-row" style="padding:6px 9px">
+                        <div class="row-main">
+                          <div class="app-thumb" style="width:28px;height:28px;background:#1e3a5f">${icon}</div>
+                          <div style="min-width:0"><div class="row-title" style="font-size:12.5px">${esc(a.label)}</div></div>
+                        </div>
+                        <button type="button" class="btn small ${exists ? "" : "primary"}" data-add-scanned="${esc(a.target)}" ${exists ? "disabled" : ""}>${esc(t("common.add"))}</button>
+                      </div>`;
+                    })
+                    .join("")}
+                </div>`
+              : `<div class="hint">${esc(t("launcher.scanPrompt"))}</div>`
+          }`
+        : `
+          <div class="grid-2">
+            <label class="field">
+              <span>${esc(t("launcher.form.kind"))}</span>
+              <select id="lc-new-kind">
+                ${["app", "url", "folder", "command"]
+                  .map(
+                    (k) =>
+                      `<option value="${k}" ${form.kind === k ? "selected" : ""}>${esc(t(`launcher.kind.${k}`))}</option>`,
+                  )
+                  .join("")}
+              </select>
+            </label>
+            <label class="field">
+              <span>${esc(t("launcher.form.label"))}</span>
+              <input type="text" id="lc-new-label" value="${esc(form.label)}" maxlength="32" />
+            </label>
+          </div>
+          <label class="field">
+            <span>${esc(t("launcher.form.target"))}</span>
+            <input type="text" id="lc-new-target" value="${esc(form.target)}" placeholder="${esc(placeholderForKind(form.kind, status?.os))}" />
+          </label>
+          <div>
+            <div class="kpi-label" style="margin-bottom:6px">${esc(t("launcher.form.color"))}</div>
+            <div class="color-swatches">
+              ${SWATCHES.map(
+                (c) =>
+                  `<button type="button" class="swatch ${form.color === c ? "active" : ""}" data-new-swatch="${c}" style="background:${c}"></button>`,
+              ).join("")}
+            </div>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn small primary" id="lc-new-submit">${esc(t("launcher.form.add"))}</button>
+            <button type="button" class="btn small" id="lc-new-test">${esc(t("common.test"))}</button>
+          </div>`;
 
-  const scannerHTML = scanned
-    ? `
-    <section class="card">
-      <div class="row-between">
-        <input type="search" id="lc-scan-search" value="${esc(uiState.scanQuery || "")}" placeholder="${esc(t("launcher.searchApps"))}" style="flex:1;min-width:200px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:7px 10px" />
-        <button type="button" class="btn small" id="lc-scan-close">${esc(t("common.close"))}</button>
+    inspectorHTML = `
+      <div class="card-head" style="margin-bottom:0">
+        <h2>${esc(t("launcher.inspectorAdd"))}</h2>
+        <div class="seg-control">
+          <button type="button" class="seg-btn ${addTab === "scan" ? "active" : ""}" data-add-tab="scan">${esc(t("launcher.tabScan"))}</button>
+          <button type="button" class="seg-btn ${addTab === "custom" ? "active" : ""}" data-add-tab="custom">${esc(t("launcher.tabCustom"))}</button>
+        </div>
       </div>
-      <div class="scanner-grid">
-        ${filteredApps
-          .map((a) => {
-            const exists = actions.some((x) => x.target === a.target);
-            const icon = a.icon
-              ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
-              : esc(a.label.slice(0, 2).toUpperCase());
-            return `
-            <div class="list-row" style="padding:7px 9px">
-              <div class="row-main">
-                <div class="app-thumb" style="background:#1e3a5f">${icon}</div>
-                <div style="min-width:0">
-                  <div class="row-title" style="font-size:12.5px">${esc(a.label)}</div>
-                </div>
-              </div>
-              <button type="button" class="btn small ${exists ? "" : "primary"}" data-add-scanned="${esc(a.target)}" ${exists ? "disabled" : ""}>${esc(t("common.add"))}</button>
-            </div>`;
-          })
-          .join("")}
-      </div>
-    </section>`
-    : "";
-
-  const rowsHTML =
-    actions.length === 0
-      ? `<div class="hint">${esc(t("launcher.noActions"))}</div>`
-      : actions
-          .map((a, idx) => {
-            const kind = a.kind || "app";
-            const bg = a.color || "#1e3a5f";
-            const icon = a.icon
-              ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
-              : esc((a.label || "?").slice(0, 2).toUpperCase());
-            return `
-            <div class="list-row" draggable="true" data-act-idx="${idx}">
-              <div class="row-main">
-                <div class="app-thumb" style="background:${esc(bg)}">${icon}</div>
-                <div style="min-width:0">
-                  <div class="row-title">
-                    <span>${esc(a.label)}</span>
-                    <span class="badge small accent">${esc(t(`launcher.kind.${kind}`))}</span>
-                  </div>
-                  <div class="row-sub mono">${esc(a.target)}</div>
-                </div>
-              </div>
-              <div class="btn-group">
-                <button type="button" class="btn small" data-move-up="${idx}" ${idx === 0 ? "disabled" : ""}>↑</button>
-                <button type="button" class="btn small" data-move-down="${idx}" ${idx === actions.length - 1 ? "disabled" : ""}>↓</button>
-                <button type="button" class="btn small" data-test-idx="${idx}">${esc(t("common.test"))}</button>
-                <button type="button" class="btn small" data-edit-idx="${idx}">${esc(t("common.edit"))}</button>
-                <button type="button" class="btn small danger" data-del-idx="${idx}">${esc(t("common.delete"))}</button>
-              </div>
-            </div>`;
-          })
-          .join("");
+      ${addBodyHTML}`;
+  }
 
   root.innerHTML = `
     <div class="save-bar">
       <div class="btn-group">
-        <span class="badge ${dirty ? "warn" : "ok"}">${esc(dirty ? t("common.unsaved") : `${actions.length} items`)}</span>
+        <span class="badge ${dirty ? "warn" : "ok"}">${esc(dirty ? t("common.unsaved") : `${actions.length} · ${cols}×${rows}`)}</span>
         <span class="hint" style="margin:0">${esc(t("launcher.hint"))}</span>
       </div>
       <div class="btn-group">
@@ -178,29 +218,28 @@ export function renderLauncher(root, ctx) {
     </div>
 
     <div class="monitor-editor">
-      <section class="card stack">
-        <div class="card-head" style="margin-bottom:0">
-          <h2>${esc(t("launcher.manage"))}</h2>
-          <div class="btn-group">
-            <button type="button" class="btn small" id="lc-scan-btn">${esc(t("launcher.scanApps"))}</button>
-            <button type="button" class="btn small primary" id="lc-new-btn">${esc(t("launcher.newCustom"))}</button>
-          </div>
-        </div>
-        ${customFormHTML}
-        ${scannerHTML}
-        <div class="stack">${rowsHTML}</div>
-      </section>
-
-      <section class="card stack">
+      <section class="card stack" style="gap:12px">
         <div class="card-head" style="margin-bottom:0">
           <h2>${esc(t("launcher.preview"))}</h2>
           <div class="btn-group">
+            <span class="kpi-label">${esc(t("launcher.gridSize"))}</span>
+            <div class="seg-control">${gridBtnsHTML}</div>
+          </div>
+        </div>
+
+        <div id="lc-preview-mount"></div>
+
+        <div class="row-between">
+          <span class="hint" style="margin:0">${esc(t("launcher.pageInfo", { cur: uiState.launcherPage + 1, total: totalPages }))}</span>
+          <div class="btn-group">
             <button type="button" class="btn small" id="lc-prev-page" ${uiState.launcherPage === 0 ? "disabled" : ""}>‹</button>
-            <span class="badge mono">${esc(t("launcher.pageInfo", { cur: uiState.launcherPage + 1, total: totalPages }))}</span>
             <button type="button" class="btn small" id="lc-next-page" ${uiState.launcherPage >= totalPages - 1 ? "disabled" : ""}>›</button>
           </div>
         </div>
-        <div id="lc-preview-mount"></div>
+      </section>
+
+      <section class="card stack" style="gap:11px">
+        ${inspectorHTML}
       </section>
     </div>
   `;
@@ -208,7 +247,35 @@ export function renderLauncher(root, ctx) {
   renderLauncherPreview(root.querySelector("#lc-preview-mount"), {
     hostName: draft.host_name || status?.host_name || "ondee",
     actions,
+    cols,
+    rows,
     pageIndex: uiState.launcherPage,
+    selectedIndex: selIdx,
+    onSelectAction: (idx) => {
+      uiState.selectedActionIdx = idx;
+      rerender();
+    },
+    onClickEmpty: () => {
+      uiState.selectedActionIdx = -1;
+      rerender();
+    },
+    onReorder: (from, to) => {
+      onMutate((d) => {
+        const [moved] = d.actions.splice(from, 1);
+        d.actions.splice(to, 0, moved);
+      });
+      uiState.selectedActionIdx = to;
+      rerender();
+    },
+  });
+
+  root.querySelectorAll("[data-grid]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const [c, r] = btn.dataset.grid.split("x").map(Number);
+      onMutate((d) => {
+        d.launcher = { cols: c, rows: r };
+      });
+    });
   });
 
   root.querySelector("#lc-prev-page")?.addEventListener("click", () => {
@@ -220,6 +287,58 @@ export function renderLauncher(root, ctx) {
     rerender();
   });
 
+  // Edit inspector bindings
+  root.querySelector("#lc-switch-add")?.addEventListener("click", () => {
+    uiState.selectedActionIdx = -1;
+    rerender();
+  });
+  root.querySelectorAll("[data-edit-swatch]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const color = btn.dataset.editSwatch;
+      onMutate((d) => {
+        if (d.actions[selIdx]) d.actions[selIdx].color = color;
+      });
+    });
+  });
+  root.querySelector("#lc-edit-apply")?.addEventListener("click", () => {
+    const kind = root.querySelector("#lc-edit-kind")?.value || "app";
+    const label = root.querySelector("#lc-edit-label")?.value.trim();
+    const target = root.querySelector("#lc-edit-target")?.value.trim();
+    if (!label || !target) {
+      toast("Label & target required", true);
+      return;
+    }
+    onMutate((d) => {
+      if (d.actions[selIdx]) {
+        d.actions[selIdx] = { ...d.actions[selIdx], kind, label, target };
+      }
+    });
+  });
+  root.querySelector("#lc-edit-test")?.addEventListener("click", async () => {
+    const kind = root.querySelector("#lc-edit-kind")?.value || selectedAction?.kind || "app";
+    const target = root.querySelector("#lc-edit-target")?.value.trim() || selectedAction?.target;
+    try {
+      const res = await api.testAction(kind, target);
+      toast(t("launcher.testOk", { mode: res.mode || "ok" }));
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+  root.querySelector("#lc-edit-del")?.addEventListener("click", () => {
+    onMutate((d) => {
+      d.actions.splice(selIdx, 1);
+    });
+    uiState.selectedActionIdx = -1;
+    rerender();
+  });
+
+  // Add inspector bindings
+  root.querySelectorAll("[data-add-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      uiState.launcherAddTab = btn.dataset.addTab;
+      rerender();
+    });
+  });
   root.querySelector("#lc-scan-btn")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -233,11 +352,6 @@ export function renderLauncher(root, ctx) {
       btn.disabled = false;
     }
   });
-
-  root.querySelector("#lc-scan-close")?.addEventListener("click", () => {
-    uiState.scannedApps = null;
-    rerender();
-  });
   root.querySelector("#lc-scan-search")?.addEventListener("input", (e) => {
     uiState.scanQuery = e.target.value;
     rerender();
@@ -247,7 +361,6 @@ export function renderLauncher(root, ctx) {
       el.setSelectionRange(el.value.length, el.value.length);
     }
   });
-
   root.querySelectorAll("[data-add-scanned]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.addScanned;
@@ -266,140 +379,46 @@ export function renderLauncher(root, ctx) {
     });
   });
 
-  root.querySelector("#lc-new-btn")?.addEventListener("click", () => {
-    uiState.customFormOpen = true;
-    uiState.editActionIdx = -1;
+  if (!uiState.customForm) {
     uiState.customForm = { kind: "url", label: "", target: "", color: SWATCHES[0] };
-    rerender();
-  });
-
-  root.querySelector("#lc-form-cancel")?.addEventListener("click", () => {
-    uiState.customFormOpen = false;
-    uiState.editActionIdx = -1;
-    rerender();
-  });
-
-  root.querySelector("#lc-kind")?.addEventListener("change", (e) => {
+  }
+  root.querySelector("#lc-new-kind")?.addEventListener("change", (e) => {
     uiState.customForm.kind = e.target.value;
     rerender();
   });
-  root.querySelector("#lc-label")?.addEventListener("input", (e) => {
+  root.querySelector("#lc-new-label")?.addEventListener("input", (e) => {
     uiState.customForm.label = e.target.value;
   });
-  root.querySelector("#lc-target")?.addEventListener("input", (e) => {
+  root.querySelector("#lc-new-target")?.addEventListener("input", (e) => {
     uiState.customForm.target = e.target.value;
   });
-  root.querySelectorAll("[data-swatch]").forEach((btn) => {
+  root.querySelectorAll("[data-new-swatch]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      uiState.customForm.color = btn.dataset.swatch;
+      uiState.customForm.color = btn.dataset.newSwatch;
       rerender();
     });
   });
-
-  root.querySelector("#lc-form-submit")?.addEventListener("click", () => {
+  root.querySelector("#lc-new-submit")?.addEventListener("click", () => {
+    const { kind, color } = uiState.customForm;
     const label = (uiState.customForm.label || "").trim();
     const target = (uiState.customForm.target || "").trim();
-    const kind = uiState.customForm.kind || "app";
-    const color = uiState.customForm.color || SWATCHES[0];
     if (!label || !target) {
       toast("Label & target required", true);
       return;
     }
     onMutate((d) => {
-      if (editIdx >= 0 && d.actions[editIdx]) {
-        d.actions[editIdx] = { ...d.actions[editIdx], kind, label, target, color };
-      } else {
-        d.actions.push({ id: slugId(label, d.actions), kind, label, target, icon: "", color });
-      }
+      d.actions.push({ id: slugId(label, d.actions), kind, label, target, icon: "", color });
     });
-    uiState.customFormOpen = false;
-    uiState.editActionIdx = -1;
+    uiState.customForm = { kind, label: "", target: "", color };
     rerender();
   });
-
-  root.querySelector("#lc-form-test")?.addEventListener("click", async () => {
+  root.querySelector("#lc-new-test")?.addEventListener("click", async () => {
     try {
       const res = await api.testAction(uiState.customForm.kind, uiState.customForm.target);
       toast(t("launcher.testOk", { mode: res.mode || "ok" }));
     } catch (err) {
       toast(err.message, true);
     }
-  });
-
-  let dragIdx = -1;
-  root.querySelectorAll("[data-act-idx]").forEach((row) => {
-    const idx = Number(row.dataset.actIdx);
-    row.addEventListener("dragstart", () => {
-      dragIdx = idx;
-      row.classList.add("dragging");
-    });
-    row.addEventListener("dragend", () => row.classList.remove("dragging"));
-    row.addEventListener("dragover", (e) => e.preventDefault());
-    row.addEventListener("drop", (e) => {
-      e.preventDefault();
-      if (dragIdx >= 0 && dragIdx !== idx) {
-        onMutate((d) => {
-          const [moved] = d.actions.splice(dragIdx, 1);
-          d.actions.splice(idx, 0, moved);
-        });
-      }
-      dragIdx = -1;
-    });
-  });
-
-  root.querySelectorAll("[data-move-up]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const i = Number(btn.dataset.moveUp);
-      if (i <= 0) return;
-      onMutate((d) => {
-        [d.actions[i - 1], d.actions[i]] = [d.actions[i], d.actions[i - 1]];
-      });
-    });
-  });
-  root.querySelectorAll("[data-move-down]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const i = Number(btn.dataset.moveDown);
-      if (i >= actions.length - 1) return;
-      onMutate((d) => {
-        [d.actions[i + 1], d.actions[i]] = [d.actions[i], d.actions[i + 1]];
-      });
-    });
-  });
-  root.querySelectorAll("[data-edit-idx]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const i = Number(btn.dataset.editIdx);
-      const a = actions[i];
-      if (!a) return;
-      uiState.customFormOpen = true;
-      uiState.editActionIdx = i;
-      uiState.customForm = {
-        kind: a.kind || "app",
-        label: a.label,
-        target: a.target,
-        color: a.color || SWATCHES[0],
-      };
-      rerender();
-    });
-  });
-  root.querySelectorAll("[data-del-idx]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const i = Number(btn.dataset.delIdx);
-      onMutate((d) => {
-        d.actions.splice(i, 1);
-      });
-    });
-  });
-  root.querySelectorAll("[data-test-idx]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const a = actions[Number(btn.dataset.testIdx)];
-      if (!a) return;
-      try {
-        const res = await api.testAction(a.kind || "app", a.target);
-        toast(t("launcher.testOk", { mode: res.mode || "ok" }));
-      } catch (err) {
-        toast(err.message, true);
-      }
-    });
   });
 
   root.querySelector("#lc-save")?.addEventListener("click", onSave);
