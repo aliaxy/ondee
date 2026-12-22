@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,9 +49,16 @@ type PreviewPayload struct {
 	Frame    protocol.FrameMessage `json:"frame"`
 }
 
+// ClientPageState summarizes what a connected client is currently viewing.
+type ClientPageState struct {
+	Page   string
+	PageID string
+}
+
 type clientConn struct {
 	deviceID string
 	page     string
+	pageID   string
 	send     chan []byte
 	cancel   context.CancelFunc
 }
@@ -201,27 +209,26 @@ func (h *Hub) NotifyAudioState(st platform.AudioState) {
 	}
 }
 
-// Stats returns the total connected client count and the count actively viewing telemetry or live Home data.
+// Stats returns the total connected client count and the count actively viewing telemetry or live audio.
 func (h *Hub) Stats() (total, activeMetrics int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	total = len(h.clients)
-	homeActive := h.cfg.Home.NeedsTelemetry() || h.cfg.Home.NeedsAudio()
 	for c := range h.clients {
-		if c.page == protocol.PageMetrics || (c.page == protocol.PageHome && homeActive) {
+		if h.clientNeedsTelemetryLocked(c) || (h.system != nil && h.clientNeedsAudioLocked(c)) {
 			activeMetrics++
 		}
 	}
 	return total, activeMetrics
 }
 
-// ClientStates returns a map of currently connected deviceID -> active page.
-func (h *Hub) ClientStates() map[string]string {
+// ClientStates returns a map of currently connected deviceID -> active page state.
+func (h *Hub) ClientStates() map[string]ClientPageState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	out := make(map[string]string, len(h.clients))
+	out := make(map[string]ClientPageState, len(h.clients))
 	for c := range h.clients {
-		out[c.deviceID] = c.page
+		out[c.deviceID] = ClientPageState{Page: c.page, PageID: c.pageID}
 	}
 	return out
 }
@@ -384,7 +391,7 @@ func (h *Hub) ServeClient(ctx context.Context, conn *websocket.Conn, deviceID st
 
 	c := &clientConn{
 		deviceID: deviceID,
-		page:     protocol.PageMetrics,
+		page:     protocol.PageCanvas,
 		send:     make(chan []byte, clientSendQueueSize),
 		cancel:   cancel,
 	}
@@ -394,6 +401,11 @@ func (h *Hub) ServeClient(ctx context.Context, conn *websocket.Conn, deviceID st
 		h.mu.Unlock()
 		_ = conn.Close(websocket.StatusGoingAway, "server closing")
 		return
+	}
+	if len(h.cfg.Pages) > 0 {
+		c.pageID = h.cfg.Pages[0].ID
+	} else {
+		c.page = protocol.PageMetrics
 	}
 	h.clients[c] = struct{}{}
 	if layoutBytes, err := h.marshalLayoutLocked(); err == nil {
@@ -479,12 +491,14 @@ func (h *Hub) readLoop(ctx context.Context, conn *websocket.Conn, c *clientConn)
 			if !protocol.ValidPage(msg.Page) {
 				continue
 			}
+			pageID := strings.TrimSpace(msg.PageID)
 			h.mu.Lock()
-			changed := c.page != msg.Page
+			changed := c.page != msg.Page || c.pageID != pageID
 			needStatic := false
 			if changed {
 				prevPage := c.page
 				c.page = msg.Page
+				c.pageID = pageID
 				//nolint:contextcheck // collector lifetime is scoped to Hub, not a single client request
 				h.recomputeCollectorLocked()
 				//nolint:contextcheck // weather loop lifetime is scoped to Hub, not a single client request
@@ -719,7 +733,7 @@ func (h *Hub) currentInterval() time.Duration {
 }
 
 func (h *Hub) pageReceivesFramesLocked(page string) bool {
-	return page == protocol.PageMetrics || page == protocol.PageHome
+	return page == protocol.PageCanvas || page == protocol.PageMetrics || page == protocol.PageHome
 }
 
 func (h *Hub) frameViewerCountLocked() int {
@@ -732,13 +746,58 @@ func (h *Hub) frameViewerCountLocked() int {
 	return n
 }
 
+func (h *Hub) clientNeedsTelemetryLocked(c *clientConn) bool {
+	switch c.page {
+	case protocol.PageCanvas:
+		if c.pageID != "" {
+			if p := h.cfg.PageByID(c.pageID); p != nil {
+				return p.NeedsTelemetry()
+			}
+			if strings.HasPrefix(c.pageID, "push-") {
+				return false
+			}
+		}
+		return h.cfg.AnyPageNeedsTelemetry()
+	case protocol.PageMetrics:
+		return true
+	case protocol.PageHome:
+		if len(h.cfg.Pages) > 0 {
+			return h.cfg.Pages[0].NeedsTelemetry()
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func (h *Hub) clientNeedsAudioLocked(c *clientConn) bool {
+	switch c.page {
+	case protocol.PageCanvas:
+		if c.pageID != "" {
+			if p := h.cfg.PageByID(c.pageID); p != nil {
+				return p.NeedsAudio()
+			}
+			if strings.HasPrefix(c.pageID, "push-") {
+				return false
+			}
+		}
+		return h.cfg.AnyPageNeedsAudio()
+	case protocol.PageHome:
+		if len(h.cfg.Pages) > 0 {
+			return h.cfg.Pages[0].NeedsAudio()
+		}
+		return false
+	default:
+		return false
+	}
+}
+
 func (h *Hub) needTelemetryLocked() bool {
 	if len(h.previewSubs) > 0 {
 		return true
 	}
-	homeTel := h.cfg.Home.NeedsTelemetry()
 	for c := range h.clients {
-		if c.page == protocol.PageMetrics || (c.page == protocol.PageHome && homeTel) {
+		if h.clientNeedsTelemetryLocked(c) {
 			return true
 		}
 	}
@@ -752,11 +811,8 @@ func (h *Hub) needAudioLocked() bool {
 	if len(h.previewSubs) > 0 {
 		return true
 	}
-	if !h.cfg.Home.NeedsAudio() {
-		return false
-	}
 	for c := range h.clients {
-		if c.page == protocol.PageHome {
+		if h.clientNeedsAudioLocked(c) {
 			return true
 		}
 	}
@@ -907,6 +963,13 @@ func (h *Hub) marshalLayoutLocked() ([]byte, error) {
 			Color: a.Color,
 		}
 	}
+	var launcherGrid *protocol.LauncherGrid
+	if h.cfg.Launcher.Cols > 0 && h.cfg.Launcher.Rows > 0 {
+		launcherGrid = &protocol.LauncherGrid{
+			Cols: h.cfg.Launcher.Cols,
+			Rows: h.cfg.Launcher.Rows,
+		}
+	}
 	return json.Marshal(protocol.LayoutMessage{
 		Type: "layout",
 		Rev:  h.layoutRev,
@@ -915,12 +978,9 @@ func (h *Hub) marshalLayoutLocked() ([]byte, error) {
 			Name: h.cfg.HostName,
 			OS:   runtime.GOOS,
 		},
-		Launcher: &protocol.LauncherGrid{
-			Cols: h.cfg.Launcher.Cols,
-			Rows: h.cfg.Launcher.Rows,
-		},
-		Standby: buildStandbySettings(&h.cfg.Standby),
-		Actions: actions,
+		Launcher: launcherGrid,
+		Standby:  buildStandbySettings(&h.cfg.Standby),
+		Actions:  actions,
 	})
 }
 

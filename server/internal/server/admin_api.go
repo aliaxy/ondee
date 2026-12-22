@@ -138,6 +138,7 @@ func (a *App) handleAdminStatus(w http.ResponseWriter, _ *http.Request) {
 		"push_count":             len(a.pushStore.Snapshot()),
 		"autostart_supported":    autoSupported,
 		"autostart_enabled":      autoEnabled,
+		"migrated_from_legacy":   cfg.MigratedFromLegacy,
 		"system_actions":         config.SystemActionPresets(),
 	})
 }
@@ -163,20 +164,33 @@ func (a *App) handleAdminConfigPut(w http.ResponseWriter, r *http.Request) {
 
 type consoleDeviceView struct {
 	config.PublicDevice
-	Online bool   `json:"online"`
-	Page   string `json:"page,omitempty"`
+	Online    bool   `json:"online"`
+	Page      string `json:"page,omitempty"`
+	PageID    string `json:"page_id,omitempty"`
+	PageTitle string `json:"page_title,omitempty"`
 }
 
 func (a *App) handleAdminDevicesGet(w http.ResponseWriter, _ *http.Request) {
+	cfg := a.getConfig()
 	devices := a.state.ListDevices()
 	states := a.hub.ClientStates()
 	out := make([]consoleDeviceView, len(devices))
 	for i := range devices {
-		page, online := states[devices[i].DeviceID]
+		st, online := states[devices[i].DeviceID]
+		pageTitle := ""
+		if st.PageID != "" {
+			if p := cfg.PageByID(st.PageID); p != nil {
+				pageTitle = p.Title
+			} else if strings.HasPrefix(st.PageID, "push-") {
+				pageTitle = "Push"
+			}
+		}
 		out[i] = consoleDeviceView{
 			PublicDevice: devices[i],
 			Online:       online,
-			Page:         page,
+			Page:         st.Page,
+			PageID:       st.PageID,
+			PageTitle:    pageTitle,
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

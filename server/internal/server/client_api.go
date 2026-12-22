@@ -103,7 +103,7 @@ func (a *App) handleActionExec(w http.ResponseWriter, r *http.Request, _ *config
 		}
 	}
 	if !found {
-		if sysTarget, ok := config.ParseSystemActionID(req.ActionID); ok && cfg.Home.HasSystemActionID(req.ActionID) {
+		if sysTarget, ok := config.ParseSystemActionID(req.ActionID); ok && cfg.HasSystemActionID(req.ActionID) {
 			found = true
 			kind = config.ActionKindSystem
 			target = sysTarget
@@ -129,7 +129,7 @@ func (a *App) handleActionExec(w http.ResponseWriter, r *http.Request, _ *config
 
 func (a *App) handleClientVolumeControl(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
 	cfg := a.getConfig()
-	if !cfg.Home.AllowsVolumeControl(cfg.Actions) {
+	if !cfg.AllowsVolumeControl() {
 		writeJSON(w, http.StatusForbidden, protocol.VolumeControlResponse{
 			OK:    false,
 			Error: "volume control is not enabled on this host",

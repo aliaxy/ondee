@@ -237,30 +237,31 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	hist.Push(snap)
 
 	cfg := config.Default()
-	homeOff := false
-	cfg.Home.Enabled = &homeOff
-	cfg.Monitor.Pages = []config.MonitorPage{
+	cfg.Pages = []config.CanvasPage{
 		{
-			ID:       "p1",
-			Title:    "Core",
-			Template: config.TemplateGrid2x2,
-			Slots: []config.MonitorSlot{
-				{Metric: config.MetricCPU, Style: config.SlotStyleSparkline},
-				{Metric: config.MetricNet, Style: config.SlotStyleSparkline},
-				{Metric: config.MetricDiskIO, Style: config.SlotStyleSparkline},
-				{Metric: config.MetricBattery, Style: config.SlotStyleMetric},
+			ID:    "p1",
+			Title: "Core",
+			Cols:  config.CanvasGridCols,
+			Rows:  config.CanvasGridRows,
+			Cards: []config.CanvasCard{
+				{ID: "p1-cpu", Type: config.CanvasCardMetric, X: 0, Y: 0, W: 6, H: 2, Metric: config.MetricCPU, Style: config.SlotStyleSparkline},
+				{ID: "p1-net", Type: config.CanvasCardMetric, X: 6, Y: 0, W: 6, H: 2, Metric: config.MetricNet, Style: config.SlotStyleSparkline},
+				{ID: "p1-dio", Type: config.CanvasCardMetric, X: 0, Y: 2, W: 6, H: 2, Metric: config.MetricDiskIO, Style: config.SlotStyleSparkline},
+				{ID: "p1-bat", Type: config.CanvasCardMetric, X: 6, Y: 2, W: 6, H: 2, Metric: config.MetricBattery, Style: config.SlotStyleMetric},
 			},
 		},
 		{
-			ID:       "p2",
-			Title:    "Extra",
-			Template: config.TemplateWide2x1,
-			Slots: []config.MonitorSlot{
-				{Metric: config.MetricPowerFan},
-				{Metric: config.MetricTemps},
+			ID:    "p2",
+			Title: "Extra",
+			Cols:  config.CanvasGridCols,
+			Rows:  config.CanvasGridRows,
+			Cards: []config.CanvasCard{
+				{ID: "p2-pf", Type: config.CanvasCardMetric, X: 0, Y: 0, W: 6, H: 4, Metric: config.MetricPowerFan},
+				{ID: "p2-tmp", Type: config.CanvasCardMetric, X: 6, Y: 0, W: 6, H: 4, Metric: config.MetricTemps},
 			},
 		},
 	}
+	cfg.Normalize()
 
 	histSnap := hist.Snapshot()
 	pages, flat := BuildFramePages(snap, &histSnap, &cfg, nil)
@@ -303,19 +304,20 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 
 	// Verify ring style, selective fields, RAM pct unit, NET bits (Mbps), and unified disk card.
 	cfg2 := config.Default()
-	cfg2.Home.Enabled = &homeOff
-	cfg2.Monitor.Pages = []config.MonitorPage{
+	cfg2.Pages = []config.CanvasPage{
 		{
-			ID:       "custom",
-			Template: config.TemplateGrid2x2,
-			Slots: []config.MonitorSlot{
-				{Metric: config.MetricCPU, Style: config.SlotStyleRing, Fields: []string{"temp", "fan"}, Color: "#34D399"},
-				{Metric: config.MetricRAM, Style: config.SlotStyleRing, Fields: []string{"free"}, Unit: "pct"},
-				{Metric: config.MetricNet, Style: config.SlotStyleStatPair, Unit: "bits"},
-				{Metric: config.MetricDisk, Style: config.SlotStyleMetric, Fields: []string{"space", "io"}},
+			ID:   "custom",
+			Cols: config.CanvasGridCols,
+			Rows: config.CanvasGridRows,
+			Cards: []config.CanvasCard{
+				{ID: "c1", Type: config.CanvasCardMetric, X: 0, Y: 0, W: 6, H: 2, Metric: config.MetricCPU, Style: config.SlotStyleRing, Fields: []string{"temp", "fan"}, Color: "#34D399"},
+				{ID: "c2", Type: config.CanvasCardMetric, X: 6, Y: 0, W: 6, H: 2, Metric: config.MetricRAM, Style: config.SlotStyleRing, Fields: []string{"free"}, Unit: "pct"},
+				{ID: "c3", Type: config.CanvasCardMetric, X: 0, Y: 2, W: 6, H: 2, Metric: config.MetricNet, Style: config.SlotStyleStatPair, Unit: "bits"},
+				{ID: "c4", Type: config.CanvasCardMetric, X: 6, Y: 2, W: 6, H: 2, Metric: config.MetricDisk, Style: config.SlotStyleMetric, Fields: []string{"space", "io"}},
 			},
 		},
 	}
+	cfg2.Normalize()
 	pages2, _ := BuildFramePages(snap, &histSnap, &cfg2, nil)
 	if pages2[0].Widgets[0].Kind != protocol.WidgetKindRing || pages2[0].Widgets[0].Color != "#34D399" {
 		t.Fatalf("expected ring CPU widget with custom color, got %+v", pages2[0].Widgets[0])
@@ -355,27 +357,28 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	histSnap2 := hist.Snapshot()
 
 	cfg3 := config.Default()
-	cfg3.Home.Enabled = &homeOff
-	cfg3.Monitor.Pages = []config.MonitorPage{
+	cfg3.Pages = []config.CanvasPage{
 		{
-			ID:       "extra",
-			Template: config.TemplateGrid2x2,
-			Slots: []config.MonitorSlot{
-				{Metric: config.MetricNet, Style: config.SlotStyleSparkline, Fields: []string{"ping"}},
-				{Metric: config.MetricNet, Style: config.SlotStyleStatPair, Fields: []string{}},
-				{Metric: config.MetricRAM, Style: config.SlotStyleMetric, Fields: []string{"swap"}},
-				{Metric: config.MetricDisk, Style: config.SlotStyleRing, Fields: []string{"space"}, Target: "D:"},
+			ID:   "extra",
+			Cols: config.CanvasGridCols,
+			Rows: config.CanvasGridRows,
+			Cards: []config.CanvasCard{
+				{ID: "n1", Type: config.CanvasCardMetric, X: 0, Y: 0, W: 6, H: 2, Metric: config.MetricNet, Style: config.SlotStyleSparkline, Fields: []string{"ping"}},
+				{ID: "n2", Type: config.CanvasCardMetric, X: 6, Y: 0, W: 6, H: 2, Metric: config.MetricNet, Style: config.SlotStyleStatPair, Fields: []string{}},
+				{ID: "r1", Type: config.CanvasCardMetric, X: 0, Y: 2, W: 6, H: 2, Metric: config.MetricRAM, Style: config.SlotStyleMetric, Fields: []string{"swap"}},
+				{ID: "d1", Type: config.CanvasCardMetric, X: 6, Y: 2, W: 6, H: 2, Metric: config.MetricDisk, Style: config.SlotStyleRing, Fields: []string{"space"}, Target: "D:"},
 			},
 		},
 		{
-			ID:       "extra2",
-			Template: config.TemplateWide2x1,
-			Slots: []config.MonitorSlot{
-				{Metric: config.MetricUptime, Style: config.SlotStyleMetric},
-				{Metric: config.MetricEmpty},
+			ID:   "extra2",
+			Cols: config.CanvasGridCols,
+			Rows: config.CanvasGridRows,
+			Cards: []config.CanvasCard{
+				{ID: "u1", Type: config.CanvasCardMetric, X: 0, Y: 0, W: 6, H: 4, Metric: config.MetricUptime, Style: config.SlotStyleMetric},
 			},
 		},
 	}
+	cfg3.Normalize()
 	pages3, _ := BuildFramePages(snap, &histSnap2, &cfg3, nil)
 	if pages3[0].Widgets[0].Sub != "Ping 18ms · Loss 0%" {
 		t.Fatalf("expected NET with ping enabled to show Ping 18ms · Loss 0%% sub, got %+v", pages3[0].Widgets[0])
@@ -422,8 +425,8 @@ func TestBuildFramePagesWithHomeBento(t *testing.T) {
 		t.Fatalf("expected Home + 1 monitor page, got %d", len(pages))
 	}
 	home := pages[0]
-	if home.ID != "home" || home.Template != protocol.TemplateBento4x2 || home.Cols != 4 || home.Rows != 2 {
-		t.Fatalf("unexpected home page metadata: %+v", home)
+	if home.ID != "home" || home.Template != protocol.TemplateCanvas || home.Cols != config.CanvasGridCols || home.Rows != config.CanvasGridRows {
+		t.Fatalf("unexpected home canvas page metadata: %+v", home)
 	}
 	if len(home.Widgets) != 4 {
 		t.Fatalf("expected 4 default home widgets, got %d", len(home.Widgets))
@@ -432,7 +435,7 @@ func TestBuildFramePagesWithHomeBento(t *testing.T) {
 	if len(flat) != 4 {
 		t.Fatalf("expected 4 flat monitor widgets, got %d", len(flat))
 	}
-	if home.Widgets[0].Kind != protocol.WidgetKindClock || home.Widgets[0].W != 2 || home.Widgets[0].H != 1 {
+	if home.Widgets[0].Kind != protocol.WidgetKindClock || home.Widgets[0].W != 6 || home.Widgets[0].H != 2 {
 		t.Fatalf("unexpected clock widget: %+v", home.Widgets[0])
 	}
 	if home.Widgets[1].Kind != protocol.WidgetKindStatsQuad || len(home.Widgets[1].Stats) != 4 {
@@ -444,14 +447,15 @@ func TestBuildFramePagesWithHomeBento(t *testing.T) {
 	if home.Widgets[2].Kind != protocol.WidgetKindVolume || home.Widgets[2].Value != "64" || home.Widgets[2].Available == nil || !*home.Widgets[2].Available {
 		t.Fatalf("unexpected volume widget: %+v", home.Widgets[2])
 	}
-	if home.Widgets[3].Kind != protocol.WidgetKindActionGrid || len(home.Widgets[3].Items) != 4 || home.Widgets[3].Items[0].Icon != "sys:lock_screen" {
+	if home.Widgets[3].Kind != protocol.WidgetKindActionGrid || home.Widgets[3].Density != config.ActionDensityAuto || len(home.Widgets[3].Items) != 4 || home.Widgets[3].Items[0].Icon != "sys:lock_screen" {
 		t.Fatalf("unexpected home actions widget: %+v", home.Widgets[3])
 	}
 
-	// Host & metric cards on custom Home layout.
-	cfg.Home.Cards = []config.HomeCard{
-		{ID: "h1", Type: config.HomeCardHost, X: 0, Y: 0, W: 2, H: 1},
-		{ID: "m1", Type: config.HomeCardMetric, X: 2, Y: 0, W: 2, H: 1, Metric: config.MetricCPU, Style: config.SlotStyleRing},
+	// Host, metric, and single action_tile cards on custom 12x4 canvas page.
+	cfg.Pages[0].Cards = []config.CanvasCard{
+		{ID: "h1", Type: config.CanvasCardHost, X: 0, Y: 0, W: 6, H: 2},
+		{ID: "m1", Type: config.CanvasCardMetric, X: 6, Y: 0, W: 3, H: 2, Metric: config.MetricCPU, Style: config.SlotStyleRing},
+		{ID: "t1", Type: config.CanvasCardActionTile, X: 9, Y: 0, W: 3, H: 2, Title: "Lock Now", ActionID: "sys:lock_screen"},
 	}
 	pages2, _ := BuildFramePagesWithAudio(snap, nil, audio, &cfg, nil)
 	hostW := pages2[0].Widgets[0]
@@ -459,24 +463,31 @@ func TestBuildFramePagesWithHomeBento(t *testing.T) {
 		t.Fatalf("unexpected host widget: %+v", hostW)
 	}
 	metricW := pages2[0].Widgets[1]
-	if metricW.Kind != protocol.WidgetKindRing || metricW.X != 2 || metricW.W != 2 {
-		t.Fatalf("unexpected metric home widget: %+v", metricW)
+	if metricW.Kind != protocol.WidgetKindRing || metricW.X != 6 || metricW.W != 3 {
+		t.Fatalf("unexpected metric canvas widget: %+v", metricW)
+	}
+	tileW := pages2[0].Widgets[2]
+	if tileW.Kind != protocol.WidgetKindActionTile || len(tileW.Items) != 1 || tileW.Items[0].Label != "Lock Now" || tileW.Items[0].Icon != "sys:lock_screen" {
+		t.Fatalf("unexpected action_tile canvas widget: %+v", tileW)
 	}
 }
 
-func TestHubZeroPollOnClockOnlyHome(t *testing.T) {
+func TestHubZeroPollPerCanvasPageID(t *testing.T) {
 	cfg := config.Default()
 	cfg.IntervalMS = 250
 	cfg.PingTarget = "off"
-	enabled := true
-	cfg.Home = config.HomeConfig{
-		Enabled: &enabled,
-		Cols:    4,
-		Rows:    2,
-		Cards: []config.HomeCard{
-			{ID: "c1", Type: config.HomeCardClock, X: 0, Y: 0, W: 2, H: 2},
-			{ID: "a1", Type: config.HomeCardActions, X: 2, Y: 0, W: 2, H: 2, ActionIDs: []string{"sys:lock_screen"}},
+	cfg.Pages = []config.CanvasPage{
+		{
+			ID:    "quiet-home",
+			Title: "Quiet",
+			Cols:  config.CanvasGridCols,
+			Rows:  config.CanvasGridRows,
+			Cards: []config.CanvasCard{
+				{ID: "c1", Type: config.CanvasCardClock, X: 0, Y: 0, W: 6, H: 4},
+				{ID: "a1", Type: config.CanvasCardActionTile, X: 6, Y: 0, W: 6, H: 2, ActionID: "sys:lock_screen"},
+			},
 		},
+		config.PagePreset(config.PresetMonitor2x2, "mon-1", "Monitor", nil),
 	}
 
 	fc := &fakeCollector{snap: platform.Snapshot{CPUPercent: 10}}
@@ -488,7 +499,7 @@ func TestHubZeroPollOnClockOnlyHome(t *testing.T) {
 		if err != nil {
 			return
 		}
-		h.ServeClient(r.Context(), conn, "dev-home")
+		h.ServeClient(r.Context(), conn, "dev-canvas")
 	}))
 	defer ts.Close()
 
@@ -500,15 +511,48 @@ func TestHubZeroPollOnClockOnlyHome(t *testing.T) {
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "")
 
-	// Switch to home page -> clock+actions only -> collector MUST stop polling!
-	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"client.state","page":"home"}`)); err != nil {
-		t.Fatalf("write home state: %v", err)
+	// Page 0 ("quiet-home") has only clock + action_tile -> zero collector calls!
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"client.state","page":"canvas","page_id":"quiet-home"}`)); err != nil {
+		t.Fatalf("write quiet canvas state: %v", err)
 	}
 	time.Sleep(150 * time.Millisecond)
 	pausedCalls := fc.calls.Load()
+	_, active := h.Stats()
+	if active != 0 {
+		t.Fatalf("expected 0 active metrics clients on quiet-home, got %d", active)
+	}
 	time.Sleep(550 * time.Millisecond)
 	if later := fc.calls.Load(); later != pausedCalls {
-		t.Fatalf("collector polled on clock-only Home page: before=%d after=%d", pausedCalls, later)
+		t.Fatalf("collector polled on quiet canvas page: before=%d after=%d", pausedCalls, later)
+	}
+
+	// Swipe to telemetry canvas page ("mon-1") -> collector MUST start immediately!
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"client.state","page":"canvas","page_id":"mon-1"}`)); err != nil {
+		t.Fatalf("write monitor canvas state: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && fc.calls.Load() == pausedCalls {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if fc.calls.Load() == pausedCalls {
+		t.Fatal("expected collector to start polling on telemetry canvas page mon-1")
+	}
+	if _, active = h.Stats(); active != 1 {
+		t.Fatalf("expected 1 active metrics client on mon-1, got %d", active)
+	}
+
+	// Swipe to trailing unmounted Push page ("push-1") -> collector MUST stop again!
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"client.state","page":"canvas","page_id":"push-1"}`)); err != nil {
+		t.Fatalf("write push canvas state: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	pushCalls := fc.calls.Load()
+	if _, active = h.Stats(); active != 0 {
+		t.Fatalf("expected 0 active metrics clients on push-1, got %d", active)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if later := fc.calls.Load(); later != pushCalls {
+		t.Fatalf("collector polled on trailing push page: before=%d after=%d", pushCalls, later)
 	}
 }
 

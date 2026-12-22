@@ -42,9 +42,9 @@ func BuildFramePagesWithAudio(
 	return BuildFramePagesFull(snap, hist, audio, nil, cfg, pushed)
 }
 
-// BuildFramePagesFull builds template-arranged pages (optional Bento Home with live audio,
-// cached weather, and mounted Push slots, followed by monitor pages and unmounted Push pages)
-// plus a backward-compatible flat widget list for older clients.
+// BuildFramePagesFull builds unified 12x4 canvas pages (with live audio, cached weather,
+// mounted Push slots, and unmounted trailing Push canvas pages) plus a backward-compatible
+// flat widget list for older clients.
 func BuildFramePagesFull(
 	snap *platform.Snapshot,
 	hist *HistorySnapshot,
@@ -56,9 +56,9 @@ func BuildFramePagesFull(
 	if hist == nil {
 		hist = &HistorySnapshot{}
 	}
-	cfgPages := cfg.Monitor.Pages
+	cfgPages := cfg.Pages
 	if len(cfgPages) == 0 {
-		cfgPages = config.DefaultMonitorConfig().Pages
+		cfgPages = config.DefaultCanvasPages()
 	}
 
 	pushedByID := make(map[string]protocol.Widget, len(pushed))
@@ -66,39 +66,46 @@ func BuildFramePagesFull(
 		pushedByID[pushed[i].ID] = pushed[i]
 	}
 
-	extraCap := len(cfgPages) + 1
-	if cfg.Home.IsEnabled() {
-		extraCap++
-	}
-	pages := make([]protocol.MonitorPageFrame, 0, extraCap)
+	pages := make([]protocol.MonitorPageFrame, 0, len(cfgPages)+1)
 	flat := make([]protocol.Widget, 0, len(cfgPages)*4+len(pushed))
-
-	if cfg.Home.IsEnabled() {
-		pages = append(pages, buildHomePage(snap, hist, audio, weather, cfg, pushedByID))
-	}
 
 	for pIdx := range cfgPages {
 		pageCfg := &cfgPages[pIdx]
-		pageWidgets := make([]protocol.Widget, 0, len(pageCfg.Slots))
-		for sIdx := range pageCfg.Slots {
-			slot := &pageCfg.Slots[sIdx]
-			id := fmt.Sprintf("p%d_%d_%s", pIdx, sIdx, slotIDToken(slot.Metric))
-			w := buildSlotWidget(id, slot, snap, hist, cfg.Thresholds)
-			pageWidgets = append(pageWidgets, w)
-			if w.Kind != protocol.WidgetKindEmpty {
-				flat = append(flat, w)
+		cols := pageCfg.Cols
+		if cols == 0 {
+			cols = config.CanvasGridCols
+		}
+		rows := pageCfg.Rows
+		if rows == 0 {
+			rows = config.CanvasGridRows
+		}
+		widgets := make([]protocol.Widget, 0, len(pageCfg.Cards))
+		for cIdx := range pageCfg.Cards {
+			card := &pageCfg.Cards[cIdx]
+			w := buildCanvasCardWidget(card, snap, hist, audio, weather, cfg, pushedByID)
+			w.X = card.X
+			w.Y = card.Y
+			w.W = card.W
+			w.H = card.H
+			widgets = append(widgets, w)
+			if card.Type == config.CanvasCardMetric && w.Kind != protocol.WidgetKindEmpty {
+				flatW := w
+				flatW.X, flatW.Y, flatW.W, flatW.H = 0, 0, 0, 0
+				flat = append(flat, flatW)
 			}
 		}
 		pages = append(pages, protocol.MonitorPageFrame{
 			ID:       pageCfg.ID,
 			Title:    pageCfg.Title,
-			Template: pageCfg.Template,
-			Widgets:  pageWidgets,
+			Template: protocol.TemplateCanvas,
+			Cols:     cols,
+			Rows:     rows,
+			Widgets:  widgets,
 		})
 	}
 
-	// Exclude Push IDs already mounted on an enabled Home page from trailing push-N pages.
-	mountedPush := cfg.Home.MountedPushIDs()
+	// Exclude Push IDs already mounted on any canvas page from trailing push-N pages.
+	mountedPush := cfg.MountedPushIDs()
 	unmounted := make([]protocol.Widget, 0, len(pushed))
 	for i := range pushed {
 		if _, mounted := mountedPush[pushed[i].ID]; mounted {
@@ -107,61 +114,33 @@ func BuildFramePagesFull(
 		unmounted = append(unmounted, pushed[i])
 	}
 
-	// Auto-append remaining external /api/push/{id} widgets as trailing grid_2x2 pages.
+	// Auto-append remaining external /api/push/{id} widgets as trailing 12x4 canvas pages (2x2 of 6x2 cards).
+	pushSlots := [4][4]int{{0, 0, 6, 2}, {6, 0, 6, 2}, {0, 2, 6, 2}, {6, 2, 6, 2}}
 	for i := 0; i < len(unmounted); i += pushedWidgetsPerPage {
 		end := min(i+pushedWidgetsPerPage, len(unmounted))
 		chunk := make([]protocol.Widget, end-i)
-		copy(chunk, unmounted[i:end])
+		for k := range chunk {
+			w := unmounted[i+k]
+			r := pushSlots[k]
+			w.X, w.Y, w.W, w.H = r[0], r[1], r[2], r[3]
+			chunk[k] = w
+		}
 		pages = append(pages, protocol.MonitorPageFrame{
 			ID:       fmt.Sprintf("push-%d", i/pushedWidgetsPerPage+1),
 			Title:    "Push",
-			Template: protocol.TemplateGrid2x2,
+			Template: protocol.TemplateCanvas,
+			Cols:     config.CanvasGridCols,
+			Rows:     config.CanvasGridRows,
 			Widgets:  chunk,
 		})
-		flat = append(flat, chunk...)
+		flat = append(flat, unmounted[i:end]...)
 	}
 
 	return pages, flat
 }
 
-func buildHomePage(
-	snap *platform.Snapshot,
-	hist *HistorySnapshot,
-	audio *platform.AudioState,
-	weather *protocol.WeatherInfo,
-	cfg *config.Config,
-	pushedByID map[string]protocol.Widget,
-) protocol.MonitorPageFrame {
-	cols := cfg.Home.Cols
-	if cols == 0 {
-		cols = config.HomeGridCols
-	}
-	rows := cfg.Home.Rows
-	if rows == 0 {
-		rows = config.HomeGridRows
-	}
-	widgets := make([]protocol.Widget, 0, len(cfg.Home.Cards))
-	for i := range cfg.Home.Cards {
-		card := &cfg.Home.Cards[i]
-		w := buildHomeCardWidget(card, snap, hist, audio, weather, cfg, pushedByID)
-		w.X = card.X
-		w.Y = card.Y
-		w.W = card.W
-		w.H = card.H
-		widgets = append(widgets, w)
-	}
-	return protocol.MonitorPageFrame{
-		ID:       "home",
-		Title:    "Home",
-		Template: protocol.TemplateBento4x2,
-		Cols:     cols,
-		Rows:     rows,
-		Widgets:  widgets,
-	}
-}
-
-func buildHomeCardWidget(
-	card *config.HomeCard,
+func buildCanvasCardWidget(
+	card *config.CanvasCard,
 	snap *platform.Snapshot,
 	hist *HistorySnapshot,
 	audio *platform.AudioState,
@@ -170,7 +149,7 @@ func buildHomeCardWidget(
 	pushedByID map[string]protocol.Widget,
 ) protocol.Widget {
 	switch card.Type {
-	case config.HomeCardClock:
+	case config.CanvasCardClock:
 		w := protocol.Widget{
 			ID:          card.ID,
 			Kind:        protocol.WidgetKindClock,
@@ -185,7 +164,7 @@ func buildHomeCardWidget(
 			w.Weather = &cp
 		}
 		return w
-	case config.HomeCardWeather:
+	case config.CanvasCardWeather:
 		w := protocol.Widget{
 			ID:    card.ID,
 			Kind:  protocol.WidgetKindWeather,
@@ -197,7 +176,7 @@ func buildHomeCardWidget(
 			w.Weather = &cp
 		}
 		return w
-	case config.HomeCardPush:
+	case config.CanvasCardPush:
 		if pushed, ok := pushedByID[card.PushID]; ok {
 			cp := pushed
 			cp.ID = card.ID
@@ -217,7 +196,7 @@ func buildHomeCardWidget(
 			Body:  "—",
 			Color: card.Color,
 		}
-	case config.HomeCardStatsQuad:
+	case config.CanvasCardStatsQuad:
 		metrics := card.Metrics
 		if len(metrics) == 0 {
 			metrics = []string{config.MetricCPU, config.MetricGPU, config.MetricRAM, config.MetricNet}
@@ -233,7 +212,7 @@ func buildHomeCardWidget(
 			Color: card.Color,
 			Stats: tiles,
 		}
-	case config.HomeCardHost:
+	case config.CanvasCardHost:
 		aVal := "—"
 		if snap != nil && snap.UptimeSec != nil {
 			aVal = formatCompactUptime(*snap.UptimeSec)
@@ -265,7 +244,7 @@ func buildHomeCardWidget(
 			BValue: bVal,
 			Color:  card.Color,
 		}
-	case config.HomeCardVolume:
+	case config.CanvasCardVolume:
 		label := slotLabel(card.Title, "VOLUME")
 		if audio == nil || !audio.Available {
 			avail := false
@@ -292,15 +271,36 @@ func buildHomeCardWidget(
 			Available: &avail,
 			Color:     card.Color,
 		}
-	case config.HomeCardActions:
+	case config.CanvasCardActionGrid:
+		return protocol.Widget{
+			ID:      card.ID,
+			Kind:    protocol.WidgetKindActionGrid,
+			Label:   card.Title,
+			Color:   card.Color,
+			Density: card.Density,
+			Items:   resolveHomeActionItems(card.ActionIDs, cfg.Actions, cfg.UI.Lang),
+		}
+	case config.CanvasCardActionTile:
+		var items []protocol.LayoutAction
+		if card.ActionID != "" {
+			items = resolveHomeActionItems([]string{card.ActionID}, cfg.Actions, cfg.UI.Lang)
+			if len(items) == 1 {
+				if card.Title != "" {
+					items[0].Label = card.Title
+				}
+				if card.Color != "" {
+					items[0].Color = card.Color
+				}
+			}
+		}
 		return protocol.Widget{
 			ID:    card.ID,
-			Kind:  protocol.WidgetKindActionGrid,
+			Kind:  protocol.WidgetKindActionTile,
 			Label: card.Title,
 			Color: card.Color,
-			Items: resolveHomeActionItems(card.ActionIDs, cfg.Actions, cfg.UI.Lang),
+			Items: items,
 		}
-	case config.HomeCardMetric:
+	case config.CanvasCardMetric:
 		slot := config.MonitorSlot{
 			Metric: card.Metric,
 			Style:  card.Style,
@@ -1203,13 +1203,6 @@ func slotLabel(custom, fallback string) string {
 		return trimmed
 	}
 	return fallback
-}
-
-func slotIDToken(metric string) string {
-	if metric == "" {
-		return "empty"
-	}
-	return metric
 }
 
 func unavailableWidget(id, label string) protocol.Widget {

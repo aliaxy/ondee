@@ -3,15 +3,15 @@
     {
       "id": "home",
       "title": "Home",
-      "template": "bento_4x2",
-      "cols": 4,
-      "rows": 2,
+      "template": "canvas",
+      "cols": 12,
+      "rows": 4,
       "widgets": [
         {
           "id": "home-clock",
           "kind": "clock",
-          "w": 2,
-          "h": 2,
+          "w": 6,
+          "h": 4,
           "sub": "WORKSTATION",
           "borderless": true,
           "weather": {
@@ -31,9 +31,9 @@
         {
           "id": "home-weather",
           "kind": "weather",
-          "x": 2,
-          "w": 1,
-          "h": 1,
+          "x": 6,
+          "w": 3,
+          "h": 2,
           "weather": {
             "temp": 23.5,
             "unit": "c",
@@ -50,9 +50,9 @@
         {
           "id": "home-push-live",
           "kind": "ring",
-          "x": 3,
-          "w": 1,
-          "h": 1,
+          "x": 9,
+          "w": 3,
+          "h": 2,
           "label": "AI Quota",
           "value": "74",
           "unit": "%",
@@ -64,24 +64,44 @@
         {
           "id": "home-push-wait",
           "kind": "text",
-          "x": 2,
-          "y": 1,
-          "w": 2,
-          "h": 1,
+          "x": 6,
+          "y": 2,
+          "w": 3,
+          "h": 2,
           "label": "Pending Feed",
           "sub": "missing_feed",
           "body": "—"
+        },
+        {
+          "id": "home-tile",
+          "kind": "action_tile",
+          "x": 9,
+          "y": 2,
+          "w": 3,
+          "h": 2,
+          "items": [
+            {
+              "id": "sys:lock_screen",
+              "label": "Lock",
+              "icon": "sys:lock_screen",
+              "color": "#38BDF8"
+            }
+          ]
         }
       ]
     },
     {
-      "id": "overview",
-      "title": "Overview",
-      "template": "grid_2x2",
+      "id": "monitor",
+      "title": "Monitor",
+      "template": "canvas",
+      "cols": 12,
+      "rows": 4,
       "widgets": [
         {
-          "id": "p0_0_cpu",
+          "id": "monitor-cpu",
           "kind": "sparkline",
+          "w": 6,
+          "h": 2,
           "label": "CPU",
           "meta": "Ryzen 7 7800X3D",
           "badge": "69°C · 48W",
@@ -94,8 +114,11 @@
           "series": [30, 34]
         },
         {
-          "id": "p0_1_gpu",
+          "id": "monitor-gpu",
           "kind": "sparkline",
+          "x": 6,
+          "w": 6,
+          "h": 2,
           "label": "GPU",
           "meta": "RTX 4070",
           "badge": "66°C · 165W",
@@ -108,8 +131,11 @@
           "series": [50, 58]
         },
         {
-          "id": "p0_2_storage_ram",
+          "id": "monitor-storage",
           "kind": "storage_ram",
+          "y": 2,
+          "w": 6,
+          "h": 2,
           "label": "RAM & DISK",
           "meta": "UP 14h 22m",
           "level": "ok",
@@ -158,8 +184,12 @@
           ]
         },
         {
-          "id": "p0_3_net",
+          "id": "monitor-net",
           "kind": "sparkline",
+          "x": 6,
+          "y": 2,
+          "w": 6,
+          "h": 2,
           "label": "NET",
           "sub": "Ping 18ms · Loss 3%",
           "color": "#38BDF8",
@@ -176,11 +206,15 @@
     {
       "id": "push-1",
       "title": "Push",
-      "template": "grid_2x2",
+      "template": "canvas",
+      "cols": 12,
+      "rows": 4,
       "widgets": [
         {
           "id": "ha_temp",
           "kind": "metric",
+          "w": 6,
+          "h": 2,
           "label": "Room",
           "value": "24.5",
           "unit": "°C",
@@ -191,7 +225,7 @@
   ],
   "flat": [
     {
-      "id": "p0_0_cpu",
+      "id": "monitor-cpu",
       "kind": "sparkline",
       "label": "CPU",
       "meta": "Ryzen 7 7800X3D",
@@ -205,7 +239,7 @@
       "series": [30, 34]
     },
     {
-      "id": "p0_1_gpu",
+      "id": "monitor-gpu",
       "kind": "sparkline",
       "label": "GPU",
       "meta": "RTX 4070",
@@ -219,7 +253,7 @@
       "series": [50, 58]
     },
     {
-      "id": "p0_2_storage_ram",
+      "id": "monitor-storage",
       "kind": "storage_ram",
       "label": "RAM & DISK",
       "meta": "UP 14h 22m",
@@ -269,7 +303,7 @@
       ]
     },
     {
-      "id": "p0_3_net",
+      "id": "monitor-net",
       "kind": "sparkline",
       "label": "NET",
       "sub": "Ping 18ms · Loss 3%",

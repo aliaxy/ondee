@@ -13,6 +13,7 @@ const ProtocolVersion = 1
 
 // Page identifiers reported by clients via client.state messages.
 const (
+	PageCanvas   = "canvas"
 	PageHome     = "home"
 	PageMetrics  = "metrics"
 	PageLauncher = "launcher"
@@ -33,12 +34,14 @@ const (
 	WidgetKindStorageRAM = "storage_ram"
 	WidgetKindWeather    = "weather"
 	WidgetKindActionGrid = "action_grid"
+	WidgetKindActionTile = "action_tile"
 	WidgetKindText       = "text"
 	WidgetKindEmpty      = "empty"
 )
 
 // Monitor page template constants.
 const (
+	TemplateCanvas    = "canvas"
 	TemplateBento4x2  = "bento_4x2"
 	TemplateGrid2x2   = "grid_2x2"
 	TemplateGrid3x2   = "grid_3x2"
@@ -143,8 +146,9 @@ type VolumeControlResponse struct {
 
 // ClientMessage represents inbound WebSocket messages from an Android client.
 type ClientMessage struct {
-	Type string `json:"type"`
-	Page string `json:"page,omitempty"`
+	Type   string `json:"type"`
+	Page   string `json:"page,omitempty"`
+	PageID string `json:"page_id,omitempty"`
 }
 
 // PongMessage is sent in reply to a WebSocket ping message.
@@ -281,6 +285,7 @@ type Widget struct {
 	BValue      string         `json:"b_value,omitempty"`
 	Body        string         `json:"body,omitempty"`
 	Items       []LayoutAction `json:"items,omitempty"`
+	Density     string         `json:"density,omitempty"`
 	Stats       []StatTile     `json:"stats,omitempty"`
 	Bars        []CapacityBar  `json:"bars,omitempty"`
 	Weather     *WeatherInfo   `json:"weather,omitempty"`
@@ -299,8 +304,11 @@ func (w *Widget) Validate() error {
 	if w.Kind == WidgetKindEmpty || w.Kind == WidgetKindClock || w.Kind == WidgetKindWeather {
 		return nil
 	}
-	if w.Kind != WidgetKindStatsQuad && w.Kind != WidgetKindActionGrid && strings.TrimSpace(w.Label) == "" {
+	if w.Kind != WidgetKindStatsQuad && w.Kind != WidgetKindActionGrid && w.Kind != WidgetKindActionTile && strings.TrimSpace(w.Label) == "" {
 		return fmt.Errorf("%w: missing label", ErrInvalidWidget)
+	}
+	if w.Density != "" && w.Density != "auto" && w.Density != "comfortable" && w.Density != "compact" {
+		return fmt.Errorf("%w: invalid density %q", ErrInvalidWidget, w.Density)
 	}
 	if w.Level != "" && w.Level != LevelOK && w.Level != LevelWarn && w.Level != LevelCrit {
 		return fmt.Errorf("%w: invalid level %q", ErrInvalidWidget, w.Level)
@@ -355,6 +363,10 @@ func (w *Widget) Validate() error {
 		if len(w.Items) == 0 {
 			return fmt.Errorf("%w: action_grid requires at least one item", ErrInvalidWidget)
 		}
+	case WidgetKindActionTile:
+		if len(w.Items) != 1 {
+			return fmt.Errorf("%w: action_tile requires exactly one item", ErrInvalidWidget)
+		}
 	case WidgetKindText:
 		if strings.TrimSpace(w.Body) == "" {
 			return fmt.Errorf("%w: text requires body", ErrInvalidWidget)
@@ -380,7 +392,7 @@ func validateSeries(field string, pts []int) error {
 // ValidPage reports whether page is a recognized client.state page value.
 func ValidPage(page string) bool {
 	switch page {
-	case PageHome, PageMetrics, PageLauncher, PageClock, PageAsleep:
+	case PageCanvas, PageHome, PageMetrics, PageLauncher, PageClock, PageAsleep:
 		return true
 	default:
 		return false

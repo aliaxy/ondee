@@ -356,8 +356,8 @@ func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) 
 	if next.UDPPort == 0 {
 		next.UDPPort = cur.UDPPort
 	}
-	if next.Home.Enabled == nil && next.Home.Cards == nil && next.Home.Cols == 0 && next.Home.Rows == 0 {
-		next.Home = cur.Home
+	if next.Pages == nil {
+		next.Pages = cur.Pages
 	}
 	next.Normalize()
 	if err := next.Validate(); err != nil {
@@ -368,6 +368,10 @@ func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) 
 		return config.Config{}, err
 	}
 	saved := next.Clone()
+	saved.Home = config.HomeConfig{}
+	saved.Monitor = config.MonitorConfig{}
+	saved.Launcher = config.LauncherGridConfig{}
+	saved.MigratedFromLegacy = false
 	a.watcher.SetLast(&saved)
 
 	a.cfgMu.Lock()

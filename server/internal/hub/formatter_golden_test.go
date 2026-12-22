@@ -97,19 +97,24 @@ func TestBuildFramePagesFullGoldenJSON(t *testing.T) {
 		},
 	}
 
-	enabled := true
 	cfg := config.Default()
 	cfg.HostName = "WORKSTATION"
-	cfg.Home = config.HomeConfig{
-		Enabled: &enabled,
-		Cols:    4,
-		Rows:    2,
-		Cards: []config.HomeCard{
-			{ID: "home-clock", Type: config.HomeCardClock, X: 0, Y: 0, W: 2, H: 2, ShowSeconds: true, Borderless: true, ShowWeather: true},
-			{ID: "home-weather", Type: config.HomeCardWeather, X: 2, Y: 0, W: 1, H: 1},
-			{ID: "home-push-live", Type: config.HomeCardPush, X: 3, Y: 0, W: 1, H: 1, PushID: "ai_quota"},
-			{ID: "home-push-wait", Type: config.HomeCardPush, X: 2, Y: 1, W: 2, H: 1, Title: "Pending Feed", PushID: "missing_feed"},
+	cfg.UI.Lang = "en"
+	cfg.Pages = []config.CanvasPage{
+		{
+			ID:    "home",
+			Title: "Home",
+			Cols:  config.CanvasGridCols,
+			Rows:  config.CanvasGridRows,
+			Cards: []config.CanvasCard{
+				{ID: "home-clock", Type: config.CanvasCardClock, X: 0, Y: 0, W: 6, H: 4, ShowSeconds: true, Borderless: true, ShowWeather: true},
+				{ID: "home-weather", Type: config.CanvasCardWeather, X: 6, Y: 0, W: 3, H: 2},
+				{ID: "home-push-live", Type: config.CanvasCardPush, X: 9, Y: 0, W: 3, H: 2, PushID: "ai_quota"},
+				{ID: "home-push-wait", Type: config.CanvasCardPush, X: 6, Y: 2, W: 3, H: 2, Title: "Pending Feed", PushID: "missing_feed"},
+				{ID: "home-tile", Type: config.CanvasCardActionTile, X: 9, Y: 2, W: 3, H: 2, ActionID: "sys:lock_screen"},
+			},
 		},
+		config.PagePreset(config.PresetMonitor2x2, "monitor", "Monitor", nil),
 	}
 
 	pages, flat := BuildFramePagesFull(snap, hist, nil, weatherInfo, &cfg, pushed)
@@ -128,7 +133,12 @@ func TestBuildFramePagesFullGoldenJSON(t *testing.T) {
 	}
 	got := buf.Bytes()
 
-	goldenPath := filepath.Join("testdata", "formatter_v040.golden.json")
+	goldenPath := filepath.Join("testdata", "formatter_v050.golden.json")
+	if os.Getenv("UPDATE_GOLDEN") == "1" {
+		if err := os.WriteFile(goldenPath, got, 0o600); err != nil {
+			t.Fatalf("write golden file %s: %v", goldenPath, err)
+		}
+	}
 	wantRaw, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatalf("read golden file %s: %v", goldenPath, err)

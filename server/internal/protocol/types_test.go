@@ -3,7 +3,7 @@ package protocol
 import "testing"
 
 func TestValidPageIncludesHome(t *testing.T) {
-	for _, p := range []string{PageHome, PageMetrics, PageLauncher, PageClock, PageAsleep} {
+	for _, p := range []string{PageCanvas, PageHome, PageMetrics, PageLauncher, PageClock, PageAsleep} {
 		if !ValidPage(p) {
 			t.Fatalf("expected page %q to be valid", p)
 		}
@@ -96,6 +96,41 @@ func TestWidgetValidateV040Primitives(t *testing.T) {
 	for _, w := range invalid {
 		if err := w.Validate(); err == nil {
 			t.Fatalf("expected invalid v0.4.0 widget %+v to fail validation", w)
+		}
+	}
+}
+
+func TestWidgetValidateV050CanvasPrimitives(t *testing.T) {
+	valid := []Widget{
+		{
+			ID: "tile1", Kind: WidgetKindActionTile,
+			Items: []LayoutAction{{ID: "sys:lock_screen", Label: "Lock", Icon: "sys:lock_screen"}},
+		},
+		{
+			ID: "grid1", Kind: WidgetKindActionGrid, Density: "compact",
+			Items: []LayoutAction{{ID: "app1", Label: "App 1"}},
+		},
+	}
+	for _, w := range valid {
+		if err := w.Validate(); err != nil {
+			t.Fatalf("expected v0.5.0 widget %+v to validate, got %v", w, err)
+		}
+	}
+
+	invalid := []Widget{
+		{ID: "tile_empty", Kind: WidgetKindActionTile},
+		{
+			ID: "tile_two", Kind: WidgetKindActionTile,
+			Items: []LayoutAction{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}},
+		},
+		{
+			ID: "grid_bad_density", Kind: WidgetKindActionGrid, Density: "turbo",
+			Items: []LayoutAction{{ID: "a", Label: "A"}},
+		},
+	}
+	for _, w := range invalid {
+		if err := w.Validate(); err == nil {
+			t.Fatalf("expected invalid v0.5.0 widget %+v to fail validation", w)
 		}
 	}
 }
