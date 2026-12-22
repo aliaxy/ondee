@@ -50,7 +50,7 @@ class ClockCardView(
     private val hhFmt = SimpleDateFormat("HH", Locale.getDefault())
     private val mmFmt = SimpleDateFormat("mm", Locale.getDefault())
     private val ssFmt = SimpleDateFormat("ss", Locale.getDefault())
-    private val dateFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+    private val dateFmt = OndeeTheme.localizedShortDateFormat()
 
     private var heroTypography = false
     private var lastTimeKey = ""

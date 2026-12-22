@@ -5,8 +5,11 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.text.format.DateFormat
 import dev.ondee.panel.protocol.MetricLevel
 import dev.ondee.panel.state.HostStatus
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 /**
  * ondée visual tokens: calm rain-night slate, moonlight white typography, clear-sky blue normal
@@ -194,4 +197,11 @@ object OndeeTheme {
             shape = GradientDrawable.OVAL
             setColor(color)
         }
+
+    fun localizedShortDateFormat(locale: Locale = Locale.getDefault()): SimpleDateFormat {
+        val pattern =
+            DateFormat.getBestDateTimePattern(locale, "MMMdEEE").takeIf { !it.isNullOrBlank() }
+                ?: if (locale.language == Locale.CHINESE.language) "M月d日EEE" else "EEE, MMM d"
+        return SimpleDateFormat(pattern, locale)
+    }
 }

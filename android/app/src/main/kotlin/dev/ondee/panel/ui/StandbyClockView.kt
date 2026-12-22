@@ -131,7 +131,7 @@ class StandbyClockView(
 
     private val hhFmt = SimpleDateFormat("HH", Locale.getDefault())
     private val mmFmt = SimpleDateFormat("mm", Locale.getDefault())
-    private val dateFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+    private val dateFmt = OndeeTheme.localizedShortDateFormat()
 
     private var currentStyle = STYLE_MINIMAL
     private var currentWeather: WeatherInfo? = null
