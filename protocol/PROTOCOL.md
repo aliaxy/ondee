@@ -101,6 +101,26 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 - `GET /api/v1/icons/{hash}.png` — Cached `64×64` PNG icon (immutable; client caches on disk by `hash`). Built-in system
   actions use the `"sys:<target>"` icon token rendered natively on clients without HTTP fetches.
 
+- `POST /api/v1/media/control` — Control active host media playback (allowed when any canvas page has a `media` card):
+
+  ```json
+  { "op": "prev" | "play_pause" | "next" }
+  ```
+
+  Response: `{ "ok": true }` or `{ "ok": false, "error": "..." }`.
+
+- `GET /api/v1/media/art/{hash}.jpg` — Hash-cached `96×96` JPEG album artwork for the `media` card (immutable; `404` when
+  expired or absent).
+
+- `GET /api/v1/photos/{hash}.jpg` — Lazily downscaled (`<= 400px` wide, EXIF auto-rotated) JPEG for the `photo` slideshow
+  card, served only for hashes belonging to currently configured `photo` directories.
+
+- `POST /api/v1/notifications/read` — Mark a single notification (`{ "id": "..." }`) or all notifications
+  (`{ "all": true }`) as read.
+
+- `POST /api/v1/notifications/clear` — Delete a single notification (`{ "id": "..." }`) or clear the entire notification
+  history (`{}`).
+
 ## 5. WebSocket Messages
 
 ### Client → Server
@@ -112,8 +132,8 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
   ```
 
   `page_id` is an optional additive field sent when `page == "canvas"`. The server inspects only the actively viewed
-  canvas page to compute `NeedsTelemetry()` and `NeedsAudio()` (maintaining `0.0%` CPU on pure clock, launcher, or
-  push pages); legacy clients omitting `page_id` fall back seamlessly.
+  canvas page to compute `NeedsTelemetry()`, `NeedsAudio()`, and `NeedsMedia()` (maintaining `0.0%` CPU on pure clock,
+  launcher, pomodoro, note, or photo pages); legacy clients omitting `page_id` fall back seamlessly.
 
 - **Heartbeat**: `{ "type": "ping" }` → server replies `{ "type": "pong", "ts": 1734567890 }`.
 
@@ -221,40 +241,68 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
   ```
 
   `pages[]` is an additive field carrying unified `12×4` canvas pages (`template: "canvas"`, `cols: 12`, `rows: 4`),
-  where every widget carries `x`, `y`, `w`, `h` logical cell coordinates. Legacy templates (`bento_4x2`, `grid_2x2`,
-  `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`) remain supported for older clients/servers, and older clients
-  can ignore `pages[]` and fall back to the flat `widgets[]` list. External widgets pushed via `/api/push/{id}` can be
-  mounted directly onto any canvas `push` slot (deduplicated from trailing `push-N` pages); unmounted pushed widgets are
-  appended as trailing `canvas` (`12×4`, `6×2` slots) pages and included in `widgets[]`.
+  where every widget carries `x`, `y`, `w`, `h` logical cell coordinates. `frame` also carries an optional
+  `unread_notifications` integer for the top-bar unread indicator when the user is viewing another page. Legacy templates
+  (`bento_4x2`, `grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`) remain supported for older
+  clients/servers, and older clients can ignore `pages[]` and fall back to the flat `widgets[]` list. External widgets
+  pushed via `/api/push/{id}` can be mounted directly onto any canvas `push` slot (deduplicated from trailing `push-N`
+  pages); unmounted pushed widgets are appended as trailing `canvas` (`12×4`, `6×2` slots) pages and included in
+  `widgets[]`.
 
 ## 6. Native UI Primitives (v1)
 
 On `canvas` (`12×4`) and legacy `bento_4x2` (`4×2`) pages, every widget carries grid placement fields: `x`, `y`, `w`,
 `h` (`0..cols-1`, `0..rows-1`).
 
-| `kind`        | Fields                                                                                                                                                                         | Purpose                                                                         |
-| :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| `metric`      | `label`, `meta?`, `value`, `unit`, `badge?`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                             | Single primary metric with optional model meta, pill badge, bar & subtitle      |
-| `ring`        | `label`, `meta?`, `value`, `unit`, `badge?`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                             | 270° Canvas circular ring gauge with centered readout                           |
-| `sparkline`   | `label`, `meta?`, `value`/`unit`/`badge?`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `color?`, `color_b?`, `series[]` (`0..100`), `series_b[]?` | Single or dual-series real-time Canvas area trend chart with 3-line grid        |
-| `stat_pair`   | `label`, `meta?`, `sub?`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`, `color?`, `color_b?`                                                                           | Dual compact values (e.g. network `↑`/`↓` + Ping/loss, disk `R`/`W`)            |
-| `storage_ram` | `label`, `meta?` (uptime), `bars[]` (`label`, `value`, `progress`, `level?`, `color?`, `group?`: `mem`/`disk`), `color?`                                                       | Composite uptime + RAM bar + optional VRAM bar + up to 3 side-by-side disk bars |
-| `stats_quad`  | `label?`, `stats[]` (`label`, `value`, `level?`, `color?`), `color?`                                                                                                           | PhoneBox-style 2×2 compact hardware summary (`CPU/GPU/RAM/NET`)                 |
-| `host`        | `label`, `value` (hostname), `sub?` (OS), `a_label`/`a_value` (uptime), `b_label`/`b_value` (battery/status), `color?`                                                         | Compact PC identity, uptime, and battery/status card                            |
-| `volume`      | `label`, `value` (`0..100`), `unit` (`%`), `progress?` (`0..1`), `muted?`, `available?`, `color?`                                                                              | Live host master volume indicator + `−` / `Mute` / `+` buttons (1-row compact)  |
-| `action_grid` | `label?`, `density?` (`auto`/`comfortable`/`compact`), `items[]` (`id`, `label`, `icon?`, `color?`)                                                                            | Scroll-free adaptive N×M touch button grid (from compact bar to 12×4 launcher)  |
-| `action_tile` | `label?`, `color?`, `items[0]` (`id`, `label`, `icon?`, `color?`)                                                                                                              | Single quick-action button tile (compact horizontal 3×1 strip or centered tile) |
-| `weather`     | `label?`, `weather` (`WeatherInfo`), `color?`                                                                                                                                  | Standalone current weather card (`3×2` compact or `6×2`+ detailed)              |
-| `text`        | `label`, `body`, `level?`                                                                                                                                                      | Status line, alert, or pushed note                                              |
-| `empty`       | `id`                                                                                                                                                                           | Deliberately blank slot preserving legacy template geometry                     |
-| `clock`       | `label?`, `sub?`, `show_seconds?`, `borderless?`, `weather?` (`WeatherInfo`), `color?` *(time rendered locally on client)*                                                     | Local zero-traffic Clock/Weather Hero card & offline standby clock              |
+| `kind`                | Fields                                                                                                                                                                         | Purpose                                                                                   |
+| :-------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
+| `metric`              | `label`, `meta?`, `value`, `unit`, `badge?`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                             | Single primary metric with optional model meta, pill badge, bar & subtitle                |
+| `ring`                | `label`, `meta?`, `value`, `unit`, `badge?`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                             | 270° Canvas circular ring gauge with centered readout                                     |
+| `sparkline`           | `label`, `meta?`, `value`/`unit`/`badge?`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `color?`, `color_b?`, `series[]` (`0..100`), `series_b[]?` | Single or dual-series real-time Canvas area trend chart with 3-line grid                  |
+| `stat_pair`           | `label`, `meta?`, `sub?`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`, `color?`, `color_b?`                                                                           | Dual compact values (e.g. network `↑`/`↓` + Ping/loss, disk `R`/`W`)                      |
+| `storage_ram`         | `label`, `meta?` (uptime), `bars[]` (`label`, `value`, `progress`, `level?`, `color?`, `group?`: `mem`/`disk`), `color?`                                                       | Composite uptime + RAM bar + optional VRAM bar + up to 3 side-by-side disk bars           |
+| `stats_quad`          | `label?`, `stats[]` (`label`, `value`, `level?`, `color?`), `color?`                                                                                                           | PhoneBox-style 2×2 compact hardware summary (`CPU/GPU/RAM/NET`)                           |
+| `host`                | `label`, `value` (hostname), `sub?` (OS), `a_label`/`a_value` (uptime), `b_label`/`b_value` (battery/status), `color?`                                                         | Compact PC identity, uptime, and battery/status card                                      |
+| `volume`              | `label`, `value` (`0..100`), `unit` (`%`), `progress?` (`0..1`), `muted?`, `available?`, `color?`                                                                              | Live host master volume indicator + `−` / `Mute` / `+` buttons (1-row compact)            |
+| `action_grid`         | `label?`, `density?` (`auto`/`comfortable`/`compact`), `items[]` (`id`, `label`, `icon?`, `color?`)                                                                            | Scroll-free adaptive N×M touch button grid (from compact bar to 12×4 launcher)            |
+| `action_tile`         | `label?`, `color?`, `items[0]` (`id`, `label`, `icon?`, `color?`)                                                                                                              | Single quick-action button tile (compact horizontal 3×1 strip or centered tile)           |
+| `weather`             | `label?`, `weather` (`WeatherInfo`), `color?`                                                                                                                                  | Standalone current weather card (`3×2` compact or `6×2`+ detailed)                        |
+| `text`                | `label`, `body`, `level?`                                                                                                                                                      | Status line, alert, or pushed note                                                        |
+| `empty`               | `id`                                                                                                                                                                           | Deliberately blank slot preserving legacy template geometry                               |
+| `clock`               | `label?`, `sub?`, `show_seconds?`, `borderless?`, `weather?` (`WeatherInfo`), `color?` *(time rendered locally on client)*                                                     | Local zero-traffic Clock/Weather Hero card & offline standby clock                        |
+| `media`               | `label` (track), `sub?` (artist), `available?`, `media` (`playing`, `position_ms`, `duration_ms`, `updated_at_ms`, `art?`, `can_control`)                                      | Now Playing track readout, client-interpolated progress, `96×96` art & transport controls |
+| `pomodoro`            | `label?`, `pomodoro` (`focus_min`, `break_min`), `color?` *(countdown runs locally on client)*                                                                                 | Pure-local zero-traffic focus/break Pomodoro timer with cross-page state persistence      |
+| `note`                | `label?`, `body`, `align?` (`left`/`center`), `font_size?` (`sm`/`md`/`lg`), `color?`                                                                                          | Static reminder, daily quote, or read-only `- [ ]` / `- [x]` checklist card               |
+| `photo`               | `label?`, `photo` (`items[]` `{hash, w, h}`, `interval_sec`, `fit`: `cover`/`contain`, `shuffle?`, `error?`)                                                                   | Local folder photo slideshow (`<= 400px` JPEG, 1 decoded `RGB_565` `Bitmap` at a time)    |
+| `notification_center` | `label?`, `unread_count`, `notifications[]` (`id`, `title`, `body?`, `source?`, `level`, `ts`, `read`)                                                                         | Persistent reverse-chronological notification feed (max 30) with tap-to-read & clear      |
 
-## 7. Local Push API (`127.0.0.1:9090`, no TLS)
+## 7. Local Push & Notification API (`127.0.0.1:9090`, no TLS)
 
-External scripts/integrations can publish or remove custom widgets without modifying the core binary (see
+External scripts/integrations can publish custom widgets or push notifications without modifying the core binary (see
 `scripts/examples/` for zero-dependency PowerShell and Shell examples):
 
 - `POST /api/push/{id}` — Upsert a widget payload matching any primitive in Section 6 (optional `?ttl=60` seconds).
+
 - `DELETE /api/push/{id}` — Remove a pushed widget.
+
 - `GET /api/console/push` *(alias `/api/admin/push`)* — List active pushed widgets with `updated_at`, `expires_at`,
   `ttl_sec`, and `remaining_ms` metadata for the Web Console.
+
+- `POST /api/notify` — Append a notification to the persistent Notification Center (`<config-dir>/notifications.json`,
+  capped at 30 entries):
+
+  ```json
+  { "title": "Build Succeeded", "body": "All 5 checks passed", "source": "ci", "level": "ok" }
+  ```
+
+  `level` accepts `"info"` (default), `"ok"`, `"warn"`, or `"crit"`. Response: `{ "ok": true, "item": {...}, "unread_count": 1 }`.
+
+- `GET /api/console/notifications` — List stored notifications and `unread_count`.
+
+- `POST /api/console/notifications/read` — Mark one (`{ "id": "..." }`) or all (`{ "all": true }`) notifications read.
+
+- `DELETE /api/console/notifications` — Clear all notifications (or `?id=...` for one entry).
+
+- `POST /api/console/photos/check` — Validate a local photo folder and return `{ "ok": true, "count": N }` for Studio.
+
+- `POST /api/console/media/control` — Trigger media playback controls from the Web Console.

@@ -2972,8 +2972,8 @@ body {
   text-decoration: line-through;
 }
 
-.lx04-photo-card {
-  padding: 0 !important;
+.lx04-slot.lx04-photo-card {
+  padding: 0;
   overflow: hidden;
 }
 .lx04-photo-img {

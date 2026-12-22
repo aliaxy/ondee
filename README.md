@@ -106,19 +106,20 @@ Standard toolchains work directly:
 
 ## Status
 
-**`v0.5.0` ready (verified on Xiaomi LX04 + macOS; `v0.5.0` v2-signed Release APK `118.0 KB`, `24.8 MB` PSS, `WebViews: 0`).**
+**`v0.6.0` implemented (`versionCode=6` Release APK `~134 KB`; `v0.5.0` real-device LX04 baseline `24.8 MB` PSS, `WebViews: 0`).**
 
-- **Unified `12×4` Multi-Page Canvas & Card Catalog**: replaces rigid Home / Monitor / Launcher silos with a single
-  multi-page `12×4` logical grid (`pages[]`), categorized card catalog (Hardware, Time & Weather, Controls & Launcher,
-  Push), one-click presets (including wrapper-free `3×2` independent launcher tiles), proportional landscape scaling
-  across LX04 / phones / tablets, reading-order portrait reflow, and a unified `28 dp` top chrome bar.
-- **Streamlined 5-Page Web Console (`127.0.0.1:9090`)**: 3-column Canvas Studio (left vertical wireframe page rail,
-  1:1 `dp`-scaled device preview with live magnetic drag-snap/swap and SE corner drag-resize, right property inspector)
-  with floating modals, combined **Actions & Push** workspace, keyless Open-Meteo weather (`0` goroutines when disabled
-  or idle), and lossless legacy `config.yaml` migration with `config.yaml.bak` backup.
+- **Card Ecosystem & Visual Catalog**: reorganized 4-category Web Studio card catalog with miniature visual thumbnails
+  and size badges; adds **Now Playing (`media`)** (Windows WinRT SMTC + macOS `CGO_ENABLED=0` adapter with `96×96` art
+  and per-page zero-poll), pure-local **Pomodoro (`pomodoro`)**, **Quick Note (`note`)**, memory-safe **Photo Slideshow
+  (`photo`)** (`<= 400px` JPEG, max 1 decoded `RGB_565` `Bitmap`), and persistent **Notification Center
+  (`notification_center`)** with `POST /api/notify` + top-bar unread pill.
+- **Unified `12×4` Multi-Page Canvas & 5-Page Web Console (`127.0.0.1:9090`)**: 3-column Canvas Studio with live
+  magnetic drag-snap/swap, SE corner drag-resize, per-NIC `NET` selector, refined LX04 4" typography across all existing
+  cards (preserving all hardware details), expanded Windows `Program Files`/Registry app scanning with automatic `.exe`
+  icon extraction & monogram tile fallback, and Actions & Push + Notifications workspace.
 - **Per-Page Zero-Poll, Multi-Style Standby & Night Schedule**: per-page `client.state` (`page_id`) keeps server CPU at
-  `0.0%` on clock/launcher pages; on-demand active-page materialization keeps multi-page LX04 PSS at `24.8 MB`; plus 3
-  pure-Canvas standby styles (`minimal`, `flip`, `info`), one-tap manual standby, and synced night `dim`/`sleep`
+  `0.0%` on idle/non-metric pages; on-demand active-page materialization keeps LX04 strictly under `< 30 MB` PSS; plus
+  3 pure-Canvas standby styles (`minimal`, `flip`, `info`), one-tap manual standby, and synced night `dim`/`sleep`
   schedules with `HostWakeService` auto-wake.
 
 See [docs/SPEC.md](docs/SPEC.md), [protocol/PROTOCOL.md](protocol/PROTOCOL.md), and [docs/LX04.md](docs/LX04.md) for

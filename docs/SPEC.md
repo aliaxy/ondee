@@ -310,31 +310,37 @@ Primary V1 targets:
      for per-page `0.0%` idle CPU); upgraded Android `BentoPageView` to generic `CanvasPageView` with on-demand
      active-page materialization (`versionCode=5`, `118.0 KB` v2-signed Release APK, `24.8 MB` multi-page PSS on LX04,
      `WebViews: 0`).
-10. **v0.6.0 — Card Ecosystem Enrichment, Notification Center, Visual Polish & Bugfixes** *(Next)*:
-    - **Card Catalog Reorganization & Visual Previews**: recategorize cards by usage scenario in the Web Studio catalog
-      modal with miniature visual previews and clear supported-size / min-size badges.
+10. **v0.6.0 — Card Ecosystem Enrichment, Notification Center, Visual Polish & Bugfixes** *(Implemented)*:
+    - **Card Catalog Reorganization & Visual Previews**: reorganized the Web Studio catalog into **All** + 4 usage
+      categories (**Hardware Monitor**, **Desk & Productivity**, **Media & Controls**, **Feeds & Push**), each card
+      displaying a miniature visual preview thumbnail plus default & minimum size badges.
     - **New Canvas Cards**:
-      - **Now Playing (`media`)**: track title, artist, playback progress, prev/play-pause/next controls, and optional
-        `96×96` hash-cached album art (Windows SMTC + macOS native adapter; zero polling when no `media` card is on the
-        active page; lyrics deferred).
-      - **Pomodoro / Timer (`pomodoro`)**: pure-local zero-traffic Android focus/break timer card with tap-to-toggle and
-        reset.
-      - **Quick Note (`note`)**: static reminder / daily motto / checklist text card with alignment and font-size
-        options.
-      - **Photo Carousel (`photo`)**: points to a local host directory; server lazily downscales images (`<= 400px` wide
-        JPEG/WebP, hash-cached) and Android retains at most 1 decoded `Bitmap` at a time to stay inside the `< 30 MB`
-        PSS budget.
-      - **Notification Center (`notification_center`) + `POST /api/notify`**: reverse-chronological notification feed
-        (title, body, source, level, timestamp) with on-device tap-to-read / clear, keeping `/api/push` dedicated to
-        keyed metric/status slot cards.
+      - **Now Playing (`media`)**: track title, artist, client-interpolated playback progress bar, `prev`/`play_pause`/
+        `next` controls, and optional `96×96` hash-cached JPEG album art (Windows pure-Go WinRT SMTC + macOS layered
+        `CGO_ENABLED=0` Apple Music / Spotify / `media-control` adapter; strict per-page zero-poll via `NeedsMedia()`;
+        lyrics deferred).
+      - **Pomodoro / Timer (`pomodoro`)**: pure-local zero-traffic Android focus/break timer with cross-page state
+        persistence (`PomodoroStateStore`), tap to play/pause, reset, and phase switch.
+      - **Quick Note (`note`)**: static reminder / daily quote / read-only `- [ ]` & `- [x]` checklist with `left`/
+        `center` alignment and `sm`/`md`/`lg` font sizing.
+      - **Photo Carousel (`photo`)**: local host folder slideshow (`<= 400px` wide JPEG with EXIF auto-rotation and
+        bounded lazy cache); Android decodes `RGB_565` holding at most **1 `Bitmap`** in memory, default `centerCrop`
+        (switchable to `fitCenter`), tap to advance.
+      - **Notification Center (`notification_center`) + `POST /api/notify`**: persisted to
+        `<config-dir>/notifications.json` (max 30 entries, isolated from `state.json`), reverse-chronological feed with
+        tap-to-read, long-press delete, Clear button, top-bar unread pill jumping straight to the notification page when
+        off-page, and a Notifications tab in the Web Console.
     - **Existing Card Polish & Windows Bugfixes**:
-      - Refine LX04 4" typography, alignment, and truncation across narrow/single-row cards (clock, weather, volume,
-        metric, `stats_quad` color consistency, graceful unavailable-sensor fallback, optional disk mount / NIC target
-        selection).
-      - Fix Windows app discovery missing software under `Program Files` (augment Start Menu `.lnk` scan with registry
-        `Uninstall` / `App Paths` / `Program Files` top-level executables), extract icons automatically on save when a
-        manual `.exe` target has an empty `icon`, add clean letter-badge fallback on Android when an action has no icon,
-        and trace why manually added Windows `.exe` actions were missing on the panel.
+      - Refined LX04 4" layout across existing card groups A–E while keeping all hardware info visible (smart vendor
+        prefix shortening, centered borderless/hero clock & 3×2 seconds auto-fit, 3×2 weather details, 1-row volume thin
+        progress bar + disabled unavailable state + mute press feedback, `stats_quad` narrow vertical cells + left
+        semantic accent stripes, `host` OS pill badge & narrow 2-row footer, 4-tier narrow `metric`, `NET` per-NIC
+        selector + `0.55x`/`0.58x` unit spans, 3-disk compact `storage_ram`, 1-row `text`, graceful unavailable fallback).
+      - Fixed Windows app discovery missing software under `Program Files` (added registry `Uninstall` + `App Paths`
+        scanning alongside Start Menu `.lnk`), stripped surrounding quotes on manual `.exe` paths, automatically
+        extracted icons on save/reload, added clean monogram/kind-icon fallback on Android (`CanvasActionTileCardView` /
+        `CanvasActionGridCardView`), and added "On Canvas / Not Placed" status + one-click "Place on Canvas" in the Web
+        Actions Library. Built `versionCode=6` Release APK at `~134 KB` (`< 500 KB` budget).
 11. **v0.7.0 / Backlog**: `hotkey` macro actions, custom launcher icon uploads, synced `media` lyrics, unprivileged
     native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), extra panel color themes, and Linux
     server adapter.
