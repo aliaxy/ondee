@@ -27,7 +27,7 @@ const QUAD_METRICS = ["cpu", "gpu", "ram", "net", "disk", "battery", "uptime"];
 
 const CARD_CATALOG = [
   {
-    category: "hardware",
+    category: "monitor",
     items: [
       { key: "metric_cpu", type: "metric", metric: "cpu", style: "sparkline", w: 6, h: 2 },
       { key: "metric_gpu", type: "metric", metric: "gpu", style: "sparkline", w: 6, h: 2 },
@@ -47,23 +47,30 @@ const CARD_CATALOG = [
     ],
   },
   {
-    category: "time_weather",
+    category: "desk",
     items: [
       { key: "clock", type: "clock", w: 6, h: 2 },
       { key: "weather", type: "weather", w: 6, h: 2 },
+      { key: "pomodoro", type: "pomodoro", w: 4, h: 2 },
+      { key: "note", type: "note", w: 6, h: 2 },
+      { key: "photo", type: "photo", w: 6, h: 4 },
     ],
   },
   {
-    category: "controls",
+    category: "media_controls",
     items: [
+      { key: "media", type: "media", w: 6, h: 2 },
       { key: "volume", type: "volume", w: 6, h: 2 },
-      { key: "action_grid", type: "action_grid", w: 6, h: 2 },
       { key: "action_tile", type: "action_tile", w: 3, h: 2 },
+      { key: "action_grid", type: "action_grid", w: 6, h: 2 },
     ],
   },
   {
-    category: "push",
-    items: [{ key: "push", type: "push", w: 6, h: 2 }],
+    category: "feeds",
+    items: [
+      { key: "notification_center", type: "notification_center", w: 6, h: 2 },
+      { key: "push", type: "push", w: 6, h: 2 },
+    ],
   },
 ];
 
@@ -434,6 +441,30 @@ function buildCardFromCatalog(item, page, slot, pushItems, actions) {
   if (item.type === "push") {
     return { ...base, push_id: pushItems?.[0]?.id || "custom_card" };
   }
+  if (item.type === "media") {
+    return { ...base, show_art: true };
+  }
+  if (item.type === "pomodoro") {
+    return { ...base, focus_min: 25, break_min: 5 };
+  }
+  if (item.type === "note") {
+    return {
+      ...base,
+      title: getLang() === "zh" ? "桌面便签" : "Quick Note",
+      body:
+        getLang() === "zh"
+          ? "- [ ] 今日待办事项\n- [x] 已完成任务"
+          : "- [ ] Today's focus\n- [x] Shipped",
+      align: "left",
+      font_size: "md",
+    };
+  }
+  if (item.type === "photo") {
+    return { ...base, photo_dir: "", interval_sec: 15, fit: "cover", shuffle: false };
+  }
+  if (item.type === "notification_center") {
+    return { ...base, max_items: 15 };
+  }
   return base;
 }
 
@@ -474,7 +505,18 @@ function addCardToPage(ctx, pageIdx, item, preferCell = null) {
 function renderPreviewInto(root, ctx) {
   const mount = root.querySelector("#cv-preview-mount");
   if (!mount || activeResizing) return;
-  const { draft, preview, pushItems, status, uiState, onMutate, toast, rerender } = ctx;
+  const {
+    draft,
+    preview,
+    pushItems,
+    notifications = [],
+    unreadNotifications = 0,
+    status,
+    uiState,
+    onMutate,
+    toast,
+    rerender,
+  } = ctx;
   const pages = draft.pages || [];
   const pageIdx = Math.min(uiState.canvasPageIdx || 0, Math.max(0, pages.length - 1));
   const page = pages[pageIdx];
@@ -493,6 +535,10 @@ function renderPreviewInto(root, ctx) {
     hist: preview?.history || null,
     audio: preview?.audio || null,
     weather: preview?.weather || null,
+    media: preview?.media || null,
+    frame: preview?.frame || null,
+    notifications,
+    unreadNotifications,
     pushItems: pushItems || [],
     thresholds: draft.thresholds,
     selectedCardId: uiState.selectedCardId || null,
@@ -503,7 +549,7 @@ function renderPreviewInto(root, ctx) {
     onClickEmptyCell: (x, y) => {
       openCatalogModal({
         categories: CARD_CATALOG,
-        initialCategory: uiState.catalogCat || "hardware",
+        initialCategory: uiState.catalogCat || "all",
         cardMinSize,
         onPick: (item, cat) => {
           uiState.catalogCat = cat;
@@ -846,6 +892,7 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
     const curFields = Array.isArray(card.fields) ? card.fields : meta.defaultFields;
     const curUnit = card.unit || meta.defaultUnit;
     const vols = snap?.disk_volumes || [];
+    const nics = snap?.net_interfaces || [];
 
     body = `
       <div>
@@ -923,10 +970,140 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
             </label>`
           : ""
       }
+      ${
+        meta.id === "net" && nics.length > 0
+          ? `<label class="field">
+              <span>${esc(t("monitor.netTarget"))}</span>
+              <select id="cv-net-target">
+                <option value="" ${!card.target ? "selected" : ""}>${esc(t("monitor.netAll"))}</option>
+                ${nics
+                  .map(
+                    (n) =>
+                      `<option value="${esc(n.id)}" ${card.target === n.id ? "selected" : ""}>${esc(n.label || n.id)}</option>`,
+                  )
+                  .join("")}
+              </select>
+            </label>`
+          : ""
+      }
       <label class="field">
         <span>${esc(t("monitor.customLabel"))}</span>
         <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" />
       </label>
+      ${accentsHTML}`;
+  } else if (card.type === "media") {
+    const showArt = card.show_art !== false;
+    body = `
+      <label class="field">
+        <span>${esc(t("monitor.customLabel"))}</span>
+        <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" placeholder="NOW PLAYING" />
+      </label>
+      <label class="switch-row">
+        <input type="checkbox" id="cv-media-art" ${showArt ? "checked" : ""} />
+        <span>${esc(t("canvas.mediaShowArt"))}</span>
+      </label>
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px">${esc(t("canvas.mediaTest"))}</div>
+        <div class="btn-group">
+          <button type="button" class="btn small" data-cv-media="prev">⏮</button>
+          <button type="button" class="btn small" data-cv-media="play_pause">⏯</button>
+          <button type="button" class="btn small" data-cv-media="next">⏭</button>
+        </div>
+      </div>
+      ${accentsHTML}`;
+  } else if (card.type === "pomodoro") {
+    body = `
+      <label class="field">
+        <span>${esc(t("monitor.customLabel"))}</span>
+        <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" placeholder="POMODORO" />
+      </label>
+      <div class="grid-2">
+        <label class="field">
+          <span>${esc(t("canvas.pomoFocus"))}</span>
+          <input type="number" id="cv-pomo-focus" min="1" max="180" value="${card.focus_min || 25}" />
+        </label>
+        <label class="field">
+          <span>${esc(t("canvas.pomoBreak"))}</span>
+          <input type="number" id="cv-pomo-break" min="1" max="60" value="${card.break_min || 5}" />
+        </label>
+      </div>
+      <div class="hint" style="margin:0">${esc(t("canvas.pomoHint"))}</div>
+      ${accentsHTML}`;
+  } else if (card.type === "note") {
+    const align = card.align || "left";
+    const fontSize = card.font_size || "md";
+    body = `
+      <label class="field">
+        <span>${esc(t("monitor.customLabel"))}</span>
+        <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" />
+      </label>
+      <label class="field">
+        <span>${esc(t("canvas.noteBody"))}</span>
+        <textarea id="cv-note-body" rows="4" maxlength="600" placeholder="${esc(t("canvas.notePlaceholder"))}">${esc(card.body || "")}</textarea>
+      </label>
+      <div class="row-between">
+        <span class="kpi-label">${esc(t("canvas.noteAlign"))}</span>
+        <div class="seg-control">
+          <button type="button" class="seg-btn ${align === "left" ? "active" : ""}" data-cv-align="left">${esc(t("canvas.align.left"))}</button>
+          <button type="button" class="seg-btn ${align === "center" ? "active" : ""}" data-cv-align="center">${esc(t("canvas.align.center"))}</button>
+        </div>
+      </div>
+      <div class="row-between">
+        <span class="kpi-label">${esc(t("canvas.noteFont"))}</span>
+        <div class="seg-control">
+          ${["sm", "md", "lg"]
+            .map(
+              (sz) =>
+                `<button type="button" class="seg-btn ${fontSize === sz ? "active" : ""}" data-cv-font="${sz}">${esc(t(`canvas.font.${sz}`))}</button>`,
+            )
+            .join("")}
+        </div>
+      </div>
+      ${accentsHTML}`;
+  } else if (card.type === "photo") {
+    const fit = card.fit || "cover";
+    body = `
+      <label class="field">
+        <span>${esc(t("canvas.photoDir"))}</span>
+        <input type="text" id="cv-photo-dir" value="${esc(card.photo_dir || "")}" placeholder="${esc(t("canvas.photoDirPlaceholder"))}" />
+      </label>
+      <div class="btn-group">
+        <button type="button" class="btn small" id="cv-photo-check">${esc(t("canvas.photoVerify"))}</button>
+        <span class="hint mono" id="cv-photo-status" style="margin:0;font-size:11.5px"></span>
+      </div>
+      <div class="grid-2">
+        <label class="field">
+          <span>${esc(t("canvas.photoInterval"))}</span>
+          <input type="number" id="cv-photo-interval" min="5" max="3600" value="${card.interval_sec || 15}" />
+        </label>
+        <div class="field">
+          <span>${esc(t("canvas.photoFit"))}</span>
+          <div class="seg-control">
+            <button type="button" class="seg-btn ${fit === "cover" ? "active" : ""}" data-cv-fit="cover">${esc(t("canvas.fit.cover"))}</button>
+            <button type="button" class="seg-btn ${fit === "contain" ? "active" : ""}" data-cv-fit="contain">${esc(t("canvas.fit.contain"))}</button>
+          </div>
+        </div>
+      </div>
+      <label class="switch-row">
+        <input type="checkbox" id="cv-photo-shuffle" ${card.shuffle ? "checked" : ""} />
+        <span>${esc(t("canvas.photoShuffle"))}</span>
+      </label>
+      ${accentsHTML}`;
+  } else if (card.type === "notification_center") {
+    body = `
+      <label class="field">
+        <span>${esc(t("monitor.customLabel"))}</span>
+        <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" placeholder="NOTIFICATIONS" />
+      </label>
+      <label class="field">
+        <span>${esc(t("canvas.notifyMaxItems"))}</span>
+        <input type="number" id="cv-notify-max" min="1" max="30" value="${card.max_items || 15}" />
+      </label>
+      <div class="btn-group">
+        <button type="button" class="btn small" id="cv-notify-test">${esc(t("notify.sendTest"))}</button>
+        <button type="button" class="btn small danger" id="cv-notify-clear">${esc(t("notify.clearAll"))}</button>
+      </div>
+      <div class="hint" style="margin:0">${esc(t("canvas.notifyHint"))}</div>
       ${accentsHTML}`;
   }
 
@@ -1093,7 +1270,7 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
   root.querySelector("#cv-open-catalog")?.addEventListener("click", () => {
     openCatalogModal({
       categories: CARD_CATALOG,
-      initialCategory: uiState.catalogCat || "hardware",
+      initialCategory: uiState.catalogCat || "all",
       cardMinSize,
       onPick: (item, cat) => {
         uiState.catalogCat = cat;
@@ -1468,5 +1645,127 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     updateCard((c) => {
       c.target = e.target.value;
     });
+  });
+
+  root.querySelector("#cv-net-target")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      c.target = e.target.value;
+    });
+  });
+
+  // v0.6.0 card inspector bindings
+  root.querySelector("#cv-media-art")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      c.show_art = e.target.checked;
+    });
+  });
+  root.querySelectorAll("[data-cv-media]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await api.controlMedia(btn.dataset.cvMedia);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  });
+  root.querySelector("#cv-pomo-focus")?.addEventListener("change", (e) => {
+    const v = Math.max(1, Math.min(180, Number(e.target.value) || 25));
+    updateCard((c) => {
+      c.focus_min = v;
+    });
+  });
+  root.querySelector("#cv-pomo-break")?.addEventListener("change", (e) => {
+    const v = Math.max(1, Math.min(60, Number(e.target.value) || 5));
+    updateCard((c) => {
+      c.break_min = v;
+    });
+  });
+  root.querySelector("#cv-note-body")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      c.body = e.target.value;
+    });
+  });
+  root.querySelectorAll("[data-cv-align]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      updateCard((c) => {
+        c.align = btn.dataset.cvAlign;
+      });
+    });
+  });
+  root.querySelectorAll("[data-cv-font]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      updateCard((c) => {
+        c.font_size = btn.dataset.cvFont;
+      });
+    });
+  });
+  root.querySelector("#cv-photo-dir")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      c.photo_dir = e.target.value.trim();
+    });
+  });
+  root.querySelector("#cv-photo-check")?.addEventListener("click", async () => {
+    const dir = root.querySelector("#cv-photo-dir")?.value.trim() || "";
+    const statusEl = root.querySelector("#cv-photo-status");
+    try {
+      const res = await api.checkPhotoDir(dir);
+      if (res.ok) {
+        const msg = t("canvas.photoFoundCount", { n: res.count });
+        if (statusEl) statusEl.textContent = msg;
+        toast(msg);
+      } else {
+        const msg = res.error || t("canvas.photoInvalidDir");
+        if (statusEl) statusEl.textContent = msg;
+        toast(msg, true);
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+  root.querySelector("#cv-photo-interval")?.addEventListener("change", (e) => {
+    const v = Math.max(5, Math.min(3600, Number(e.target.value) || 15));
+    updateCard((c) => {
+      c.interval_sec = v;
+    });
+  });
+  root.querySelectorAll("[data-cv-fit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      updateCard((c) => {
+        c.fit = btn.dataset.cvFit;
+      });
+    });
+  });
+  root.querySelector("#cv-photo-shuffle")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      c.shuffle = e.target.checked;
+    });
+  });
+  root.querySelector("#cv-notify-max")?.addEventListener("change", (e) => {
+    const v = Math.max(1, Math.min(30, Number(e.target.value) || 15));
+    updateCard((c) => {
+      c.max_items = v;
+    });
+  });
+  root.querySelector("#cv-notify-test")?.addEventListener("click", async () => {
+    try {
+      await api.sendNotification({
+        title: t("notify.sampleTitle"),
+        body: t("notify.sampleBody"),
+        source: "Console",
+        level: "info",
+      });
+      toast(t("notify.sentToast"));
+      await ctx.onRefresh?.();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+  root.querySelector("#cv-notify-clear")?.addEventListener("click", async () => {
+    try {
+      await api.clearNotifications({});
+      await ctx.onRefresh?.();
+    } catch (err) {
+      toast(err.message, true);
+    }
   });
 }

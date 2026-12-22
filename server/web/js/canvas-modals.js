@@ -98,28 +98,168 @@ export function openPresetModal({ presets, onSelect }) {
   });
 }
 
-export function openCatalogModal({
-  categories,
-  initialCategory = "hardware",
-  cardMinSize,
-  onPick,
-}) {
+function renderCatalogThumb(item) {
+  switch (item.key) {
+    case "metric_cpu":
+    case "metric_gpu": {
+      const col = item.key === "metric_gpu" ? "#a3e635" : "#34d399";
+      const lbl = item.key === "metric_gpu" ? "GPU" : "CPU";
+      const val = item.key === "metric_gpu" ? "58%" : "34%";
+      return `<div class="cat-thumb">
+        <div class="cat-th-row"><span class="cat-th-lbl">${lbl}</span><span class="cat-th-pill">64°C</span></div>
+        <div class="cat-th-val" style="color:${col}">${val}</div>
+        <svg class="cat-th-svg" viewBox="0 0 100 22" preserveAspectRatio="none">
+          <path d="M0,18 L18,14 L36,16 L54,8 L72,11 L100,6 L100,22 L0,22 Z" fill="${col}" opacity="0.22"/>
+          <path d="M0,18 L18,14 L36,16 L54,8 L72,11 L100,6" fill="none" stroke="${col}" stroke-width="2"/>
+        </svg>
+      </div>`;
+    }
+    case "metric_ram":
+      return `<div class="cat-thumb cat-thumb-center">
+        <svg width="40" height="40" viewBox="0 0 40 40">
+          <circle cx="20" cy="20" r="14" fill="none" stroke="#1e293b" stroke-width="4" stroke-dasharray="66 24" transform="rotate(135 20 20)"/>
+          <circle cx="20" cy="20" r="14" fill="none" stroke="#a78bfa" stroke-width="4" stroke-linecap="round" stroke-dasharray="36 54" transform="rotate(135 20 20)"/>
+          <text x="20" y="23" text-anchor="middle" fill="#edf2f9" font-size="9" font-weight="700">48%</text>
+        </svg>
+      </div>`;
+    case "metric_storage_ram":
+      return `<div class="cat-thumb" style="justify-content:space-between">
+        <div class="cat-th-bar"><span style="width:52%;background:#a78bfa"></span></div>
+        <div class="cat-th-bar"><span style="width:38%;background:#a3e635"></span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px">
+          <div class="cat-th-bar"><span style="width:68%;background:#94a3b8"></span></div>
+          <div class="cat-th-bar"><span style="width:42%;background:#94a3b8"></span></div>
+          <div class="cat-th-bar"><span style="width:24%;background:#94a3b8"></span></div>
+        </div>
+      </div>`;
+    case "metric_net":
+      return `<div class="cat-thumb">
+        <div class="cat-th-row"><span style="color:#38bdf8;font-weight:700;font-size:10px">↑ 1.8M</span><span style="color:#f59e0b;font-weight:700;font-size:10px">↓ 12M</span></div>
+        <svg class="cat-th-svg" viewBox="0 0 100 24" preserveAspectRatio="none">
+          <path d="M0,20 L25,16 L50,18 L75,10 L100,12" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+          <path d="M0,18 L25,10 L50,14 L75,5 L100,8" fill="none" stroke="#f59e0b" stroke-width="1.8"/>
+        </svg>
+      </div>`;
+    case "metric_disk":
+      return `<div class="cat-thumb" style="justify-content:space-between">
+        <div class="cat-th-row"><span class="cat-th-lbl">DISK C:</span><span class="cat-th-pill">340/500G</span></div>
+        <div class="cat-th-val">68%</div>
+        <div class="cat-th-bar"><span style="width:68%;background:#94a3b8"></span></div>
+      </div>`;
+    case "stats_quad":
+      return `<div class="cat-thumb" style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
+        <span class="cat-th-quad" style="border-left:2px solid #34d399">CPU <b>34%</b></span>
+        <span class="cat-th-quad" style="border-left:2px solid #a3e635">GPU <b>58%</b></span>
+        <span class="cat-th-quad" style="border-left:2px solid #a78bfa">RAM <b>44%</b></span>
+        <span class="cat-th-quad" style="border-left:2px solid #38bdf8">NET <b>12M</b></span>
+      </div>`;
+    case "host":
+      return `<div class="cat-thumb" style="justify-content:space-between">
+        <div class="cat-th-row"><span class="cat-th-lbl">HOST</span><span class="cat-th-pill">WIN</span></div>
+        <div style="font-size:11px;font-weight:700;color:#edf2f9">WORKSTATION</div>
+        <div class="cat-th-lbl">UP 2d 6h · RAM 44%</div>
+      </div>`;
+    case "clock":
+      return `<div class="cat-thumb cat-thumb-center">
+        <div style="font-size:18px;font-weight:300;letter-spacing:1px;color:#edf2f9;line-height:1">20<span style="opacity:.5">:</span>36</div>
+        <div class="cat-th-lbl" style="margin-top:3px">12月22日 · ☀ 24°C</div>
+      </div>`;
+    case "weather":
+      return `<div class="cat-thumb cat-thumb-center">
+        <div style="display:flex;align-items:center;gap:6px">
+          <span style="color:#fbbf24;font-size:16px">☀</span>
+          <span style="font-size:16px;font-weight:700;color:#edf2f9">24°C</span>
+        </div>
+        <div class="cat-th-lbl">19° / 28° · Clear</div>
+      </div>`;
+    case "pomodoro":
+      return `<div class="cat-thumb cat-thumb-center">
+        <div style="display:flex;align-items:center;gap:8px">
+          <span style="display:inline-block;width:24px;height:24px;border-radius:999px;border:3px solid #f43f5e;border-top-color:#1e293b"></span>
+          <div>
+            <div style="font-size:13px;font-weight:700;color:#edf2f9;line-height:1">25:00</div>
+            <div class="cat-th-lbl" style="color:#fb7185">FOCUS</div>
+          </div>
+        </div>
+      </div>`;
+    case "note":
+      return `<div class="cat-thumb" style="justify-content:center;gap:3px">
+        <div class="cat-th-lbl" style="color:#38bdf8">NOTE</div>
+        <div style="font-size:9.5px;color:#edf2f9">☐ Ship ondee v0.6.0</div>
+        <div style="font-size:9.5px;color:#94a3b8;text-decoration:line-through">☑ Polish LX04 cards</div>
+      </div>`;
+    case "photo":
+      return `<div class="cat-thumb cat-thumb-photo">
+        <svg viewBox="0 0 120 48" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;display:block;border-radius:6px">
+          <defs><linearGradient id="catSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1e3a5f"/><stop offset="100%" stop-color="#f59e0b" stop-opacity=".45"/></linearGradient></defs>
+          <rect width="120" height="48" fill="url(#catSky)"/>
+          <circle cx="90" cy="14" r="6" fill="#fbbf24"/>
+          <path d="M0,48 L34,22 L64,40 L88,26 L120,48 Z" fill="#0f172a" opacity=".88"/>
+        </svg>
+      </div>`;
+    case "media":
+      return `<div class="cat-thumb" style="justify-content:space-between">
+        <div style="display:flex;align-items:center;gap:6px">
+          <span style="width:20px;height:20px;border-radius:4px;background:linear-gradient(135deg,#38bdf8,#a78bfa);flex-shrink:0"></span>
+          <div style="min-width:0;flex:1">
+            <div style="font-size:10px;font-weight:700;color:#edf2f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Midnight City</div>
+            <div class="cat-th-lbl">M83</div>
+          </div>
+        </div>
+        <div class="cat-th-bar"><span style="width:55%;background:#38bdf8"></span></div>
+        <div style="display:flex;justify-content:center;gap:10px;font-size:9px;color:#cbd5e1"><span>⏮</span><span>⏸</span><span>⏭</span></div>
+      </div>`;
+    case "volume":
+      return `<div class="cat-thumb" style="justify-content:space-between">
+        <div class="cat-th-row"><span class="cat-th-lbl">VOLUME</span><span style="font-size:10px;font-weight:700;color:#edf2f9">65%</span></div>
+        <div class="cat-th-bar"><span style="width:65%;background:#38bdf8"></span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px">
+          <span class="cat-th-btn">−</span><span class="cat-th-btn">🔇</span><span class="cat-th-btn">+</span>
+        </div>
+      </div>`;
+    case "action_tile":
+      return `<div class="cat-thumb cat-thumb-center">
+        <span style="width:22px;height:22px;border-radius:6px;background:#1e3a5f;border:1px solid #38bdf8;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#7dd3fc">VS</span>
+        <div class="cat-th-lbl" style="margin-top:3px;color:#edf2f9">VS Code</div>
+      </div>`;
+    case "action_grid":
+      return `<div class="cat-thumb" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;align-items:center">
+        <span class="cat-th-btn">A</span><span class="cat-th-btn">B</span><span class="cat-th-btn">C</span>
+        <span class="cat-th-btn">D</span><span class="cat-th-btn">E</span><span class="cat-th-btn">F</span>
+      </div>`;
+    case "notification_center":
+      return `<div class="cat-thumb" style="justify-content:space-between">
+        <div class="cat-th-row"><span class="cat-th-lbl">ALERTS</span><span class="cat-th-pill" style="color:#38bdf8">2</span></div>
+        <div style="font-size:9px;color:#edf2f9">● Build Passed · 2m</div>
+        <div style="font-size:9px;color:#94a3b8">○ Backup Done · 1h</div>
+      </div>`;
+    default:
+      return `<div class="cat-thumb cat-thumb-center">
+        <span class="cat-th-pill">POST /api/push/{id}</span>
+        <div class="cat-th-lbl" style="margin-top:4px">Custom Widget</div>
+      </div>`;
+  }
+}
+
+export function openCatalogModal({ categories, initialCategory = "all", cardMinSize, onPick }) {
   const { backdrop, close } = createModalShell("ondee-catalog-modal");
-  let activeCat = initialCategory;
+  const allItems = categories.flatMap((g) => g.items);
+  const tabs = [{ category: "all", items: allItems }, ...categories];
+  let activeCat = tabs.some((g) => g.category === initialCategory) ? initialCategory : "all";
 
   const render = () => {
-    const grp = categories.find((g) => g.category === activeCat) || categories[0];
+    const grp = tabs.find((g) => g.category === activeCat) || tabs[0];
     backdrop.innerHTML = `
-      <div class="modal-card modal-wide stack" role="dialog" aria-modal="true">
+      <div class="modal-card modal-wide stack" role="dialog" aria-modal="true" style="max-width:740px">
         <div class="card-head" style="margin-bottom:0">
           <h2>${esc(t("canvas.addCardModalTitle"))}</h2>
           <button type="button" class="btn small ghost" id="cm-close">${esc(t("common.close"))}</button>
         </div>
-        <div class="seg-control">
-          ${categories
+        <div class="seg-control" style="flex-wrap:wrap">
+          ${tabs
             .map(
               (g) =>
-                `<button type="button" class="seg-btn ${g.category === activeCat ? "active" : ""}" data-cm-cat="${g.category}">${esc(t(`canvas.cat.${g.category}`))}</button>`,
+                `<button type="button" class="seg-btn ${g.category === activeCat ? "active" : ""}" data-cm-cat="${g.category}">${esc(t(`canvas.cat.${g.category}`))} <span class="mono" style="opacity:.7">(${g.items.length})</span></button>`,
             )
             .join("")}
         </div>
@@ -127,11 +267,16 @@ export function openCatalogModal({
           ${grp.items
             .map((item) => {
               const { minW, minH } = cardMinSize(item.type, item.style || "");
+              const sizeLabel =
+                item.w === minW && item.h === minH
+                  ? `${item.w}×${item.h}`
+                  : `${item.w}×${item.h} · min ${minW}×${minH}`;
               return `
                 <button type="button" class="catalog-modal-item" data-cm-item="${esc(item.key)}">
-                  <div class="row-between" style="width:100%">
+                  ${renderCatalogThumb(item)}
+                  <div class="row-between" style="width:100%;margin-top:2px">
                     <span class="home-pick-title">${esc(t(`canvas.item.${item.key}`))}</span>
-                    <span class="badge small mono">${minW}×${minH}</span>
+                    <span class="badge small mono">${sizeLabel}</span>
                   </div>
                   <span class="home-pick-desc">${esc(t(`canvas.itemDesc.${item.key}`))}</span>
                 </button>`;
@@ -150,14 +295,7 @@ export function openCatalogModal({
     backdrop.querySelectorAll("[data-cm-item]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.dataset.cmItem;
-        let hit = null;
-        for (const c of categories) {
-          const found = c.items.find((x) => x.key === key);
-          if (found) {
-            hit = found;
-            break;
-          }
-        }
+        const hit = allItems.find((x) => x.key === key);
         close();
         if (hit) onPick(hit, activeCat);
       });

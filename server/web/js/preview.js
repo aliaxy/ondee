@@ -924,13 +924,19 @@ export function cardMinSize(cardType, style = "") {
     case "host":
     case "clock":
     case "weather":
+    case "pomodoro":
+    case "photo":
       return { minW: 3, minH: 2 };
     case "volume":
+    case "media":
       return { minW: 4, minH: 1 };
+    case "notification_center":
+      return { minW: 4, minH: 2 };
     case "action_tile":
       return { minW: 2, minH: 1 };
     case "action_grid":
     case "push":
+    case "note":
       return { minW: 3, minH: 1 };
     default:
       return { minW: 3, minH: 1 };
@@ -1209,13 +1215,23 @@ function renderCanvasCardInner(c, ctx) {
 
   if (c.type === "stats_quad") {
     const metrics = c.metrics?.length ? c.metrics : ["cpu", "gpu", "ram", "net"];
+    const semColors = {
+      cpu: "#34d399",
+      gpu: "#a3e635",
+      ram: "#a78bfa",
+      net: "#38bdf8",
+      disk: "#94a3b8",
+      battery: "#34d399",
+      uptime: "#94a3b8",
+    };
     const tiles = metrics
       .slice(0, 4)
       .map((m) => {
         const tile = synthesizeQuadTile(m, snap, thresholds);
+        const stripe = semColors[m] || "#38bdf8";
         return `
-          <div class="lx04-quad-item">
-            <span class="lx04-quad-lbl">${escapeHTML(tile.label)}</span>
+          <div class="lx04-quad-item ${isNarrow ? "stacked" : ""}" style="border-left:2.5px solid ${stripe}">
+            <span class="lx04-quad-lbl" style="color:${stripe}">${escapeHTML(tile.label)}</span>
             <span class="lx04-quad-val mono ${escapeHTML(tile.level)}">${escapeHTML(tile.value)}</span>
           </div>`;
       })
@@ -1373,6 +1389,137 @@ function renderCanvasCardInner(c, ctx) {
     };
   }
 
+  if (c.type === "media") {
+    const ms = ctx.media;
+    const avail = Boolean(ms?.available);
+    const title = avail ? ms.title : t("canvas.mediaIdle");
+    const artist = avail ? ms.artist || ms.app || "" : t("canvas.mediaControlsOnly");
+    const showArt = c.show_art !== false;
+    const artHTML =
+      showArt && avail && ms.art
+        ? `<img class="lx04-media-art" src="/api/console/media/art/${encodeURIComponent(ms.art)}.jpg" alt="" />`
+        : showArt
+          ? `<div class="lx04-media-art placeholder">♪</div>`
+          : "";
+    const pct =
+      avail && ms.duration_ms > 0
+        ? Math.min(100, Math.max(0, Math.round((ms.position_ms / ms.duration_ms) * 100)))
+        : 0;
+    const barCol = accent || "#38bdf8";
+    if (isShort) {
+      return {
+        extraCls: "compact-row",
+        html: `
+          <div class="lx04-media-strip">
+            <div class="lx04-media-strip-info">
+              <div class="lx04-media-title">${escapeHTML(title)}</div>
+              <div class="lx04-bar" style="height:3px;margin-top:3px"><div class="lx04-bar-fill" style="width:${pct}%;background:${barCol}"></div></div>
+            </div>
+            <div class="lx04-media-btns compact">
+              <span>⏮</span><span>${avail && ms.playing ? "⏸" : "▶"}</span><span>⏭</span>
+            </div>
+          </div>`,
+      };
+    }
+    return {
+      extraCls: "",
+      html: `
+        <div class="lx04-media-top">
+          ${artHTML}
+          <div class="lx04-media-meta">
+            <div class="lx04-media-title">${escapeHTML(title)}</div>
+            <div class="lx04-media-artist">${escapeHTML(artist)}</div>
+          </div>
+        </div>
+        <div class="lx04-bar" style="height:4px;margin:5px 0"><div class="lx04-bar-fill" style="width:${pct}%;background:${barCol}"></div></div>
+        <div class="lx04-media-btns"><span>⏮</span><span>${avail && ms.playing ? "⏸" : "▶"}</span><span>⏭</span></div>`,
+    };
+  }
+
+  if (c.type === "pomodoro") {
+    const focus = c.focus_min || 25;
+    const col = accent || "#f43f5e";
+    return {
+      extraCls: "",
+      html: `
+        <div class="lx04-head">
+          <span>${escapeHTML(c.title || "POMODORO")}</span>
+          <span class="lx04-pomo-pill" style="color:${col}">FOCUS</span>
+        </div>
+        <div class="lx04-pomo-time mono">${String(focus).padStart(2, "0")}:00</div>
+        <div class="lx04-pomo-btns">
+          <span class="lx04-pomo-btn" style="border-color:${col}">▶</span>
+          <span class="lx04-pomo-btn">↺</span>
+        </div>`,
+    };
+  }
+
+  if (c.type === "note") {
+    const align = c.align === "center" ? "center" : "left";
+    const fontCls = c.font_size === "lg" ? "sz-lg" : c.font_size === "sm" ? "sz-sm" : "sz-md";
+    const lines = String(c.body || "")
+      .split("\n")
+      .filter((l) => l.length > 0)
+      .slice(0, isShort ? 2 : 6)
+      .map((line) => {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ")) {
+          return `<div class="lx04-note-line done">☑ ${escapeHTML(trimmed.slice(6))}</div>`;
+        }
+        if (trimmed.startsWith("- [ ] ")) {
+          return `<div class="lx04-note-line">☐ ${escapeHTML(trimmed.slice(6))}</div>`;
+        }
+        return `<div class="lx04-note-line">${escapeHTML(line)}</div>`;
+      })
+      .join("");
+    return {
+      extraCls: "",
+      html: `
+        ${c.title ? `<div class="lx04-head"><span style="${accent ? `color:${accent}` : ""}">${escapeHTML(c.title)}</span></div>` : ""}
+        <div class="lx04-note-body ${fontCls}" style="text-align:${align}">${lines || `<span class="lx04-sub">—</span>`}</div>`,
+    };
+  }
+
+  if (c.type === "photo") {
+    const frameWidgets = (ctx.frame?.pages || []).flatMap((p) => p.widgets || []);
+    const liveW = frameWidgets.find((w) => w.id === c.id && w.kind === "photo");
+    const firstHash = liveW?.photo?.items?.[0]?.hash || "";
+    const fit = c.fit === "contain" ? "contain" : "cover";
+    if (firstHash) {
+      return {
+        extraCls: "lx04-photo-card",
+        html: `<img class="lx04-photo-img" style="object-fit:${fit}" src="/api/console/photos/${encodeURIComponent(firstHash)}.jpg" alt="" />`,
+      };
+    }
+    return {
+      extraCls: "lx04-photo-card",
+      html: `<div class="lx04-photo-empty"><span>🖼</span><span>${escapeHTML(c.photo_dir ? t("canvas.photoEmptyHint") : t("canvas.photoNoDir"))}</span></div>`,
+    };
+  }
+
+  if (c.type === "notification_center") {
+    const list = (ctx.notifications || []).slice(0, Math.min(c.max_items || 15, 4));
+    const unread = ctx.unreadNotifications || 0;
+    const rows = list
+      .map(
+        (n) => `
+          <div class="lx04-nf-row ${n.read ? "read" : ""}">
+            <span class="lx04-nf-dot ${escapeHTML(n.level || "info")}"></span>
+            <span class="lx04-nf-title">${escapeHTML(n.title)}</span>
+          </div>`,
+      )
+      .join("");
+    return {
+      extraCls: "",
+      html: `
+        <div class="lx04-head">
+          <span>${escapeHTML(c.title || "NOTIFICATIONS")}</span>
+          <span class="lx04-meta mono">${unread > 0 ? `${unread}` : "0"} · Clear</span>
+        </div>
+        <div class="lx04-nf-list">${rows || `<div class="lx04-sub" style="margin:auto">${escapeHTML(t("notify.emptyShort"))}</div>`}</div>`,
+    };
+  }
+
   return { extraCls: "", html: "" };
 }
 
@@ -1390,6 +1537,10 @@ export function renderCanvasPreview(container, opts) {
     hist,
     audio,
     weather,
+    media,
+    frame,
+    notifications,
+    unreadNotifications = 0,
     pushItems,
     thresholds,
     selectedCardId,
@@ -1423,6 +1574,10 @@ export function renderCanvasPreview(container, opts) {
     hist,
     audio,
     weather,
+    media,
+    frame,
+    notifications,
+    unreadNotifications,
     pushItems,
     thresholds,
   };
@@ -1455,6 +1610,12 @@ export function renderCanvasPreview(container, opts) {
     }
   }
 
+  const hasNotifCard = cards.some((c) => c.type === "notification_center");
+  const unreadPill =
+    unreadNotifications > 0 && !hasNotifCard
+      ? `<span class="lx04-chrome-unread mono">${unreadNotifications}</span>`
+      : "";
+
   container.innerHTML = `
     <div class="cv-scale-wrap">
       <div class="lx04-bezel exact-dp device-${escapeHTML(deviceMode)}">
@@ -1462,7 +1623,10 @@ export function renderCanvasPreview(container, opts) {
           <div class="lx04-chrome-bar">
             <span class="lx04-chrome-host"><span class="lx04-pill-dot"></span><span>${escapeHTML(hostName || "ondee")}</span></span>
             <div class="lx04-dots">${dots}</div>
-            <span class="lx04-chrome-moon" title="Standby">${renderSystemIconSVG("display_off", 12)}</span>
+            <div style="display:flex;align-items:center;gap:4px">
+              ${unreadPill}
+              <span class="lx04-chrome-moon" title="Standby">${renderSystemIconSVG("display_off", 12)}</span>
+            </div>
           </div>
           <div class="lx04-canvas-grid ${isPortrait ? "portrait" : ""}" style="--cv-cols:${cols};--cv-rows:${rows}">
             ${guideCells.join("")}

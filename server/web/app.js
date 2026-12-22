@@ -16,13 +16,15 @@ const state = {
   pending: [],
   devices: [],
   pushItems: [],
+  notifications: [],
+  unreadNotifications: 0,
   preview: null,
   themePref: localStorage.getItem("ondee_theme") || "dark",
   uiState: {
     canvasPageIdx: 0,
     selectedCardId: null,
     deviceMode: "lx04",
-    catalogCat: "hardware",
+    catalogCat: "all",
     integrationsTab: "actions",
     logLines: 200,
     diagnostics: null,
@@ -129,8 +131,9 @@ function updateSidebarChrome() {
   el.navPending.hidden = state.pending.length === 0;
   el.navPending.textContent = String(state.pending.length);
   if (el.navPush) {
-    el.navPush.hidden = state.pushItems.length === 0;
-    el.navPush.textContent = String(state.pushItems.length);
+    const feedCount = state.pushItems.length + state.unreadNotifications;
+    el.navPush.hidden = feedCount === 0;
+    el.navPush.textContent = String(feedCount);
   }
   if (el.navCanvasDirty) el.navCanvasDirty.hidden = !isCanvasDirty();
   if (el.navIntegrationsDirty) el.navIntegrationsDirty.hidden = !isActionsDirty();
@@ -221,12 +224,13 @@ async function loadDiagnosticsAndLogs() {
 
 async function refreshServerState(preserveDraft = true) {
   try {
-    const [status, cfg, pending, devices, pushItems] = await Promise.all([
+    const [status, cfg, pending, devices, pushItems, notifData] = await Promise.all([
       api.status(),
       api.getConfig(),
       api.pairing(),
       api.devices(),
       api.listPush(),
+      api.listNotifications().catch(() => ({ notifications: [], unread_count: 0 })),
     ]);
     const hadDirty = isCanvasDirty() || isActionsDirty();
     state.status = status;
@@ -237,6 +241,8 @@ async function refreshServerState(preserveDraft = true) {
     state.pending = pending || [];
     state.devices = devices || [];
     state.pushItems = pushItems || [];
+    state.notifications = notifData?.notifications || [];
+    state.unreadNotifications = notifData?.unread_count || 0;
 
     if (!localStorage.getItem("ondee_lang") && cfg.ui?.lang) {
       setLang(cfg.ui.lang);
@@ -306,10 +312,13 @@ function buildCanvasCtx() {
     dirty: isCanvasDirty(),
     preview: state.preview,
     pushItems: state.pushItems,
+    notifications: state.notifications,
+    unreadNotifications: state.unreadNotifications,
     status: state.status,
     uiState: state.uiState,
     toast,
     rerender: renderActivePage,
+    onRefresh: () => refreshServerState(true),
     onMutate: (fn) => {
       fn(state.draftConfig);
       updateSidebarChrome();
@@ -350,8 +359,10 @@ function renderActivePage() {
     case "integrations":
       renderIntegrations(el.workspace, {
         draft: state.draftConfig,
-        dirty: isActionsDirty(),
+        dirty: isActionsDirty() || isCanvasDirty(),
         pushItems: state.pushItems,
+        notifications: state.notifications,
+        unreadNotifications: state.unreadNotifications,
         status: state.status,
         uiState: state.uiState,
         toast,
@@ -365,6 +376,7 @@ function renderActivePage() {
         onSave: () => saveDraftConfig(state.draftConfig),
         onRevert: () => {
           state.draftConfig.actions = deepClone(state.savedConfig.actions);
+          state.draftConfig.pages = deepClone(state.savedConfig.pages);
           updateSidebarChrome();
           renderActivePage();
         },

@@ -40,6 +40,32 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  controlMedia: (op) =>
+    requestJSON("/api/console/media/control", {
+      method: "POST",
+      body: JSON.stringify({ op }),
+    }),
+  checkPhotoDir: (dir) =>
+    requestJSON("/api/console/photos/check", {
+      method: "POST",
+      body: JSON.stringify({ dir }),
+    }),
+  listNotifications: () => requestJSON("/api/console/notifications"),
+  sendNotification: (payload) =>
+    requestJSON("/api/notify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  readNotifications: (payload) =>
+    requestJSON("/api/console/notifications/read", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  clearNotifications: (payload = {}) =>
+    requestJSON("/api/console/notifications/clear", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   setAutostart: (enabled) =>
     requestJSON("/api/console/autostart", { method: "PUT", body: JSON.stringify({ enabled }) }),
   diagnostics: () => requestJSON("/api/console/diagnostics"),
