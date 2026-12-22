@@ -1,5 +1,12 @@
-import { openActionModal } from "./action-modal.js";
+import { openActionPickerModal } from "./action-modal.js";
 import { api } from "./api.js";
+import {
+  openCatalogModal,
+  openPresetModal,
+  openRenamePageModal,
+  openThresholdsModal,
+  renderMiniWireframe,
+} from "./canvas-modals.js";
 import { getLang, t } from "./i18n.js";
 import {
   actionGridCapacity,
@@ -61,7 +68,6 @@ const CARD_CATALOG = [
 ];
 
 const PAGE_PRESETS = ["blank", "home", "monitor_2x2", "monitor_3x2", "launcher", "minimal_clock"];
-
 const DEVICE_MODES = ["lx04", "phone", "phone_portrait", "tablet"];
 
 let activeResizing = false;
@@ -103,11 +109,17 @@ function fitsOcc(occ, x, y, w, h) {
   return true;
 }
 
-function findFreeSlot(cards, prefW, prefH, minW, minH) {
+function findFreeSlot(cards, prefW, prefH, minW, minH, preferCell = null) {
   const occ = buildOcc(cards);
   const attempts = [[prefW, prefH]];
-  if (minW !== prefW || minH !== prefH) {
-    attempts.push([minW, minH]);
+  if (minW !== prefW || minH !== prefH) attempts.push([minW, minH]);
+
+  if (preferCell) {
+    for (const [w, h] of attempts) {
+      const cx = Math.max(0, Math.min(COLS - w, preferCell.x));
+      const cy = Math.max(0, Math.min(ROWS - h, preferCell.y));
+      if (fitsOcc(occ, cx, cy, w, h)) return { x: cx, y: cy, w, h };
+    }
   }
   for (const [w, h] of attempts) {
     for (let y = 0; y <= ROWS - h; y++) {
@@ -370,7 +382,6 @@ function buildPresetPage(preset, existingPages, actions) {
       ],
     };
   }
-  // home preset
   return {
     id,
     title,
@@ -436,13 +447,46 @@ function buildCardFromCatalog(item, page, slot, pushItems, actions) {
     };
   }
   if (item.type === "action_tile") {
-    const firstId = actions?.[0]?.id || "sys:lock_screen";
-    return { ...base, action_id: firstId };
+    return { ...base, action_id: actions?.[0]?.id || "sys:lock_screen" };
   }
   if (item.type === "push") {
     return { ...base, push_id: pushItems?.[0]?.id || "custom_card" };
   }
   return base;
+}
+
+function resolveActionDisplay(id, actions, systemActions) {
+  const saved = (actions || []).find((a) => a.id === id);
+  if (saved) return { id: saved.id, label: saved.label, icon: saved.icon || "" };
+  if (String(id).startsWith("sys:")) {
+    const target = id.slice(4);
+    const p = (systemActions || []).find((x) => x.target === target);
+    if (p) {
+      return {
+        id,
+        label: getLang() === "zh" ? p.label_zh : p.label,
+        icon: p.icon || id,
+      };
+    }
+  }
+  return { id, label: id, icon: "" };
+}
+
+function addCardToPage(ctx, pageIdx, item, preferCell = null) {
+  const { draft, pushItems, uiState, onMutate, toast } = ctx;
+  const curPage = draft.pages[pageIdx];
+  const { minW, minH } = cardMinSize(item.type, item.style || "");
+  const slot = findFreeSlot(curPage.cards, item.w, item.h, minW, minH, preferCell);
+  if (!slot) {
+    toast(t("canvas.noFreeSpace"), true);
+    return;
+  }
+  onMutate((d) => {
+    const p = d.pages[pageIdx];
+    const card = buildCardFromCatalog(item, p, slot, pushItems, d.actions);
+    p.cards.push(card);
+    uiState.selectedCardId = card.id;
+  });
 }
 
 function renderPreviewInto(root, ctx) {
@@ -473,6 +517,17 @@ function renderPreviewInto(root, ctx) {
     onSelectCard: (id) => {
       uiState.selectedCardId = id;
       rerender();
+    },
+    onClickEmptyCell: (x, y) => {
+      openCatalogModal({
+        categories: CARD_CATALOG,
+        initialCategory: uiState.catalogCat || "hardware",
+        cardMinSize,
+        onPick: (item, cat) => {
+          uiState.catalogCat = cat;
+          addCardToPage(ctx, pageIdx, item, { x, y });
+        },
+      });
     },
     onDropCard: (cardId, tx, ty, targetCardId) => {
       onMutate((d) => {
@@ -509,19 +564,7 @@ export function patchCanvasPreview(root, ctx) {
 }
 
 export function renderCanvas(root, ctx) {
-  const {
-    draft,
-    dirty,
-    preview,
-    pushItems,
-    status,
-    uiState,
-    onMutate,
-    onSave,
-    onRevert,
-    toast,
-    rerender,
-  } = ctx;
+  const { draft, dirty, preview, pushItems, status, uiState } = ctx;
   if (!Array.isArray(draft.pages) || draft.pages.length === 0) {
     draft.pages = [buildPresetPage("home", [], draft.actions)];
   }
@@ -532,78 +575,35 @@ export function renderCanvas(root, ctx) {
 
   const selectedCard =
     (page.cards || []).find((c) => c.id === uiState.selectedCardId) || page.cards?.[0] || null;
-  if (selectedCard) {
-    uiState.selectedCardId = selectedCard.id;
-  } else {
-    uiState.selectedCardId = null;
-  }
+  uiState.selectedCardId = selectedCard ? selectedCard.id : null;
 
   const deviceMode = uiState.deviceMode || "lx04";
-  const catalogCat = uiState.catalogCat || "hardware";
-  const showPresetMenu = Boolean(uiState.showPresetMenu);
   const snap = preview?.snapshot || null;
   const sysPresets = status?.system_actions || [];
 
-  const pageTabsHTML = pages
+  const railItemsHTML = pages
     .map(
       (p, i) => `
-        <button type="button" class="page-tab ${i === pageIdx ? "active" : ""}" data-cv-page="${i}">
-          ${esc(p.title || p.id)}
-        </button>`,
+      <div class="rail-page-item ${i === pageIdx ? "active" : ""}" draggable="true" data-rail-page="${i}">
+        <div class="rail-thumb-wrap" data-select-page="${i}">
+          ${renderMiniWireframe(p.cards)}
+          <div class="rail-page-meta">
+            <span class="rail-page-num mono">${i + 1}</span>
+            <span class="rail-page-name">${esc(p.title || p.id)}</span>
+          </div>
+        </div>
+        <button type="button" class="rail-more-btn" data-page-menu="${i}" title="More">⋯</button>
+      </div>`,
     )
     .join("");
-
-  const presetMenuHTML = showPresetMenu
-    ? `
-      <div class="preset-popover">
-        <div class="kpi-label" style="margin-bottom:6px">${esc(t("canvas.choosePreset"))}</div>
-        <div class="preset-grid">
-          ${PAGE_PRESETS.map(
-            (pk) => `
-            <button type="button" class="home-pick-item" data-add-preset="${pk}">
-              <span class="home-pick-title">${esc(t(`canvas.preset.${pk}`))}</span>
-              <span class="home-pick-desc">${esc(t(`canvas.presetDesc.${pk}`))}</span>
-            </button>`,
-          ).join("")}
-        </div>
-      </div>`
-    : "";
 
   const deviceBtnsHTML = DEVICE_MODES.map(
     (m) =>
       `<button type="button" class="seg-btn ${deviceMode === m ? "active" : ""}" data-dev-mode="${m}">${esc(t(`canvas.device.${m}`))}</button>`,
   ).join("");
 
-  const activeCatGroup = CARD_CATALOG.find((g) => g.category === catalogCat) || CARD_CATALOG[0];
-  const catalogHTML = `
-    <div class="catalog-bar card">
-      <div class="row-between">
-        <div class="seg-control">
-          ${CARD_CATALOG.map(
-            (g) =>
-              `<button type="button" class="seg-btn ${g.category === catalogCat ? "active" : ""}" data-cat="${g.category}">${esc(t(`canvas.cat.${g.category}`))}</button>`,
-          ).join("")}
-        </div>
-        <span class="hint" style="margin:0">${esc(t("canvas.catalogHint"))}</span>
-      </div>
-      <div class="catalog-chips">
-        ${activeCatGroup.items
-          .map((item) => {
-            const { minW, minH } = cardMinSize(item.type, item.style || "");
-            return `
-              <button type="button" class="catalog-chip" data-add-catalog="${esc(item.key)}">
-                <span class="catalog-chip-plus">+</span>
-                <span>${esc(t(`canvas.item.${item.key}`))}</span>
-                <span class="mono catalog-chip-min">${minW}×${minH}</span>
-              </button>`;
-          })
-          .join("")}
-      </div>
-    </div>`;
-
   const inspectorHTML = buildInspectorHTML({
     card: selectedCard,
-    page,
     draft,
     snap,
     sysPresets,
@@ -611,92 +611,52 @@ export function renderCanvas(root, ctx) {
     preview,
   });
 
-  const th = draft.thresholds || {
-    cpu: { warn: 75, crit: 90 },
-    gpu: { warn: 75, crit: 90 },
-    ram: { warn: 80, crit: 92 },
-  };
-
   root.innerHTML = `
-    <div class="save-bar">
-      <div class="btn-group">
-        <span class="badge ${dirty ? "warn" : "ok"}">${esc(dirty ? t("common.unsaved") : `${pages.length} ${t("canvas.pagesCount")}`)}</span>
-        ${status?.migrated_from_legacy ? `<span class="badge accent">${esc(t("canvas.migratedHint"))}</span>` : ""}
-        <span class="hint" style="margin:0">${esc(t("canvas.editorHint"))}</span>
-      </div>
-      <div class="btn-group">
-        <button type="button" class="btn small" id="cv-revert" ${dirty ? "" : "disabled"}>${esc(t("common.revert"))}</button>
-        <button type="button" class="btn small primary" id="cv-save" ${dirty ? "" : "disabled"}>${esc(t("common.savePush"))}</button>
-      </div>
-    </div>
+    ${
+      status?.migrated_from_legacy
+        ? `<div class="alert-banner" style="padding:9px 14px">
+             <span style="font-size:12.5px">${esc(t("canvas.migratedHint"))}</span>
+             <button type="button" class="btn small primary" id="cv-save-migrated">${esc(t("common.savePush"))}</button>
+           </div>`
+        : ""
+    }
 
-    ${catalogHTML}
-
-    <div class="monitor-editor">
-      <section class="card stack" style="gap:12px">
-        <div class="row-between">
-          <div class="page-tabs">
-            ${pageTabsHTML}
-            ${
-              pages.length < MAX_PAGES
-                ? `<button type="button" class="btn small primary" id="cv-toggle-preset">${esc(t("monitor.addPage"))}</button>`
-                : ""
-            }
-          </div>
-          <div class="seg-control">${deviceBtnsHTML}</div>
+    <div class="studio-shell">
+      <aside class="studio-rail card">
+        <div class="rail-head">
+          <span class="kpi-label">${esc(t("canvas.pagesRail"))}</span>
+          <span class="badge small mono">${pages.length}/${MAX_PAGES}</span>
         </div>
+        <div class="rail-list">${railItemsHTML}</div>
+        <button type="button" class="btn small primary rail-add-btn" id="cv-open-preset" ${pages.length >= MAX_PAGES ? "disabled" : ""}>
+          ${esc(t("monitor.addPage"))}
+        </button>
+      </aside>
 
-        ${presetMenuHTML}
-
-        <div class="row-between">
-          <div class="btn-group" style="flex:1;min-width:180px">
-            <input type="text" id="cv-page-title" value="${esc(page.title || "")}" maxlength="24" placeholder="${esc(t("monitor.pageTitle"))}" style="max-width:180px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 9px;font-size:13px" />
-            <button type="button" class="btn small" id="cv-page-left" ${pageIdx === 0 ? "disabled" : ""} title="Move left">◀</button>
-            <button type="button" class="btn small" id="cv-page-right" ${pageIdx >= pages.length - 1 ? "disabled" : ""} title="Move right">▶</button>
-            ${
-              pages.length < MAX_PAGES
-                ? `<button type="button" class="btn small" id="cv-page-dup">${esc(t("canvas.dupPage"))}</button>`
-                : ""
-            }
+      <section class="studio-center card">
+        <div class="studio-toolbar">
+          <div class="btn-group">
+            <div class="seg-control">${deviceBtnsHTML}</div>
+            <button type="button" class="btn small primary" id="cv-open-catalog">+ ${esc(t("home.addCard"))}</button>
+            <button type="button" class="btn small" id="cv-open-thresholds" title="${esc(t("monitor.thresholds"))}">⚙ ${esc(t("monitor.thresholds"))}</button>
           </div>
-          ${
-            pages.length > 1
-              ? `<button type="button" class="btn small danger" id="cv-page-del">${esc(t("monitor.deletePage"))}</button>`
-              : ""
-          }
+          <div class="btn-group">
+            ${dirty ? `<span class="badge warn">${esc(t("common.unsaved"))}</span>` : ""}
+            <button type="button" class="btn small" id="cv-revert" ${dirty ? "" : "disabled"}>${esc(t("common.revert"))}</button>
+            <button type="button" class="btn small primary" id="cv-save" ${dirty ? "" : "disabled"}>${esc(t("common.savePush"))}</button>
+          </div>
         </div>
 
         <div id="cv-preview-mount" class="cv-stage"></div>
 
-        <details class="cv-thresholds">
-          <summary>${esc(t("monitor.thresholds"))} (CPU / GPU / RAM)</summary>
-          <p class="hint" style="margin:6px 0 10px">${esc(t("monitor.thresholdsHint"))}</p>
-          <div class="threshold-grid">
-            ${["cpu", "gpu", "ram"]
-              .map(
-                (k) => `
-                <div class="kpi-card">
-                  <div class="kpi-label">${k.toUpperCase()}</div>
-                  <div class="grid-2" style="margin-top:6px">
-                    <label class="field">
-                      <span>${esc(t("monitor.warn"))}</span>
-                      <input type="number" min="1" max="99" data-th="${k}.warn" value="${esc(th[k]?.warn ?? 75)}" />
-                    </label>
-                    <label class="field">
-                      <span>${esc(t("monitor.crit"))}</span>
-                      <input type="number" min="2" max="100" data-th="${k}.crit" value="${esc(th[k]?.crit ?? 90)}" />
-                    </label>
-                  </div>
-                </div>`,
-              )
-              .join("")}
-          </div>
-        </details>
+        <div class="studio-stage-foot">
+          <span class="hint" style="margin:0">${esc(t("canvas.editorHint"))}</span>
+        </div>
       </section>
 
-      <section class="card stack" style="gap:11px">
+      <aside class="studio-inspector card stack" style="gap:11px">
         ${inspectorHTML}
-      </section>
+      </aside>
     </div>
   `;
 
@@ -821,24 +781,33 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
       ${accentsHTML}`;
   } else if (card.type === "action_grid") {
     const curIds = card.action_ids || [];
-    const selectedSet = new Set(curIds);
     const density = card.density || "auto";
     const cap = actionGridCapacity(card.w, card.h, density);
     const overflowCount = Math.max(0, curIds.length - cap.capacity);
 
-    const sysChips = sysPresets
-      .map((p) => {
-        const id = `sys:${p.target}`;
-        const lbl = getLang() === "zh" ? p.label_zh : p.label;
-        return `<button type="button" class="field-chip ${selectedSet.has(id) ? "active" : ""}" data-cv-act="${esc(id)}">${renderSystemIconSVG(p.icon, 13)} ${esc(lbl)}</button>`;
-      })
-      .join("");
-    const savedChips = (draft.actions || [])
-      .map(
-        (a) =>
-          `<button type="button" class="field-chip ${selectedSet.has(a.id) ? "active" : ""}" data-cv-act="${esc(a.id)}">${esc(a.label)}</button>`,
-      )
-      .join("");
+    const boundListHTML =
+      curIds.length === 0
+        ? `<div class="hint" style="margin:0">${esc(t("canvas.bindActionsHint"))}</div>`
+        : curIds
+            .map((id, idx) => {
+              const info = resolveActionDisplay(id, draft.actions, sysPresets);
+              const isSys = String(info.icon).startsWith("sys:");
+              const ico = isSys
+                ? renderSystemIconSVG(info.icon, 14)
+                : info.icon
+                  ? `<img src="/api/console/icons/${encodeURIComponent(info.icon)}.png" alt="" />`
+                  : esc(info.label.slice(0, 2).toUpperCase());
+              return `
+                <div class="bound-act-row ${idx >= cap.capacity ? "overflow" : ""}" draggable="true" data-bound-idx="${idx}">
+                  <div class="row-main" style="gap:7px">
+                    <span class="bound-grip" aria-hidden="true">⋮⋮</span>
+                    <div class="app-thumb" style="width:22px;height:22px;border-radius:5px;background:#1e3a5f">${ico}</div>
+                    <span class="bound-act-lbl">${esc(info.label)}</span>
+                  </div>
+                  <button type="button" class="bound-del-btn" data-remove-act="${idx}" title="Remove">×</button>
+                </div>`;
+            })
+            .join("");
 
     body = `
       <div class="row-between">
@@ -854,7 +823,7 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
       </div>
       <div class="row-between">
         <span class="badge ${overflowCount > 0 ? "warn" : "ok"} mono">${curIds.length} / ${cap.capacity} (${cap.cols}×${cap.rows})</span>
-        <button type="button" class="btn small primary" id="cv-open-action-modal">+ ${esc(t("canvas.scanOrNewApp"))}</button>
+        <button type="button" class="btn small primary" id="cv-open-action-modal">${esc(t("canvas.manageActions"))}</button>
       </div>
       ${
         overflowCount > 0
@@ -864,41 +833,21 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
              </div>`
           : ""
       }
-      <div>
-        <div class="kpi-label" style="margin-bottom:6px">${esc(t("home.savedGroup"))}</div>
-        <div class="field-chips">${savedChips || `<span class="hint" style="margin:0">${esc(t("canvas.noSavedActions"))}</span>`}</div>
-      </div>
-      <div>
-        <div class="kpi-label" style="margin-bottom:6px">${esc(t("home.sysGroup"))}</div>
-        <div class="field-chips">${sysChips}</div>
-      </div>`;
+      <div class="bound-act-list stack" style="gap:5px">${boundListHTML}</div>
+      ${accentsHTML}`;
   } else if (card.type === "action_tile") {
-    const curId = card.action_id || "";
-    const sysOpts = sysPresets
-      .map((p) => {
-        const id = `sys:${p.target}`;
-        const lbl = getLang() === "zh" ? p.label_zh : p.label;
-        return `<option value="${esc(id)}" ${curId === id ? "selected" : ""}>[${esc(t("launcher.tabSystem"))}] ${esc(lbl)}</option>`;
-      })
-      .join("");
-    const savedOpts = (draft.actions || [])
-      .map(
-        (a) =>
-          `<option value="${esc(a.id)}" ${curId === a.id ? "selected" : ""}>${esc(a.label)}</option>`,
-      )
-      .join("");
+    const info = card.action_id
+      ? resolveActionDisplay(card.action_id, draft.actions, sysPresets)
+      : null;
     body = `
       <div class="row-between">
         <span class="kpi-label">${esc(t("canvas.boundAction"))}</span>
-        <button type="button" class="btn small primary" id="cv-open-action-modal">+ ${esc(t("canvas.scanOrNewApp"))}</button>
+        <button type="button" class="btn small primary" id="cv-open-action-modal">${esc(t("canvas.pickAction"))}</button>
       </div>
-      <label class="field">
-        <select id="cv-tile-action">
-          <option value="">—</option>
-          ${savedOpts}
-          ${sysOpts}
-        </select>
-      </label>
+      <div class="list-row" style="padding:8px 10px">
+        <span style="font-size:13px;font-weight:600">${esc(info ? info.label : t("canvas.bindSingleAction"))}</span>
+        ${info ? `<span class="hint mono" style="margin:0;font-size:11px">${esc(info.id)}</span>` : ""}
+      </div>
       <label class="field">
         <span>${esc(t("monitor.customLabel"))}</span>
         <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" />
@@ -1016,41 +965,137 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
     ${body}`;
 }
 
+function openPageContextMenu(anchorBtn, idx, ctx) {
+  document.querySelector("#ondee-page-menu")?.remove();
+  const { draft, uiState, onMutate } = ctx;
+  const page = draft.pages[idx];
+  if (!page) return;
+
+  const rect = anchorBtn.getBoundingClientRect();
+  const menu = document.createElement("div");
+  menu.id = "ondee-page-menu";
+  menu.className = "floating-menu";
+  menu.style.top = `${Math.min(window.innerHeight - 130, rect.bottom + 4)}px`;
+  menu.style.left = `${Math.min(window.innerWidth - 160, rect.left)}px`;
+  menu.innerHTML = `
+    <button type="button" class="floating-menu-item" data-pm-act="rename">${esc(t("canvas.renamePage"))}</button>
+    ${draft.pages.length < MAX_PAGES ? `<button type="button" class="floating-menu-item" data-pm-act="dup">${esc(t("canvas.dupPage"))}</button>` : ""}
+    ${draft.pages.length > 1 ? `<button type="button" class="floating-menu-item danger" data-pm-act="del">${esc(t("monitor.deletePage"))}</button>` : ""}`;
+
+  const dismiss = (e) => {
+    if (!e || !menu.contains(e.target)) {
+      menu.remove();
+      window.removeEventListener("pointerdown", dismiss, true);
+    }
+  };
+  window.addEventListener("pointerdown", dismiss, true);
+
+  menu.querySelectorAll("[data-pm-act]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const act = btn.dataset.pmAct;
+      dismiss();
+      if (act === "rename") {
+        openRenamePageModal({
+          currentTitle: page.title || page.id,
+          onSave: (title) => {
+            onMutate((d) => {
+              if (d.pages[idx]) d.pages[idx].title = title;
+            });
+          },
+        });
+      } else if (act === "dup") {
+        onMutate((d) => {
+          if (d.pages.length >= MAX_PAGES) return;
+          const copy = JSON.parse(JSON.stringify(d.pages[idx]));
+          const used = new Set(d.pages.map((p) => p.id));
+          copy.id = uniqueId(d.pages[idx].id, used);
+          copy.title = `${d.pages[idx].title || d.pages[idx].id} 2`;
+          d.pages.splice(idx + 1, 0, copy);
+          uiState.canvasPageIdx = idx + 1;
+        });
+      } else if (act === "del") {
+        if (draft.pages.length <= 1) return;
+        onMutate((d) => {
+          d.pages.splice(idx, 1);
+          uiState.canvasPageIdx = Math.max(
+            0,
+            Math.min(uiState.canvasPageIdx || 0, d.pages.length - 1),
+          );
+          uiState.selectedCardId = null;
+        });
+      }
+    });
+  });
+
+  document.body.appendChild(menu);
+}
+
 function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
-  const { draft, pushItems, status, uiState, onMutate, onSave, onRevert, toast, rerender } = ctx;
+  const { draft, status, uiState, onMutate, onSave, onRevert, toast, rerender } = ctx;
 
   root.querySelector("#cv-save")?.addEventListener("click", onSave);
+  root.querySelector("#cv-save-migrated")?.addEventListener("click", onSave);
   root.querySelector("#cv-revert")?.addEventListener("click", onRevert);
 
-  // Page tabs & management
-  root.querySelectorAll("[data-cv-page]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      uiState.canvasPageIdx = Number(btn.dataset.cvPage);
+  // Left vertical rail: select, drag-reorder, hover menu, add page preset modal
+  let railDragFrom = -1;
+  root.querySelectorAll("[data-rail-page]").forEach((row) => {
+    const idx = Number(row.dataset.railPage);
+    row.addEventListener("dragstart", () => {
+      railDragFrom = idx;
+      row.classList.add("dragging");
+    });
+    row.addEventListener("dragend", () => row.classList.remove("dragging"));
+    row.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      row.classList.add("drag-over");
+    });
+    row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+    row.addEventListener("drop", (e) => {
+      e.preventDefault();
+      row.classList.remove("drag-over");
+      if (railDragFrom >= 0 && railDragFrom !== idx) {
+        onMutate((d) => {
+          const [moved] = d.pages.splice(railDragFrom, 1);
+          d.pages.splice(idx, 0, moved);
+          uiState.canvasPageIdx = idx;
+        });
+      }
+      railDragFrom = -1;
+    });
+  });
+
+  root.querySelectorAll("[data-select-page]").forEach((el) => {
+    el.addEventListener("click", () => {
+      uiState.canvasPageIdx = Number(el.dataset.selectPage);
       uiState.selectedCardId = null;
-      uiState.showPresetMenu = false;
       rerender();
     });
   });
 
-  root.querySelector("#cv-toggle-preset")?.addEventListener("click", () => {
-    uiState.showPresetMenu = !uiState.showPresetMenu;
-    rerender();
-  });
-
-  root.querySelectorAll("[data-add-preset]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const preset = btn.dataset.addPreset;
-      uiState.showPresetMenu = false;
-      onMutate((d) => {
-        if (d.pages.length >= MAX_PAGES) return;
-        const nextPage = buildPresetPage(preset, d.pages, d.actions);
-        d.pages.push(nextPage);
-        uiState.canvasPageIdx = d.pages.length - 1;
-        uiState.selectedCardId = nextPage.cards[0]?.id || null;
-      });
+  root.querySelectorAll("[data-page-menu]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openPageContextMenu(btn, Number(btn.dataset.pageMenu), ctx);
     });
   });
 
+  root.querySelector("#cv-open-preset")?.addEventListener("click", () => {
+    openPresetModal({
+      presets: PAGE_PRESETS,
+      onSelect: (preset) => {
+        onMutate((d) => {
+          if (d.pages.length >= MAX_PAGES) return;
+          const nextPage = buildPresetPage(preset, d.pages, d.actions);
+          d.pages.push(nextPage);
+          uiState.canvasPageIdx = d.pages.length - 1;
+          uiState.selectedCardId = nextPage.cards[0]?.id || null;
+        });
+      },
+    });
+  });
+
+  // Center toolbar modals & device switcher
   root.querySelectorAll("[data-dev-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
       uiState.deviceMode = btn.dataset.devMode;
@@ -1058,100 +1103,26 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     });
   });
 
-  root.querySelector("#cv-page-title")?.addEventListener("change", (e) => {
-    const val = e.target.value.trim();
-    onMutate((d) => {
-      if (d.pages[pageIdx]) d.pages[pageIdx].title = val || d.pages[pageIdx].id;
+  root.querySelector("#cv-open-catalog")?.addEventListener("click", () => {
+    openCatalogModal({
+      categories: CARD_CATALOG,
+      initialCategory: uiState.catalogCat || "hardware",
+      cardMinSize,
+      onPick: (item, cat) => {
+        uiState.catalogCat = cat;
+        addCardToPage(ctx, pageIdx, item, null);
+      },
     });
   });
 
-  root.querySelector("#cv-page-left")?.addEventListener("click", () => {
-    if (pageIdx <= 0) return;
-    onMutate((d) => {
-      const [moved] = d.pages.splice(pageIdx, 1);
-      d.pages.splice(pageIdx - 1, 0, moved);
-      uiState.canvasPageIdx = pageIdx - 1;
-    });
-  });
-
-  root.querySelector("#cv-page-right")?.addEventListener("click", () => {
-    if (pageIdx >= draft.pages.length - 1) return;
-    onMutate((d) => {
-      const [moved] = d.pages.splice(pageIdx, 1);
-      d.pages.splice(pageIdx + 1, 0, moved);
-      uiState.canvasPageIdx = pageIdx + 1;
-    });
-  });
-
-  root.querySelector("#cv-page-dup")?.addEventListener("click", () => {
-    onMutate((d) => {
-      if (d.pages.length >= MAX_PAGES) return;
-      const src = d.pages[pageIdx];
-      const copy = JSON.parse(JSON.stringify(src));
-      const used = new Set(d.pages.map((p) => p.id));
-      copy.id = uniqueId(src.id, used);
-      copy.title = `${src.title || src.id} 2`;
-      d.pages.splice(pageIdx + 1, 0, copy);
-      uiState.canvasPageIdx = pageIdx + 1;
-    });
-  });
-
-  root.querySelector("#cv-page-del")?.addEventListener("click", () => {
-    if (draft.pages.length <= 1) return;
-    onMutate((d) => {
-      d.pages.splice(pageIdx, 1);
-      uiState.canvasPageIdx = Math.max(0, pageIdx - 1);
-      uiState.selectedCardId = null;
-    });
-  });
-
-  // Catalog tabs & add-card
-  root.querySelectorAll("[data-cat]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      uiState.catalogCat = btn.dataset.cat;
-      rerender();
-    });
-  });
-
-  root.querySelectorAll("[data-add-catalog]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const key = btn.dataset.addCatalog;
-      let item = null;
-      for (const grp of CARD_CATALOG) {
-        const hit = grp.items.find((x) => x.key === key);
-        if (hit) {
-          item = hit;
-          break;
-        }
-      }
-      if (!item) return;
-      const curPage = draft.pages[pageIdx];
-      const { minW, minH } = cardMinSize(item.type, item.style || "");
-      const slot = findFreeSlot(curPage.cards, item.w, item.h, minW, minH);
-      if (!slot) {
-        toast(t("canvas.noFreeSpace"), true);
-        return;
-      }
-      onMutate((d) => {
-        const p = d.pages[pageIdx];
-        const card = buildCardFromCatalog(item, p, slot, pushItems, d.actions);
-        p.cards.push(card);
-        uiState.selectedCardId = card.id;
-      });
-    });
-  });
-
-  // Thresholds
-  root.querySelectorAll("[data-th]").forEach((inp) => {
-    inp.addEventListener("change", (e) => {
-      const [metric, bound] = inp.dataset.th.split(".");
-      const val = Number(e.target.value);
-      if (!Number.isFinite(val)) return;
-      onMutate((d) => {
-        if (!d.thresholds) d.thresholds = {};
-        if (!d.thresholds[metric]) d.thresholds[metric] = { warn: 75, crit: 90 };
-        d.thresholds[metric][bound] = val;
-      });
+  root.querySelector("#cv-open-thresholds")?.addEventListener("click", () => {
+    openThresholdsModal({
+      thresholds: draft.thresholds,
+      onSave: (nextTh) => {
+        onMutate((d) => {
+          d.thresholds = nextTh;
+        });
+      },
     });
   });
 
@@ -1201,7 +1172,6 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     });
   });
 
-  // Clock toggles
   root.querySelector("#cv-clock-sec")?.addEventListener("change", (e) => {
     updateCard((c) => {
       c.show_seconds = e.target.checked;
@@ -1218,7 +1188,6 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     });
   });
 
-  // Push bindings
   root.querySelector("#cv-push-id")?.addEventListener("change", (e) => {
     updateCard((c) => {
       c.push_id = e.target.value.trim();
@@ -1232,7 +1201,6 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     });
   });
 
-  // Stats quad
   root.querySelectorAll("[data-cv-quad]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const m = btn.dataset.cvQuad;
@@ -1249,7 +1217,6 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     });
   });
 
-  // Volume test
   root.querySelectorAll("[data-cv-vol]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
@@ -1260,7 +1227,7 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     });
   });
 
-  // Action Grid & Tile + inline "+ Scan / New App" modal
+  // Action Grid & Tile inspector bindings
   root.querySelectorAll("[data-cv-density]").forEach((btn) => {
     btn.addEventListener("click", () => {
       updateCard((c) => {
@@ -1268,21 +1235,39 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
       });
     });
   });
-  root.querySelectorAll("[data-cv-act]").forEach((btn) => {
+
+  let boundDragFrom = -1;
+  root.querySelectorAll("[data-bound-idx]").forEach((row) => {
+    const idx = Number(row.dataset.boundIdx);
+    row.addEventListener("dragstart", () => {
+      boundDragFrom = idx;
+      row.classList.add("dragging");
+    });
+    row.addEventListener("dragend", () => row.classList.remove("dragging"));
+    row.addEventListener("dragover", (e) => e.preventDefault());
+    row.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (boundDragFrom >= 0 && boundDragFrom !== idx) {
+        updateCard((c) => {
+          const arr = [...(c.action_ids || [])];
+          const [moved] = arr.splice(boundDragFrom, 1);
+          arr.splice(idx, 0, moved);
+          c.action_ids = arr;
+        });
+      }
+      boundDragFrom = -1;
+    });
+  });
+
+  root.querySelectorAll("[data-remove-act]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const id = btn.dataset.cvAct;
+      const idx = Number(btn.dataset.removeAct);
       updateCard((c) => {
-        const cur = Array.isArray(c.action_ids) ? [...c.action_ids] : [];
-        const idx = cur.indexOf(id);
-        if (idx >= 0) {
-          cur.splice(idx, 1);
-        } else if (cur.length < 24) {
-          cur.push(id);
-        }
-        c.action_ids = cur;
+        c.action_ids = (c.action_ids || []).filter((_, i) => i !== idx);
       });
     });
   });
+
   root.querySelector("#cv-split-overflow")?.addEventListener("click", () => {
     onMutate((d) => {
       if (d.pages.length >= MAX_PAGES) {
@@ -1322,18 +1307,38 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
       uiState.selectedCardId = nextPage.cards[0].id;
     });
   });
-  root.querySelector("#cv-tile-action")?.addEventListener("change", (e) => {
-    updateCard((c) => {
-      c.action_id = e.target.value;
-    });
-  });
+
   root.querySelector("#cv-open-action-modal")?.addEventListener("click", () => {
-    openActionModal({
+    const isSingle = selectedCard.type === "action_tile";
+    const cap = isSingle
+      ? 1
+      : actionGridCapacity(selectedCard.w, selectedCard.h, selectedCard.density || "auto").capacity;
+    openActionPickerModal({
+      mode: isSingle ? "single" : "multi",
+      selectedIds: isSingle
+        ? selectedCard.action_id
+          ? [selectedCard.action_id]
+          : []
+        : selectedCard.action_ids || [],
+      capacity: cap,
       status,
       draftActions: draft.actions || [],
       uiState,
       toast,
-      onBindAction: ({ actionId, newAction }) => {
+      onToggleId: (actionId) => {
+        updateCard((c) => {
+          if (c.type === "action_tile") {
+            c.action_id = actionId;
+            return;
+          }
+          const cur = Array.isArray(c.action_ids) ? [...c.action_ids] : [];
+          const idx = cur.indexOf(actionId);
+          if (idx >= 0) cur.splice(idx, 1);
+          else if (cur.length < 24) cur.push(actionId);
+          c.action_ids = cur;
+        });
+      },
+      onCreateAndBind: ({ actionId, newAction }) => {
         onMutate((d) => {
           if (newAction) {
             if (!Array.isArray(d.actions)) d.actions = [];
@@ -1356,7 +1361,6 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     });
   });
 
-  // Metric card controls
   root.querySelectorAll("[data-cv-metric]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const meta = getMetricMeta(btn.dataset.cvMetric);

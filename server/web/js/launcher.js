@@ -2,8 +2,6 @@ import { api } from "./api.js";
 import { getLang, t } from "./i18n.js";
 import { renderSystemIconSVG } from "./preview.js";
 
-const SWATCHES = ["", "#60a5fa", "#38bdf8", "#34d399", "#a78bfa", "#fbbf24", "#fb7185", "#94a3b8"];
-
 function esc(s) {
   return String(s ?? "")
     .replaceAll("&", "&amp;")
@@ -70,7 +68,7 @@ export function renderLauncher(root, ctx) {
             return `
               <div class="list-row" draggable="true" data-act-row="${idx}" ${active}>
                 <div class="row-main" style="cursor:pointer" data-sel-act="${idx}">
-                  <div class="app-thumb" style="background:${a.color ? esc(a.color) : "#1e3a5f"}">${iconHTML}</div>
+                  <div class="app-thumb" style="background:#1e3a5f">${iconHTML}</div>
                   <div style="min-width:0">
                     <div class="row-title">
                       <span>${esc(a.label)}</span>
@@ -91,7 +89,6 @@ export function renderLauncher(root, ctx) {
   let inspectorHTML = "";
   if (selectedAction) {
     const curKind = selectedAction.kind || "app";
-    const curColor = selectedAction.color || "";
     const targetInputHTML =
       curKind === "system"
         ? `<select id="lc-edit-target">
@@ -129,17 +126,6 @@ export function renderLauncher(root, ctx) {
         <span>${esc(t("launcher.form.target"))}</span>
         ${targetInputHTML}
       </label>
-      <div>
-        <div class="kpi-label" style="margin-bottom:6px">${esc(t("launcher.form.color"))}</div>
-        <div class="color-swatches">
-          ${SWATCHES.map((c) => {
-            if (!c) {
-              return `<button type="button" class="btn small ${curColor === "" ? "primary" : ""}" data-edit-swatch="" style="height:24px;padding:0 8px;font-size:11px">${esc(t("launcher.colorNone"))}</button>`;
-            }
-            return `<button type="button" class="swatch ${curColor === c ? "active" : ""}" data-edit-swatch="${c}" style="background:${c}"></button>`;
-          }).join("")}
-        </div>
-      </div>
       <div class="row-between" style="margin-top:4px">
         <div class="btn-group">
           <button type="button" class="btn small primary" id="lc-edit-apply">${esc(t("launcher.form.apply"))}</button>
@@ -148,7 +134,7 @@ export function renderLauncher(root, ctx) {
         <button type="button" class="btn small danger" id="lc-edit-del">${esc(t("common.delete"))}</button>
       </div>`;
   } else {
-    const form = uiState.customForm || { kind: "url", label: "", target: "", color: SWATCHES[0] };
+    const form = uiState.customForm || { kind: "url", label: "", target: "" };
     const scanned = uiState.scannedApps || null;
     const query = (uiState.scanQuery || "").toLowerCase();
     const filteredApps = scanned
@@ -236,17 +222,6 @@ export function renderLauncher(root, ctx) {
             <span>${esc(t("launcher.form.target"))}</span>
             <input type="text" id="lc-new-target" value="${esc(form.target)}" placeholder="${esc(placeholderForKind(form.kind, status?.os))}" />
           </label>
-          <div>
-            <div class="kpi-label" style="margin-bottom:6px">${esc(t("launcher.form.color"))}</div>
-            <div class="color-swatches">
-              ${SWATCHES.map((c) => {
-                if (!c) {
-                  return `<button type="button" class="btn small ${(form.color || "") === "" ? "primary" : ""}" data-new-swatch="" style="height:24px;padding:0 8px;font-size:11px">${esc(t("launcher.colorNone"))}</button>`;
-                }
-                return `<button type="button" class="swatch ${form.color === c ? "active" : ""}" data-new-swatch="${c}" style="background:${c}"></button>`;
-              }).join("")}
-            </div>
-          </div>
           <div class="btn-group">
             <button type="button" class="btn small primary" id="lc-new-submit">${esc(t("common.add"))}</button>
             <button type="button" class="btn small" id="lc-new-test">${esc(t("common.test"))}</button>
@@ -346,14 +321,6 @@ export function renderLauncher(root, ctx) {
     uiState.selectedActionIdx = -1;
     rerender();
   });
-  root.querySelectorAll("[data-edit-swatch]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const color = btn.dataset.editSwatch;
-      onMutate((d) => {
-        if (d.actions[selIdx]) d.actions[selIdx].color = color;
-      });
-    });
-  });
   root.querySelector("#lc-edit-kind")?.addEventListener("change", (e) => {
     const nextKind = e.target.value;
     onMutate((d) => {
@@ -364,7 +331,6 @@ export function renderLauncher(root, ctx) {
         if (first) {
           d.actions[selIdx].target = first.target;
           d.actions[selIdx].icon = first.icon;
-          if (!d.actions[selIdx].color) d.actions[selIdx].color = first.color;
         }
       }
     });
@@ -444,7 +410,6 @@ export function renderLauncher(root, ctx) {
           label,
           target: preset.target,
           icon: preset.icon,
-          color: preset.color,
         });
       });
     });
@@ -471,14 +436,13 @@ export function renderLauncher(root, ctx) {
           label: app.label,
           target: app.target,
           icon: app.icon || "",
-          color: "",
         });
       });
     });
   });
 
   if (!uiState.customForm) {
-    uiState.customForm = { kind: "url", label: "", target: "", color: SWATCHES[0] };
+    uiState.customForm = { kind: "url", label: "", target: "" };
   }
   root.querySelector("#lc-new-kind")?.addEventListener("change", (e) => {
     uiState.customForm.kind = e.target.value;
@@ -490,14 +454,8 @@ export function renderLauncher(root, ctx) {
   root.querySelector("#lc-new-target")?.addEventListener("input", (e) => {
     uiState.customForm.target = e.target.value;
   });
-  root.querySelectorAll("[data-new-swatch]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      uiState.customForm.color = btn.dataset.newSwatch;
-      rerender();
-    });
-  });
   root.querySelector("#lc-new-submit")?.addEventListener("click", () => {
-    const { kind, color } = uiState.customForm;
+    const { kind } = uiState.customForm;
     const label = (uiState.customForm.label || "").trim();
     const target = (uiState.customForm.target || "").trim();
     if (!label || !target) {
@@ -505,9 +463,9 @@ export function renderLauncher(root, ctx) {
       return;
     }
     onMutate((d) => {
-      d.actions.push({ id: slugId(label, d.actions), kind, label, target, icon: "", color });
+      d.actions.push({ id: slugId(label, d.actions), kind, label, target, icon: "" });
     });
-    uiState.customForm = { kind, label: "", target: "", color };
+    uiState.customForm = { kind, label: "", target: "" };
     rerender();
   });
   root.querySelector("#lc-new-test")?.addEventListener("click", async () => {

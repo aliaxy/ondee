@@ -651,12 +651,6 @@ function renderClockTimeHTML(showSeconds = false, hero = false) {
   return `${hh}<span class="lx04-clock-colon">:</span>${mm}${showSeconds ? `<sup class="lx04-clock-sec">${ss}</sup>` : ""}`;
 }
 
-function clockNow(showSeconds = false) {
-  const d = new Date();
-  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return showSeconds ? `${hm}:${String(d.getSeconds()).padStart(2, "0")}` : hm;
-}
-
 function dateNowFormatted() {
   const d = new Date();
   const locale = getLang() === "zh" ? "zh-CN" : "en-US";
@@ -977,6 +971,44 @@ export function computeResizeEnvelope(cards, card, dir, cols = 12, rows = 4) {
   return { occ, minW, minH, maxW, maxH };
 }
 
+const DEVICE_DIMS = {
+  lx04: { w: 533, h: 320 },
+  phone: { w: 680, h: 340 },
+  phone_portrait: { w: 360, h: 640 },
+  tablet: { w: 840, h: 525 },
+};
+
+function applyStageScale(container, dims, isPortrait) {
+  const wrap = container.querySelector(".cv-scale-wrap");
+  const bezel = container.querySelector(".lx04-bezel.exact-dp");
+  if (!wrap || !bezel) return;
+
+  const update = () => {
+    const outerW = dims.w + 22;
+    const outerH = dims.h + 22;
+    const availW = Math.max(260, container.clientWidth - 8);
+    const maxH = isPortrait
+      ? Math.max(420, Math.min(620, window.innerHeight - 250))
+      : Math.max(320, Math.min(520, window.innerHeight - 260));
+    const maxScale = isPortrait ? 1.0 : 1.2;
+    const scale = Math.max(0.35, Math.min(maxScale, availW / outerW, maxH / outerH));
+    bezel.style.transform = `scale(${scale.toFixed(4)})`;
+    wrap.style.width = `${Math.round(outerW * scale)}px`;
+    wrap.style.height = `${Math.round(outerH * scale)}px`;
+  };
+
+  update();
+  if (container._stageRO) {
+    container._stageRO.disconnect();
+    container._stageRO = null;
+  }
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(update);
+    ro.observe(container);
+    container._stageRO = ro;
+  }
+}
+
 function renderActionIconHTML(action, px) {
   if (!action) return "";
   if (String(action.icon || "").startsWith("sys:")) {
@@ -1009,21 +1041,24 @@ function renderCanvasCardInner(c, ctx) {
 
   if (c.type === "clock") {
     const wInfo = c.show_weather ? weather : null;
+    const isHeroFull = c.w >= 10 && c.h >= 3;
+    const timePx = isHeroFull ? 64 : isWide && isTall ? 44 : isWide ? 38 : 26;
+    const datePx = isHeroFull ? 14 : isNarrow ? 10 : 12;
     let weatherHTML = "";
     if (wInfo) {
       const uSym = wInfo.unit === "f" ? "°F" : "°C";
       if (!isTall) {
         weatherHTML = `<div class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, isNarrow ? 15 : 19)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span></div>`;
       } else {
-        weatherHTML = `<div class="lx04-clock-wx full">${renderWeatherIconSVG(wInfo.icon, 24)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span><span class="lx04-clock-wx-detail">${escapeHTML(wInfo.condition || "")} · <span class="mono">${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span></span></div>`;
+        weatherHTML = `<div class="lx04-clock-wx full">${renderWeatherIconSVG(wInfo.icon, isHeroFull ? 28 : 24)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span><span class="lx04-clock-wx-detail">${escapeHTML(wInfo.condition || "")} · <span class="mono">${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span></span></div>`;
       }
     }
     return {
       extraCls: c.borderless ? "borderless" : "",
       html: `
-        <div class="lx04-bento-clock ${isNarrow ? "compact" : ""} ${c.borderless ? "hero" : ""}">
-          <div class="lx04-bento-clock-time mono" style="${accent ? `color:${escapeHTML(accent)}` : ""}">${renderClockTimeHTML(Boolean(c.show_seconds), Boolean(c.borderless || c.show_weather))}</div>
-          <div class="lx04-bento-clock-date">${escapeHTML(dateNowFormatted())}</div>
+        <div class="lx04-bento-clock ${isNarrow ? "compact" : ""} ${c.borderless || isHeroFull ? "hero" : ""}">
+          <div class="lx04-bento-clock-time mono" style="font-size:${timePx}px;${accent ? `color:${escapeHTML(accent)}` : ""}">${renderClockTimeHTML(Boolean(c.show_seconds), Boolean(c.borderless || c.show_weather))}</div>
+          <div class="lx04-bento-clock-date" style="font-size:${datePx}px">${escapeHTML(dateNowFormatted())}</div>
           ${weatherHTML}
           ${c.title ? `<div class="lx04-bento-clock-sub">${escapeHTML(c.title)}</div>` : ""}
         </div>`,
@@ -1126,7 +1161,7 @@ function renderCanvasCardInner(c, ctx) {
             <span class="lx04-vol-inline-lbl mono">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span>
             <div class="lx04-vol-btns inline">
               <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">−</button>
-              <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 12)}</button>
+              <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 14)}</button>
               <button type="button" class="lx04-vol-btn" data-vol-op="up" title="+5%">+</button>
             </div>
           </div>`,
@@ -1142,7 +1177,7 @@ function renderCanvasCardInner(c, ctx) {
         <div class="lx04-bar" style="margin:3px 0 6px"><div class="lx04-bar-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div></div>
         <div class="lx04-vol-btns">
           <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">−</button>
-          <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 13)}</button>
+          <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 16)}</button>
           <button type="button" class="lx04-vol-btn" data-vol-op="up" title="+5%">+</button>
         </div>`,
     };
@@ -1156,15 +1191,18 @@ function renderCanvasCardInner(c, ctx) {
     const visible = resolved.slice(0, cap.capacity);
     const overflow = Math.max(0, resolved.length - cap.capacity);
     const effRows = Math.max(1, Math.min(cap.rows, Math.ceil(visible.length / cap.cols)));
-    const iconPx = isShort ? 13 : cap.rows >= 3 ? 16 : c.w >= 10 && c.h >= 3 ? 22 : 16;
+    const denseGrid = cap.rows >= 3 || (cap.cols >= 4 && cap.rows >= 2 && (c.w < 10 || c.h < 3));
+    const iconPx = isShort ? 18 : denseGrid ? 26 : 40;
+    const fontPx = isShort || denseGrid ? 10.5 : 12;
     const itemsHTML =
       visible.length > 0
         ? visible
             .map((a) => {
               const iconHTML = renderActionIconHTML(a, iconPx);
+              const tileColor = accent || "";
               return `
-                <div class="lx04-mini-act ${isShort ? "row" : ""}" style="${a.color ? `--tile-accent:${escapeHTML(a.color)}` : ""}">
-                  <span class="lx04-mini-act-ico" style="${a.color ? `color:${escapeHTML(a.color)}` : ""}">${iconHTML}</span>
+                <div class="lx04-mini-act ${isShort ? "row" : ""}" style="--tile-icon:${iconPx}px;--tile-font:${fontPx}px;${tileColor ? `--tile-accent:${escapeHTML(tileColor)}` : ""}">
+                  <span class="lx04-mini-act-ico" style="${tileColor ? `color:${escapeHTML(tileColor)}` : ""}">${iconHTML}</span>
                   <span class="lx04-mini-act-lbl">${escapeHTML(a.label)}</span>
                 </div>`;
             })
@@ -1187,12 +1225,14 @@ function renderCanvasCardInner(c, ctx) {
       };
     }
     const label = c.title || resolved.label;
-    const color = accent || resolved.color || "";
-    const iconHTML = renderActionIconHTML(resolved, isShort ? 15 : 22);
+    const color = accent || "";
+    const iconPx = isShort ? 18 : c.w >= 4 && c.h >= 2 ? 40 : 30;
+    const fontPx = isShort ? 11 : 12;
+    const iconHTML = renderActionIconHTML(resolved, iconPx);
     return {
       extraCls: "tile-card",
       html: `
-        <div class="lx04-single-tile ${isShort ? "row" : ""}" style="${color ? `--tile-accent:${escapeHTML(color)}` : ""}">
+        <div class="lx04-single-tile ${isShort ? "row" : ""}" style="--tile-icon:${iconPx}px;--tile-font:${fontPx}px;${color ? `--tile-accent:${escapeHTML(color)}` : ""}">
           <span class="lx04-single-tile-ico" style="${color ? `color:${escapeHTML(color)}` : ""}">${iconHTML}</span>
           <span class="lx04-single-tile-lbl">${escapeHTML(label)}</span>
         </div>`,
@@ -1252,6 +1292,7 @@ export function renderCanvasPreview(container, opts) {
     thresholds,
     selectedCardId,
     onSelectCard,
+    onClickEmptyCell,
     onDropCard,
     onResizeCard,
     onVolumeOp,
@@ -1262,6 +1303,7 @@ export function renderCanvasPreview(container, opts) {
   const rows = page?.rows || 4;
   const cards = page?.cards || [];
   const isPortrait = deviceMode === "phone_portrait";
+  const dims = DEVICE_DIMS[deviceMode] || DEVICE_DIMS.lx04;
 
   const sortedCards = isPortrait ? [...cards].sort((a, b) => a.y - b.y || a.x - b.x) : cards;
 
@@ -1315,19 +1357,23 @@ export function renderCanvasPreview(container, opts) {
   }
 
   container.innerHTML = `
-    <div class="lx04-bezel device-${escapeHTML(deviceMode)}">
-      <div class="lx04-screen device-${escapeHTML(deviceMode)}">
-        <div class="lx04-topbar">
-          <span class="mono">${clockNow()}</span>
-          <span class="lx04-pill"><span>${escapeHTML(hostName || "ondee")}</span><span class="lx04-pill-dot"></span></span>
+    <div class="cv-scale-wrap">
+      <div class="lx04-bezel exact-dp device-${escapeHTML(deviceMode)}">
+        <div class="lx04-screen exact-dp device-${escapeHTML(deviceMode)}" style="width:${dims.w}px;height:${dims.h}px">
+          <div class="lx04-canvas-grid ${isPortrait ? "portrait" : ""}" style="--cv-cols:${cols};--cv-rows:${rows}">
+            ${guideCells.join("")}
+            ${cardEls.join("")}
+          </div>
+          <div class="lx04-bottom-bar">
+            <span class="lx04-bottom-host"><span class="lx04-pill-dot"></span><span>${escapeHTML(hostName || "ondee")}</span></span>
+            <div class="lx04-dots">${dots}</div>
+            <span class="lx04-bottom-moon" title="Standby">${renderSystemIconSVG("display_off", 12)}</span>
+          </div>
         </div>
-        <div class="lx04-canvas-grid ${isPortrait ? "portrait" : ""}" style="--cv-cols:${cols};--cv-rows:${rows}">
-          ${guideCells.join("")}
-          ${cardEls.join("")}
-        </div>
-        <div class="lx04-dots">${dots}</div>
       </div>
     </div>`;
+
+  applyStageScale(container, dims, isPortrait);
 
   container.querySelectorAll("[data-vol-op]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
@@ -1376,6 +1422,9 @@ export function renderCanvasPreview(container, opts) {
     container.querySelectorAll("[data-drop-x]").forEach((el) => {
       const x = Number(el.dataset.dropX);
       const y = Number(el.dataset.dropY);
+      el.addEventListener("click", () => {
+        onClickEmptyCell?.(x, y);
+      });
       el.addEventListener("dragover", (e) => {
         e.preventDefault();
         el.classList.add("drag-over");
@@ -1407,10 +1456,8 @@ export function renderCanvasPreview(container, opts) {
 
         const env = computeResizeEnvelope(cards, card, dir, cols, rows);
         const gridRect = gridEl.getBoundingClientRect();
-        const padX = 8;
-        const padY = 6;
-        const cellW = Math.max(10, (gridRect.width - padX * 2) / cols);
-        const cellH = Math.max(10, (gridRect.height - padY * 2) / rows);
+        const cellW = Math.max(8, gridRect.width / cols);
+        const cellH = Math.max(8, gridRect.height / rows);
 
         // Highlight maximum collision-free expansion footprint.
         const guideEl = document.createElement("div");

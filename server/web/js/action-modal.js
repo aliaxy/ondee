@@ -2,8 +2,6 @@ import { api } from "./api.js";
 import { getLang, t } from "./i18n.js";
 import { renderSystemIconSVG } from "./preview.js";
 
-const SWATCHES = ["", "#60a5fa", "#38bdf8", "#34d399", "#a78bfa", "#fbbf24", "#fb7185", "#94a3b8"];
-
 function esc(s) {
   return String(s ?? "")
     .replaceAll("&", "&amp;")
@@ -41,49 +39,137 @@ function placeholderForKind(kind, os) {
 }
 
 /**
- * Opens an inline "+ Scan / New App" modal directly over the Canvas workspace so users can add
- * apps or custom actions into the global action library and immediately bind them to the active card.
+ * Unified Action Picker & Creator Modal for Canvas action_grid (multi) and action_tile (single).
+ * Actions are pure semantic entries (kind, label, target, icon); card styling lives on the Canvas.
  */
-export function openActionModal({ status, draftActions, uiState, toast, onBindAction }) {
+export function openActionPickerModal({
+  mode = "multi",
+  selectedIds = [],
+  capacity = 12,
+  status,
+  draftActions,
+  uiState,
+  toast,
+  onToggleId,
+  onCreateAndBind,
+}) {
   document.querySelector("#ondee-action-modal")?.remove();
 
-  let tab = "scan";
+  let tab = "library";
   let query = "";
-  const form = { kind: "url", label: "", target: "", color: "" };
+  let scanQuery = "";
+  let bound = [...selectedIds];
+  const form = { kind: "url", label: "", target: "" };
 
   const backdrop = document.createElement("div");
   backdrop.id = "ondee-action-modal";
   backdrop.className = "modal-backdrop";
 
-  const close = () => backdrop.remove();
+  const onKey = (e) => {
+    if (e.key === "Escape") close();
+  };
+  const close = () => {
+    window.removeEventListener("keydown", onKey);
+    backdrop.remove();
+  };
   backdrop.addEventListener("click", (e) => {
     if (e.target === backdrop) close();
   });
+  window.addEventListener("keydown", onKey);
 
   const render = () => {
     const sysPresets = status?.system_actions || [];
-    const scanned = uiState.scannedApps || null;
-    const q = query.toLowerCase();
-    const filtered = scanned
-      ? scanned.filter(
-          (a) => a.label.toLowerCase().includes(q) || a.target.toLowerCase().includes(q),
-        )
-      : [];
+    const actions = draftActions || [];
+    const selectedSet = new Set(bound);
 
     let bodyHTML = "";
-    if (tab === "scan") {
+    if (tab === "library") {
+      const q = query.trim().toLowerCase();
+      const filteredSaved = actions.filter(
+        (a) =>
+          !q ||
+          (a.label || "").toLowerCase().includes(q) ||
+          (a.target || "").toLowerCase().includes(q),
+      );
+      const filteredSys = sysPresets.filter((p) => {
+        const lbl = (getLang() === "zh" ? p.label_zh : p.label).toLowerCase();
+        return !q || lbl.includes(q) || p.target.toLowerCase().includes(q);
+      });
+
+      const savedRows = filteredSaved
+        .map((a) => {
+          const isOn = selectedSet.has(a.id);
+          const isSys = String(a.icon || "").startsWith("sys:");
+          const ico = isSys
+            ? renderSystemIconSVG(a.icon, 16)
+            : a.icon
+              ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
+              : esc((a.label || "?").slice(0, 2).toUpperCase());
+          return `
+            <button type="button" class="picker-row ${isOn ? "active" : ""}" data-toggle-act="${esc(a.id)}">
+              <div class="row-main">
+                <div class="app-thumb" style="width:28px;height:28px;background:#1e3a5f">${ico}</div>
+                <div style="min-width:0;text-align:left">
+                  <div class="row-title" style="font-size:13px">${esc(a.label)}</div>
+                  <div class="row-sub mono" style="font-size:11px">${esc(a.target)}</div>
+                </div>
+              </div>
+              <span class="picker-check">${isOn ? "✓" : "+"}</span>
+            </button>`;
+        })
+        .join("");
+
+      const sysRows = filteredSys
+        .map((p) => {
+          const id = `sys:${p.target}`;
+          const isOn = selectedSet.has(id);
+          const lbl = getLang() === "zh" ? p.label_zh : p.label;
+          return `
+            <button type="button" class="picker-row ${isOn ? "active" : ""}" data-toggle-act="${esc(id)}">
+              <div class="row-main">
+                <div class="app-thumb" style="width:28px;height:28px;background:rgba(30,58,95,0.45);color:#7dd3fc">${renderSystemIconSVG(p.icon, 16)}</div>
+                <div style="min-width:0;text-align:left">
+                  <div class="row-title" style="font-size:13px">${esc(lbl)}</div>
+                  <div class="row-sub mono" style="font-size:11px">${esc(id)}</div>
+                </div>
+              </div>
+              <span class="picker-check">${isOn ? "✓" : "+"}</span>
+            </button>`;
+        })
+        .join("");
+
+      bodyHTML = `
+        <input type="search" id="am-lib-search" value="${esc(query)}" placeholder="${esc(t("launcher.searchApps"))}" style="width:100%;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:7px 10px;font-size:13px" />
+        <div class="picker-scroll stack" style="gap:10px">
+          <div>
+            <div class="kpi-label" style="margin-bottom:6px">${esc(t("home.savedGroup"))} (${filteredSaved.length})</div>
+            <div class="stack" style="gap:6px">${savedRows || `<div class="hint">${esc(t("canvas.noSavedActions"))}</div>`}</div>
+          </div>
+          <div>
+            <div class="kpi-label" style="margin-bottom:6px">${esc(t("home.sysGroup"))}</div>
+            <div class="stack" style="gap:6px">${sysRows}</div>
+          </div>
+        </div>`;
+    } else if (tab === "scan") {
+      const scanned = uiState.scannedApps || null;
+      const q = scanQuery.toLowerCase();
+      const filtered = scanned
+        ? scanned.filter(
+            (a) => a.label.toLowerCase().includes(q) || a.target.toLowerCase().includes(q),
+          )
+        : [];
       bodyHTML = `
         <div class="btn-group" style="width:100%">
           <button type="button" class="btn small primary" id="am-scan-btn">${esc(t(scanned ? "launcher.rescanApps" : "launcher.scanApps"))}</button>
           ${
             scanned
-              ? `<input type="search" id="am-scan-search" value="${esc(query)}" placeholder="${esc(t("launcher.searchApps"))}" style="flex:1;min-width:140px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:6px 10px;font-size:13px" />`
+              ? `<input type="search" id="am-scan-search" value="${esc(scanQuery)}" placeholder="${esc(t("launcher.searchApps"))}" style="flex:1;min-width:140px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:6px 10px;font-size:13px" />`
               : ""
           }
         </div>
         ${
           scanned
-            ? `<div class="scanner-grid" style="grid-template-columns:1fr;max-height:340px">
+            ? `<div class="picker-scroll stack" style="gap:6px">
                 ${filtered
                   .map((a) => {
                     const icon = a.icon
@@ -105,26 +191,6 @@ export function openActionModal({ status, draftActions, uiState, toast, onBindAc
               </div>`
             : `<div class="hint">${esc(t("launcher.scanPrompt"))}</div>`
         }`;
-    } else if (tab === "system") {
-      bodyHTML = `
-        <div class="scanner-grid" style="grid-template-columns:1fr;max-height:340px">
-          ${sysPresets
-            .map((p) => {
-              const lbl = getLang() === "zh" ? p.label_zh : p.label;
-              return `
-                <div class="list-row" style="padding:7px 10px">
-                  <div class="row-main">
-                    <div class="app-thumb" style="width:28px;height:28px;background:rgba(30,58,95,0.45);color:${esc(p.color)}">${renderSystemIconSVG(p.icon, 16)}</div>
-                    <div style="min-width:0">
-                      <div class="row-title" style="font-size:13px">${esc(lbl)}</div>
-                      <div class="row-sub mono" style="font-size:11px">sys:${esc(p.target)}</div>
-                    </div>
-                  </div>
-                  <button type="button" class="btn small primary" data-pick-sys="${esc(p.target)}">${esc(t("canvas.bind"))}</button>
-                </div>`;
-            })
-            .join("")}
-        </div>`;
     } else {
       bodyHTML = `
         <div class="grid-2">
@@ -148,17 +214,6 @@ export function openActionModal({ status, draftActions, uiState, toast, onBindAc
           <span>${esc(t("launcher.form.target"))}</span>
           <input type="text" id="am-target" value="${esc(form.target)}" placeholder="${esc(placeholderForKind(form.kind, status?.os))}" />
         </label>
-        <div>
-          <div class="kpi-label" style="margin-bottom:6px">${esc(t("launcher.form.color"))}</div>
-          <div class="color-swatches">
-            ${SWATCHES.map((c) => {
-              if (!c) {
-                return `<button type="button" class="btn small ${form.color === "" ? "primary" : ""}" data-am-swatch="" style="height:24px;padding:0 8px;font-size:11px">${esc(t("launcher.colorNone"))}</button>`;
-              }
-              return `<button type="button" class="swatch ${form.color === c ? "active" : ""}" data-am-swatch="${c}" style="background:${c}"></button>`;
-            }).join("")}
-          </div>
-        </div>
         <div class="btn-group">
           <button type="button" class="btn small primary" id="am-create-bind">${esc(t("canvas.addAndBind"))}</button>
           <button type="button" class="btn small" id="am-test">${esc(t("common.test"))}</button>
@@ -166,14 +221,17 @@ export function openActionModal({ status, draftActions, uiState, toast, onBindAc
     }
 
     backdrop.innerHTML = `
-      <div class="modal-card stack" role="dialog" aria-modal="true">
+      <div class="modal-card modal-wide stack" role="dialog" aria-modal="true">
         <div class="card-head" style="margin-bottom:0">
-          <h2>${esc(t("canvas.actionModalTitle"))}</h2>
+          <div class="btn-group">
+            <h2>${esc(t("canvas.actionModalTitle"))}</h2>
+            ${mode === "multi" ? `<span class="badge ${bound.length > capacity ? "warn" : "ok"} mono">${bound.length} / ${capacity}</span>` : ""}
+          </div>
           <button type="button" class="btn small ghost" id="am-close">${esc(t("common.close"))}</button>
         </div>
         <div class="seg-control">
+          <button type="button" class="seg-btn ${tab === "library" ? "active" : ""}" data-am-tab="library">${esc(t("canvas.tabLibrary"))}</button>
           <button type="button" class="seg-btn ${tab === "scan" ? "active" : ""}" data-am-tab="scan">${esc(t("launcher.tabScan"))}</button>
-          <button type="button" class="seg-btn ${tab === "system" ? "active" : ""}" data-am-tab="system">${esc(t("launcher.tabSystem"))}</button>
           <button type="button" class="seg-btn ${tab === "custom" ? "active" : ""}" data-am-tab="custom">${esc(t("launcher.tabCustom"))}</button>
         </div>
         ${bodyHTML}
@@ -187,12 +245,39 @@ export function openActionModal({ status, draftActions, uiState, toast, onBindAc
       });
     });
 
+    backdrop.querySelector("#am-lib-search")?.addEventListener("input", (e) => {
+      query = e.target.value;
+      render();
+      const el = backdrop.querySelector("#am-lib-search");
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+
+    backdrop.querySelectorAll("[data-toggle-act]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.toggleAct;
+        if (mode === "single") {
+          bound = [id];
+          onToggleId(id);
+          close();
+          return;
+        }
+        const idx = bound.indexOf(id);
+        if (idx >= 0) bound.splice(idx, 1);
+        else if (bound.length < 24) bound.push(id);
+        onToggleId(id);
+        render();
+      });
+    });
+
     backdrop.querySelector("#am-scan-btn")?.addEventListener("click", async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
       try {
         uiState.scannedApps = await api.scanApps();
-        query = "";
+        scanQuery = "";
         render();
       } catch (err) {
         toast(err.message, true);
@@ -202,7 +287,7 @@ export function openActionModal({ status, draftActions, uiState, toast, onBindAc
     });
 
     backdrop.querySelector("#am-scan-search")?.addEventListener("input", (e) => {
-      query = e.target.value;
+      scanQuery = e.target.value;
       render();
       const el = backdrop.querySelector("#am-scan-search");
       if (el) {
@@ -218,7 +303,8 @@ export function openActionModal({ status, draftActions, uiState, toast, onBindAc
         if (!app) return;
         const existing = (draftActions || []).find((x) => x.target === app.target);
         if (existing) {
-          onBindAction({ actionId: existing.id, newAction: null });
+          if (!bound.includes(existing.id)) bound.push(existing.id);
+          onCreateAndBind({ actionId: existing.id, newAction: null });
         } else {
           const newAction = {
             id: slugId(app.label, draftActions),
@@ -226,18 +312,12 @@ export function openActionModal({ status, draftActions, uiState, toast, onBindAc
             label: app.label,
             target: app.target,
             icon: app.icon || "",
-            color: "",
           };
-          onBindAction({ actionId: newAction.id, newAction });
+          if (!bound.includes(newAction.id)) bound.push(newAction.id);
+          onCreateAndBind({ actionId: newAction.id, newAction });
         }
-        close();
-      });
-    });
-
-    backdrop.querySelectorAll("[data-pick-sys]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        onBindAction({ actionId: `sys:${btn.dataset.pickSys}`, newAction: null });
-        close();
+        if (mode === "single") close();
+        else render();
       });
     });
 
@@ -250,12 +330,6 @@ export function openActionModal({ status, draftActions, uiState, toast, onBindAc
     });
     backdrop.querySelector("#am-target")?.addEventListener("input", (e) => {
       form.target = e.target.value;
-    });
-    backdrop.querySelectorAll("[data-am-swatch]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        form.color = btn.dataset.amSwatch;
-        render();
-      });
     });
     backdrop.querySelector("#am-test")?.addEventListener("click", async () => {
       try {
@@ -278,9 +352,9 @@ export function openActionModal({ status, draftActions, uiState, toast, onBindAc
         label,
         target,
         icon: "",
-        color: form.color,
       };
-      onBindAction({ actionId: newAction.id, newAction });
+      bound.push(newAction.id);
+      onCreateAndBind({ actionId: newAction.id, newAction });
       close();
     });
   };
