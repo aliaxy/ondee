@@ -38,9 +38,118 @@ function placeholderForKind(kind, os) {
   }
 }
 
+function kindIconToken(kind) {
+  if (kind === "url") return "sys:kind_url";
+  if (kind === "folder") return "sys:kind_folder";
+  if (kind === "command") return "sys:kind_command";
+  return "";
+}
+
+function collectPlacedActionIds(pages) {
+  const placed = new Set();
+  for (const p of pages || []) {
+    for (const c of p.cards || []) {
+      if (c.type === "action_tile" && c.action_id) placed.add(c.action_id);
+      if (c.type === "action_grid" && Array.isArray(c.action_ids)) {
+        for (const id of c.action_ids) placed.add(id);
+      }
+    }
+  }
+  return placed;
+}
+
+function placeActionOnCanvas(draft, actionId) {
+  if (!Array.isArray(draft.pages) || draft.pages.length === 0) {
+    draft.pages = [{ id: "launcher", title: "Launcher", cols: 12, rows: 4, cards: [] }];
+  }
+  const COLS = 12;
+  const ROWS = 4;
+  const findSlot = (page, w, h) => {
+    const occ = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+    for (const c of page.cards || []) {
+      for (let r = c.y; r < c.y + c.h; r++) {
+        for (let col = c.x; col < c.x + c.w; col++) {
+          if (r >= 0 && r < ROWS && col >= 0 && col < COLS) occ[r][col] = true;
+        }
+      }
+    }
+    for (let y = 0; y <= ROWS - h; y++) {
+      for (let x = 0; x <= COLS - w; x++) {
+        let ok = true;
+        for (let r = y; r < y + h && ok; r++) {
+          for (let col = x; col < x + w; col++) {
+            if (occ[r][col]) {
+              ok = false;
+              break;
+            }
+          }
+        }
+        if (ok) return { x, y, w, h };
+      }
+    }
+    return null;
+  };
+  const nextCardId = (page) => {
+    const used = new Set((page.cards || []).map((c) => c.id));
+    let n = 1;
+    while (used.has(`tile-${n}`)) n++;
+    return `tile-${n}`;
+  };
+
+  // Prefer pages already containing launcher tiles, then any page with space.
+  const order = [...draft.pages.keys()].sort((a, b) => {
+    const aHas = (draft.pages[a].cards || []).some((c) => c.type === "action_tile");
+    const bHas = (draft.pages[b].cards || []).some((c) => c.type === "action_tile");
+    return Number(bHas) - Number(aHas);
+  });
+  for (const idx of order) {
+    const page = draft.pages[idx];
+    const slot = findSlot(page, 3, 2) || findSlot(page, 2, 1);
+    if (slot) {
+      page.cards = page.cards || [];
+      page.cards.push({
+        id: nextCardId(page),
+        type: "action_tile",
+        x: slot.x,
+        y: slot.y,
+        w: slot.w,
+        h: slot.h,
+        action_id: actionId,
+      });
+      return { pageTitle: page.title || page.id, createdNewPage: false };
+    }
+  }
+  if (draft.pages.length < 8) {
+    const usedIds = new Set(draft.pages.map((p) => p.id));
+    let n = draft.pages.length + 1;
+    while (usedIds.has(`launcher-${n}`)) n++;
+    const newPage = {
+      id: `launcher-${n}`,
+      title: `Launcher ${n}`,
+      cols: 12,
+      rows: 4,
+      cards: [
+        {
+          id: "tile-1",
+          type: "action_tile",
+          x: 0,
+          y: 0,
+          w: 3,
+          h: 2,
+          action_id: actionId,
+        },
+      ],
+    };
+    draft.pages.push(newPage);
+    return { pageTitle: newPage.title, createdNewPage: true };
+  }
+  return null;
+}
+
 export function renderLauncher(root, ctx) {
   const { draft, dirty, status, uiState, onMutate, onSave, onRevert, toast, rerender } = ctx;
   const actions = draft.actions || [];
+  const placedIds = collectPlacedActionIds(draft.pages);
 
   if (uiState.selectedActionIdx != null && uiState.selectedActionIdx >= actions.length) {
     uiState.selectedActionIdx = -1;
@@ -55,12 +164,14 @@ export function renderLauncher(root, ctx) {
       ? `<div class="hint">${esc(t("canvas.noSavedActions"))}</div>`
       : actions
           .map((a, idx) => {
-            const isSys = String(a.icon || "").startsWith("sys:");
+            const effIcon = a.icon || kindIconToken(a.kind || "app");
+            const isSys = String(effIcon).startsWith("sys:");
             const iconHTML = isSys
-              ? renderSystemIconSVG(a.icon, 18)
-              : a.icon
-                ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
+              ? renderSystemIconSVG(effIcon, 18)
+              : effIcon
+                ? `<img src="/api/console/icons/${encodeURIComponent(effIcon)}.png" alt="" />`
                 : esc((a.label || "?").slice(0, 2).toUpperCase());
+            const isPlaced = placedIds.has(a.id);
             const active =
               idx === selIdx
                 ? 'style="border-color:var(--accent-2);background:var(--accent-soft)"'
@@ -73,11 +184,13 @@ export function renderLauncher(root, ctx) {
                     <div class="row-title">
                       <span>${esc(a.label)}</span>
                       <span class="badge small">${esc(t(`launcher.kind.${a.kind || "app"}`))}</span>
+                      <span class="badge small ${isPlaced ? "ok" : "warn"}">${esc(t(isPlaced ? "launcher.onCanvas" : "launcher.notPlaced"))}</span>
                     </div>
                     <div class="row-sub mono">${esc(a.target)}</div>
                   </div>
                 </div>
                 <div class="btn-group">
+                  ${isPlaced ? "" : `<button type="button" class="btn small primary" data-row-place="${idx}">${esc(t("launcher.placeOnCanvas"))}</button>`}
                   <button type="button" class="btn small" data-row-test="${idx}">${esc(t("common.test"))}</button>
                   <button type="button" class="btn small" data-sel-act="${idx}">${esc(t("common.edit"))}</button>
                   <button type="button" class="btn small danger" data-row-del="${idx}">${esc(t("common.delete"))}</button>
@@ -303,6 +416,23 @@ export function renderLauncher(root, ctx) {
       if (uiState.selectedActionIdx === idx) uiState.selectedActionIdx = -1;
     });
   });
+  root.querySelectorAll("[data-row-place]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const a = actions[Number(btn.dataset.rowPlace)];
+      if (!a) return;
+      let result = null;
+      onMutate((d) => {
+        result = placeActionOnCanvas(d, a.id);
+      });
+      if (!result) {
+        toast(t("canvas.maxPagesReached"), true);
+      } else if (result.createdNewPage) {
+        toast(t("launcher.placedNewPageToast", { page: result.pageTitle }));
+      } else {
+        toast(t("launcher.placedToast", { page: result.pageTitle }));
+      }
+    });
+  });
   root.querySelectorAll("[data-row-test]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const a = actions[Number(btn.dataset.rowTest)];
@@ -343,7 +473,9 @@ export function renderLauncher(root, ctx) {
       toast("Label & target required", true);
       return;
     }
-    const nextIcon = kind === "system" ? `sys:${target}` : selectedAction.icon;
+    const targetChanged =
+      (selectedAction.target || "").trim() !== target || (selectedAction.kind || "app") !== kind;
+    const nextIcon = kind === "system" ? `sys:${target}` : targetChanged ? "" : selectedAction.icon;
     onMutate((d) => {
       if (d.actions[selIdx]) {
         d.actions[selIdx] = { ...d.actions[selIdx], kind, label, target, icon: nextIcon };

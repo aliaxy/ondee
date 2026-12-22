@@ -100,6 +100,41 @@ func TestShouldSkipStartMenuApp(t *testing.T) {
 	}
 }
 
+func TestShouldSkipProgramExeAndRegistryParsers(t *testing.T) {
+	cases := []struct {
+		label  string
+		target string
+		skip   bool
+	}{
+		{"WeChat", `C:\Program Files\Tencent\WeChat\WeChat.exe`, false},
+		{"Steam", `C:\Program Files (x86)\Steam\steam.exe`, false},
+		{"Crashpad", `C:\Program Files\App\crashpad_handler.exe`, true},
+		{"App Updater", `C:\Program Files\App\updater.exe`, true},
+		{"VC Redist", `C:\Program Files\App\vc_redist.x64.exe`, true},
+		{"Edge WebView", `C:\Program Files\Edge\msedgewebview2.exe`, true},
+	}
+	for _, tc := range cases {
+		if got := ShouldSkipProgramExe(tc.label, tc.target); got != tc.skip {
+			t.Fatalf("ShouldSkipProgramExe(%q, %q) = %v, want %v", tc.label, tc.target, got, tc.skip)
+		}
+	}
+
+	p, idx := ParseDisplayIconPath(`"C:\Program Files\App\app.exe",0`)
+	if p != `C:\Program Files\App\app.exe` || idx != 0 {
+		t.Fatalf("ParseDisplayIconPath quoted = (%q, %d)", p, idx)
+	}
+	p2, idx2 := ParseDisplayIconPath(`C:\Foo\bar.exe,-101`)
+	if p2 != `C:\Foo\bar.exe` || idx2 != -101 {
+		t.Fatalf("ParseDisplayIconPath negative idx = (%q, %d)", p2, idx2)
+	}
+	if got := ExtractExeFromCommand(`"C:\Program Files\Foo\foo.exe" --flag`); got != `C:\Program Files\Foo\foo.exe` {
+		t.Fatalf("ExtractExeFromCommand quoted = %q", got)
+	}
+	if got := ExtractExeFromCommand(`C:\Tools\tool.exe /silent`); got != `C:\Tools\tool.exe` {
+		t.Fatalf("ExtractExeFromCommand unquoted = %q", got)
+	}
+}
+
 func TestDecodeBGRAIconAndEncodeResizedPNG(t *testing.T) {
 	// 1. 32-bit BGRA with explicit alpha channel.
 	bgra := []byte{

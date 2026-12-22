@@ -6,6 +6,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -129,6 +130,7 @@ class CanvasActionGridCardView(
         val gap = OndeeTheme.dp(context, if (compact) 5f else 7f)
         val dense =
             actualRows >= 3 || (cols >= 4 && h4 <= 2) || h4 <= 1 || (w12 <= 6 && actualRows >= 2)
+        val ultraCompact = h4 <= 1
 
         var itemIdx = 0
         for (r in 0 until actualRows) {
@@ -148,7 +150,15 @@ class CanvasActionGridCardView(
                     continue
                 }
                 val action = items[itemIdx++]
-                val tile = ActionTileView(context, compact, dense, action, onActionClick)
+                val tile =
+                    ActionTileView(
+                        context = context,
+                        compact = compact,
+                        dense = dense,
+                        action = action,
+                        onTap = onActionClick,
+                        ultraCompact = ultraCompact,
+                    )
                 if (action.icon.isNotEmpty() && !action.icon.startsWith("sys:")) {
                     val expected = action.icon
                     onRequestIcon(expected) { bmp ->
@@ -173,8 +183,9 @@ class CanvasActionGridCardView(
 }
 
 /**
- * Single quick-action button card for WidgetKind.ACTION_TILE. Uses a compact horizontal layout when
- * short (h == 1 on 12x4) and a centered tile when taller.
+ * Single quick-action button card for WidgetKind.ACTION_TILE. Uses a compact horizontal strip on
+ * wide 1-row tiles (w >= 3, h == 1), a tight vertical stack on near-square 2x1 tiles, and a
+ * centered tile when taller. Always provides a crisp monogram fallback when no icon is available.
  */
 class CanvasActionTileCardView(
     context: Context,
@@ -184,17 +195,36 @@ class CanvasActionTileCardView(
     private val narrow: Boolean = false,
     private val onRequestIcon: (String, (Bitmap?) -> Unit) -> Unit,
 ) : LinearLayout(context), WidgetBindable {
+    private val horizontalStrip = short && !narrow
+    private val compactSquare = short && narrow
     private val iconView: ImageView
+    private val monogramView: TextView
     private val labelView: TextView
     private var boundAction: LayoutAction? = null
     private var lastAccent: Int? = null
-    private var lastIconKey: String = ""
+    private var lastIconKey: String? = null
 
     init {
-        orientation = if (short) HORIZONTAL else VERTICAL
+        orientation = if (horizontalStrip) HORIZONTAL else VERTICAL
         gravity = Gravity.CENTER
-        val padH = OndeeTheme.dp(context, if (compact) 8f else 11f)
-        val padV = OndeeTheme.dp(context, if (short) 4f else if (compact) 6f else 9f)
+        val padH =
+            OndeeTheme.dp(
+                context,
+                when {
+                    compactSquare -> 5f
+                    compact -> 8f
+                    else -> 11f
+                },
+            )
+        val padV =
+            OndeeTheme.dp(
+                context,
+                when {
+                    short -> 4f
+                    compact -> 6f
+                    else -> 9f
+                },
+            )
         setPadding(padH, padV, padH, padV)
         background = OndeeTheme.glassTileDrawable(context, null, pressed = false, radiusDp = 10f)
         isClickable = true
@@ -203,23 +233,50 @@ class CanvasActionTileCardView(
             OndeeTheme.dp(
                 context,
                 when {
-                    short -> 18f
+                    compactSquare -> 22f
+                    horizontalStrip -> 20f
                     narrow -> 30f
                     compact -> 40f
                     else -> 46f
                 },
             )
+        val iconFrame = FrameLayout(context)
+        monogramView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    when {
+                        short -> 10f
+                        narrow -> 12f
+                        compact -> 14.5f
+                        else -> 16.5f
+                    },
+                )
+                typeface =
+                    android.graphics.Typeface.create(
+                        "sans-serif-medium",
+                        android.graphics.Typeface.BOLD,
+                    )
+                gravity = Gravity.CENTER
+                background = makeMonogramBackground(context, null, short)
+            }
         iconView =
             ImageView(context).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
+                visibility = GONE
             }
+        iconFrame.addView(monogramView, FrameLayout.LayoutParams(iconPx, iconPx))
+        iconFrame.addView(iconView, FrameLayout.LayoutParams(iconPx, iconPx))
+
         labelView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
                     when {
-                        short -> 11.5f
+                        compactSquare -> 10.5f
+                        horizontalStrip -> 11.5f
                         narrow -> 11f
                         compact -> 12f
                         else -> 13.5f
@@ -232,19 +289,25 @@ class CanvasActionTileCardView(
                     )
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                gravity = if (short) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+                gravity =
+                    if (horizontalStrip) Gravity.START or Gravity.CENTER_VERTICAL
+                    else Gravity.CENTER
             }
 
-        addView(iconView, LayoutParams(iconPx, iconPx))
+        addView(iconFrame, LayoutParams(iconPx, iconPx))
         addView(
             labelView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                if (short) {
-                    leftMargin = OndeeTheme.dp(context, 7f)
-                } else {
-                    topMargin = OndeeTheme.dp(context, 5f)
-                }
-            },
+            LayoutParams(
+                    if (horizontalStrip) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT,
+                )
+                .apply {
+                    when {
+                        horizontalStrip -> leftMargin = OndeeTheme.dp(context, 7f)
+                        compactSquare -> topMargin = OndeeTheme.dp(context, 2f)
+                        else -> topMargin = OndeeTheme.dp(context, 5f)
+                    }
+                },
         )
 
         setOnClickListener { boundAction?.let(onActionClick) }
@@ -284,31 +347,76 @@ class CanvasActionTileCardView(
         val accent =
             OndeeTheme.parseColorOrNull(widget.color)
                 ?: action?.let { OndeeTheme.parseColorOrNull(it.color) }
-        if (accent != lastAccent) {
+        val accentChanged = accent != lastAccent
+        if (accentChanged) {
             lastAccent = accent
             background =
                 OndeeTheme.glassTileDrawable(context, accent, pressed = false, radiusDp = 10f)
+            monogramView.background = makeMonogramBackground(context, accent, short)
         }
         val title = widget.label.ifBlank { action?.label.orEmpty() }.ifBlank { "—" }
         if (labelView.text.toString() != title) labelView.text = title
+        val monogram = formatMonogram(title)
+        if (monogramView.text.toString() != monogram) monogramView.text = monogram
 
         val iconKey = action?.icon.orEmpty()
-        if (iconKey == lastIconKey) return
+        if (iconKey == lastIconKey && !(accentChanged && iconKey.startsWith("sys:"))) return
         lastIconKey = iconKey
         when {
             iconKey.startsWith("sys:") -> {
                 val tint = accent ?: OndeeTheme.ACCENT_SKY
+                iconView.setPadding(0, 0, 0, 0)
                 iconView.setImageDrawable(SystemIconDrawable(iconKey.removePrefix("sys:"), tint))
+                iconView.visibility = VISIBLE
+                monogramView.visibility = GONE
             }
             iconKey.isNotEmpty() -> {
                 iconView.setImageDrawable(null)
+                iconView.visibility = GONE
+                monogramView.visibility = VISIBLE
                 onRequestIcon(iconKey) { bmp ->
                     if (lastIconKey == iconKey && bmp != null) {
                         iconView.setImageBitmap(bmp)
+                        iconView.visibility = VISIBLE
+                        monogramView.visibility = GONE
                     }
                 }
             }
-            else -> iconView.setImageDrawable(null)
+            else -> {
+                iconView.setImageDrawable(null)
+                iconView.visibility = GONE
+                monogramView.visibility = VISIBLE
+            }
         }
     }
+
+    private fun makeMonogramBackground(
+        context: Context,
+        accent: Int?,
+        isShort: Boolean,
+    ) =
+        OndeeTheme.roundedCardDrawable(
+            context = context,
+            fillColor =
+                OndeeTheme.blendColor(
+                    OndeeTheme.SURFACE_ELEVATED,
+                    accent ?: OndeeTheme.ACCENT_SKY,
+                    0.30f,
+                ),
+            strokeColor =
+                OndeeTheme.blendColor(
+                    OndeeTheme.BORDER,
+                    accent ?: OndeeTheme.ACCENT_SKY,
+                    0.38f,
+                ),
+            radiusDp = if (isShort) 6f else 9f,
+            strokeWidthDp = 1f,
+        )
+}
+
+internal fun formatMonogram(label: String): String {
+    val trimmed = label.trim()
+    if (trimmed.isEmpty()) return "?"
+    val first = trimmed[0]
+    return if (first.code > 0x7F) first.toString() else trimmed.take(2).uppercase()
 }

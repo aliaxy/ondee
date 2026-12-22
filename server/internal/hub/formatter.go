@@ -419,7 +419,7 @@ func resolveHomeActionItems(ids []string, saved []config.Action, lang string) []
 			items = append(items, protocol.LayoutAction{
 				ID:    a.ID,
 				Label: a.Label,
-				Icon:  a.Icon,
+				Icon:  effectiveActionIcon(&a),
 				Color: a.Color,
 			})
 			continue
@@ -440,6 +440,25 @@ func resolveHomeActionItems(ids []string, saved []config.Action, lang string) []
 		}
 	}
 	return items
+}
+
+func effectiveActionIcon(a *config.Action) string {
+	if a == nil {
+		return ""
+	}
+	if a.Icon != "" {
+		return a.Icon
+	}
+	switch a.Kind {
+	case config.ActionKindURL:
+		return "sys:kind_url"
+	case config.ActionKindFolder:
+		return "sys:kind_folder"
+	case config.ActionKindCommand:
+		return "sys:kind_command"
+	default:
+		return ""
+	}
 }
 
 // BuildWidgets converts a telemetry Snapshot, configured thresholds, and custom

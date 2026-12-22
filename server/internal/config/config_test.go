@@ -78,11 +78,18 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 	}
 	multi := cfg.Clone()
 	multi.Actions = []Action{
+		{ID: "app", Kind: ActionKindApp, Label: "Steam", Target: ` "C:\Program Files\Steam\steam.exe" `},
 		{ID: "web", Kind: ActionKindURL, Label: "Docs", Target: "https://example.com"},
-		{ID: "dir", Kind: ActionKindFolder, Label: "Home", Target: "/tmp"},
+		{ID: "dir", Kind: ActionKindFolder, Label: "Home", Target: `"/tmp"`},
 		{ID: "cmd", Kind: ActionKindCommand, Label: "Echo", Target: "echo hi"},
 	}
 	multi.Normalize()
+	if multi.Actions[0].Target != `C:\Program Files\Steam\steam.exe` {
+		t.Fatalf("expected stripped app quotes, got %q", multi.Actions[0].Target)
+	}
+	if multi.Actions[2].Target != "/tmp" {
+		t.Fatalf("expected stripped folder quotes, got %q", multi.Actions[2].Target)
+	}
 	if err := multi.Validate(); err != nil {
 		t.Fatalf("expected custom actions to pass: %v", err)
 	}

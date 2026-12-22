@@ -971,6 +971,7 @@ class ActionTileView(
     dense: Boolean,
     private val action: LayoutAction,
     private val onTap: (LayoutAction) -> Unit,
+    ultraCompact: Boolean = false,
 ) : LinearLayout(context) {
     private val iconImage: ImageView
     private val monogramView: TextView
@@ -982,12 +983,22 @@ class ActionTileView(
         orientation = VERTICAL
         gravity = Gravity.CENTER
         background = normalBg
-        val pad = OndeeTheme.dp(context, if (dense) 4f else if (compact) 6f else 10f)
+        val pad =
+            OndeeTheme.dp(
+                context,
+                when {
+                    ultraCompact -> 2.5f
+                    dense -> 4f
+                    compact -> 6f
+                    else -> 10f
+                },
+            )
         setPadding(pad, pad, pad, pad)
         isClickable = true
 
         val iconBoxDp =
             when {
+                ultraCompact -> 20f
                 dense && compact -> 28f
                 dense -> 34f
                 compact -> 40f
@@ -998,11 +1009,16 @@ class ActionTileView(
 
         monogramView =
             TextView(context).apply {
-                text = action.label.trim().take(2).uppercase()
+                text = formatMonogram(action.label)
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (dense) 12.5f else if (compact) 15f else 17f,
+                    when {
+                        ultraCompact -> 9.5f
+                        dense -> 12.5f
+                        compact -> 15f
+                        else -> 17f
+                    },
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 gravity = Gravity.CENTER
@@ -1031,7 +1047,7 @@ class ActionTileView(
                 visibility = GONE
             }
         if (action.icon.startsWith("sys:")) {
-            val iconPad = OndeeTheme.dp(context, if (dense) 4f else 6f)
+            val iconPad = OndeeTheme.dp(context, if (ultraCompact) 2f else if (dense) 4f else 6f)
             iconImage.setPadding(iconPad, iconPad, iconPad, iconPad)
             iconImage.setImageDrawable(
                 SystemIconDrawable(action.icon, accentColor ?: OndeeTheme.ACCENT_MOON)
@@ -1049,7 +1065,12 @@ class ActionTileView(
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (dense) 10.5f else if (compact) 12f else 13.5f,
+                    when {
+                        ultraCompact -> 9.5f
+                        dense -> 10.5f
+                        compact -> 12f
+                        else -> 13.5f
+                    },
                 )
                 gravity = Gravity.CENTER
                 maxLines = 1
@@ -1058,7 +1079,16 @@ class ActionTileView(
         addView(
             labelView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(context, if (dense) 3f else if (compact) 5f else 7f)
+                topMargin =
+                    OndeeTheme.dp(
+                        context,
+                        when {
+                            ultraCompact -> 1.5f
+                            dense -> 3f
+                            compact -> 5f
+                            else -> 7f
+                        },
+                    )
             },
         )
 

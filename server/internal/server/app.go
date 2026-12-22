@@ -142,6 +142,7 @@ func New(opts Options) (*App, error) {
 		cfg:       cfg,
 		sseSubs:   make(map[chan struct{}]struct{}),
 	}
+	a.hydrateActionIcons(&a.cfg, nil)
 
 	a.pairing = pairing.NewManager(
 		tlsID.Fingerprint,
@@ -325,14 +326,18 @@ func (a *App) hostName() string {
 }
 
 func (a *App) applyReloadedConfig(cfg *config.Config) {
+	cur := a.getConfig()
+	next := cfg.Clone()
+	a.hydrateActionIcons(&next, &cur)
+
 	a.cfgMu.Lock()
-	a.cfg = cfg.Clone()
+	a.cfg = next.Clone()
 	a.cfgMu.Unlock()
 
-	a.applyPlatformConfig(cfg)
-	a.hub.UpdateConfig(cfg)
+	a.applyPlatformConfig(&next)
+	a.hub.UpdateConfig(&next)
 	a.notifyAdminEvent()
-	a.logger.Info("reloaded config.yaml", "host_name", cfg.HostName, "actions", len(cfg.Actions))
+	a.logger.Info("reloaded config.yaml", "host_name", next.HostName, "actions", len(next.Actions))
 }
 
 func (a *App) applyPlatformConfig(cfg *config.Config) {
@@ -363,6 +368,7 @@ func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) 
 	if err := next.Validate(); err != nil {
 		return config.Config{}, err
 	}
+	a.hydrateActionIcons(next, &cur)
 
 	if err := config.SaveAtomic(a.configDir, next); err != nil {
 		return config.Config{}, err
@@ -382,6 +388,40 @@ func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) 
 	a.hub.UpdateConfig(&saved)
 	a.notifyAdminEvent()
 	return saved, nil
+}
+
+// hydrateActionIcons extracts and caches icons for manually added or retargeted
+// app actions so clients receive crisp icons instead of empty hashes.
+func (a *App) hydrateActionIcons(next, prev *config.Config) {
+	if a.plat == nil || a.plat.Launcher == nil || next == nil {
+		return
+	}
+	var prevTargets map[string]string
+	if prev != nil {
+		prevTargets = make(map[string]string, len(prev.Actions))
+		for i := range prev.Actions {
+			prevTargets[prev.Actions[i].ID] = prev.Actions[i].Target
+		}
+	}
+	for i := range next.Actions {
+		act := &next.Actions[i]
+		if act.Kind != config.ActionKindApp {
+			continue
+		}
+		targetChanged := prevTargets != nil && prevTargets[act.ID] != "" && prevTargets[act.ID] != act.Target
+		if act.Icon != "" && !targetChanged {
+			continue
+		}
+		if targetChanged {
+			act.Icon = ""
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		hash, err := a.plat.Launcher.ExtractIcon(ctx, act.Target)
+		cancel()
+		if err == nil && hash != "" {
+			act.Icon = hash
+		}
+	}
 }
 
 func (a *App) subscribeAdminEvents() (ch chan struct{}, unsub func()) {

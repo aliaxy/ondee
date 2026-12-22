@@ -959,7 +959,7 @@ func (h *Hub) marshalLayoutLocked() ([]byte, error) {
 		actions[i] = protocol.LayoutAction{
 			ID:    a.ID,
 			Label: a.Label,
-			Icon:  a.Icon,
+			Icon:  effectiveActionIcon(a),
 			Color: a.Color,
 		}
 	}

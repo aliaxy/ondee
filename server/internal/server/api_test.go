@@ -59,7 +59,8 @@ func (stubTestCollector) Diagnostics() []platform.SensorSourceStatus {
 }
 
 type stubTestLauncher struct {
-	launched []string
+	launched     []string
+	iconByTarget map[string]string
 }
 
 func (l *stubTestLauncher) ScanApps(context.Context) ([]platform.AppInfo, error) {
@@ -77,7 +78,12 @@ func (l *stubTestLauncher) LaunchAction(_ context.Context, kind, target string) 
 	return platform.LaunchModeFocused, nil
 }
 
-func (l *stubTestLauncher) ExtractIcon(context.Context, string) (string, error) { return "", nil }
+func (l *stubTestLauncher) ExtractIcon(_ context.Context, target string) (string, error) {
+	if l.iconByTarget != nil {
+		return l.iconByTarget[target], nil
+	}
+	return "", nil
+}
 
 type stubTestAutostart struct{ enabled bool }
 
@@ -587,5 +593,74 @@ func TestClassifyReachableIPv4FiltersVirtualAndProxyRanges(t *testing.T) {
 		if ok != tc.keep || lbl != tc.want {
 			t.Errorf("classifyReachableIPv4(%q, %q) = (%q, %v), want (%q, %v)", tc.iface, tc.ip, lbl, ok, tc.want, tc.keep)
 		}
+	}
+}
+
+func TestHydrateActionIconsOnAdminSave(t *testing.T) {
+	cfgDir := t.TempDir()
+	icons, err := platform.NewIconCache(filepath.Join(cfgDir, "cache", "icons"))
+	if err != nil {
+		t.Fatalf("NewIconCache: %v", err)
+	}
+	launcher := &stubTestLauncher{
+		iconByTarget: map[string]string{
+			`C:\Program Files\Demo\demo.exe`: "deadbeef1234",
+			`C:\Program Files\Next\next.exe`: "cafebabe5678",
+		},
+	}
+	app, err := New(Options{
+		ConfigDir:  cfgDir,
+		DisableUDP: true,
+		Platform: &platform.Provider{
+			Collector: stubTestCollector{},
+			Launcher:  launcher,
+			System:    &stubTestSystem{vol: 50},
+			Autostart: &stubTestAutostart{},
+			Icons:     icons,
+		},
+		ConfigPatch: func(c *config.Config) {
+			c.AdminAddr = "127.0.0.1:0"
+			c.TLSAddr = "127.0.0.1:0"
+			c.UDPPort = 0
+			c.PingTarget = "off"
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := app.Start(context.Background(), true); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer app.Close()
+
+	next := app.getConfig()
+	next.Actions = []config.Action{
+		{
+			ID:     "demo",
+			Kind:   config.ActionKindApp,
+			Label:  "Demo",
+			Target: ` "C:\Program Files\Demo\demo.exe" `,
+		},
+	}
+	saved, err := app.updateConfigFromAdmin(&next)
+	if err != nil {
+		t.Fatalf("updateConfigFromAdmin: %v", err)
+	}
+	if saved.Actions[0].Target != `C:\Program Files\Demo\demo.exe` {
+		t.Fatalf("target not unquoted: %q", saved.Actions[0].Target)
+	}
+	if saved.Actions[0].Icon != "deadbeef1234" {
+		t.Fatalf("expected auto-extracted icon hash, got %q", saved.Actions[0].Icon)
+	}
+
+	// Retargeting should replace stale icon hash.
+	retarget := saved.Clone()
+	retarget.Actions[0].Target = `C:\Program Files\Next\next.exe`
+	saved2, err := app.updateConfigFromAdmin(&retarget)
+	if err != nil {
+		t.Fatalf("updateConfigFromAdmin retarget: %v", err)
+	}
+	if saved2.Actions[0].Icon != "cafebabe5678" {
+		t.Fatalf("expected refreshed icon hash on retarget, got %q", saved2.Actions[0].Icon)
 	}
 }

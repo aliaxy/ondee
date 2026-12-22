@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 )
@@ -271,6 +273,144 @@ func ShouldSkipStartMenuApp(label, targetPath string) bool {
 		return true
 	}
 	return false
+}
+
+// ShouldSkipProgramExe filters noisy helper, updater, runtime, and installer
+// executables when scanning Registry entries or Program Files directories.
+func ShouldSkipProgramExe(label, targetPath string) bool {
+	if ShouldSkipStartMenuApp(label, targetPath) {
+		return true
+	}
+	lowerLabel := strings.ToLower(strings.TrimSpace(label))
+	for _, skip := range []string{
+		"updater",
+		"update",
+		"installer",
+		"setup",
+		"crashpad",
+		"crashreport",
+		"crash handler",
+		"redistributable",
+		"runtime",
+		"sdk",
+		"driver",
+		"helper",
+		"service",
+		"daemon",
+		"elevat",
+		"watchdog",
+		"telemetry",
+	} {
+		if strings.Contains(lowerLabel, skip) {
+			return true
+		}
+	}
+
+	lowerTarget := strings.ToLower(strings.TrimSpace(targetPath))
+	base := lowerTarget
+	if idx := strings.LastIndexAny(base, `/\`); idx >= 0 {
+		base = base[idx+1:]
+	}
+	stem := strings.TrimSuffix(base, ".exe")
+	if slices.Contains([]string{
+		"setup",
+		"install",
+		"installer",
+		"update",
+		"updater",
+		"squirrel",
+		"crashpad_handler",
+		"crashreporter",
+		"werfault",
+		"createdump",
+		"conhost",
+		"cmd",
+		"powershell",
+		"pwsh",
+		"wscript",
+		"cscript",
+		"rundll32",
+		"regsvr32",
+		"taskkill",
+		"dxsetup",
+		"vcredist",
+		"vc_redist",
+		"python",
+		"pythonw",
+		"node",
+		"java",
+		"javaw",
+		"git-bash",
+		"ssh",
+		"ssh-agent",
+	}, stem) {
+		return true
+	}
+	for _, part := range []string{
+		"unins",
+		"uninstall",
+		"updater",
+		"update_helper",
+		"crashpad",
+		"crashreport",
+		"bugreport",
+		"redist",
+		"elevat",
+		"broker",
+		"helper",
+		"daemon",
+		"watchdog",
+		"notification_helper",
+		"chrome_proxy",
+		"chrome_pwa_launcher",
+		"msedgewebview",
+	} {
+		if strings.Contains(stem, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseDisplayIconPath parses Windows Registry DisplayIcon values such as
+// `"C:\Program Files\App\app.exe",0` or `C:\App\app.exe,-101` into a path and icon index.
+func ParseDisplayIconPath(raw string) (string, int32) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", 0
+	}
+	var iconIdx int32
+	if comma := strings.LastIndex(s, ","); comma > 0 {
+		tail := strings.TrimSpace(s[comma+1:])
+		if n, err := strconv.ParseInt(tail, 10, 32); err == nil {
+			iconIdx = int32(n)
+			s = strings.TrimSpace(s[:comma])
+		}
+	}
+	s = strings.Trim(s, `"'`)
+	return strings.TrimSpace(s), iconIdx
+}
+
+// ExtractExeFromCommand extracts a clean .exe path from a quoted or unquoted
+// Windows Registry command/path string.
+func ExtractExeFromCommand(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if s[0] == '"' {
+		if end := strings.Index(s[1:], `"`); end > 0 {
+			cand := strings.TrimSpace(s[1 : 1+end])
+			if strings.HasSuffix(strings.ToLower(cand), ".exe") {
+				return cand
+			}
+		}
+	}
+	lower := strings.ToLower(s)
+	if idx := strings.Index(lower, ".exe"); idx > 0 {
+		return strings.Trim(strings.TrimSpace(s[:idx+4]), `"'`)
+	}
+	return ""
 }
 
 func parseLnkLocalBasePath(block []byte) string {

@@ -368,22 +368,32 @@ func (c *Config) Normalize() {
 		c.Actions = []Action{}
 	}
 	for i := range c.Actions {
-		if strings.TrimSpace(c.Actions[i].Kind) == "" {
+		c.Actions[i].ID = strings.TrimSpace(c.Actions[i].ID)
+		c.Actions[i].Kind = strings.TrimSpace(c.Actions[i].Kind)
+		c.Actions[i].Label = strings.TrimSpace(c.Actions[i].Label)
+		c.Actions[i].Icon = strings.TrimSpace(c.Actions[i].Icon)
+		c.Actions[i].Color = strings.TrimSpace(c.Actions[i].Color)
+		if c.Actions[i].Kind == "" {
 			c.Actions[i].Kind = ActionKindApp
 		}
-		if c.Actions[i].Kind == ActionKindSystem {
+		switch c.Actions[i].Kind {
+		case ActionKindApp, ActionKindFolder:
+			c.Actions[i].Target = StripWrappingQuotes(c.Actions[i].Target)
+		case ActionKindSystem:
 			c.Actions[i].Target = strings.TrimSpace(c.Actions[i].Target)
 			if preset, ok := LookupSystemActionPreset(c.Actions[i].Target); ok {
-				if strings.TrimSpace(c.Actions[i].Icon) == "" {
+				if c.Actions[i].Icon == "" {
 					c.Actions[i].Icon = preset.Icon
 				}
-				if strings.TrimSpace(c.Actions[i].Color) == "" {
+				if c.Actions[i].Color == "" {
 					c.Actions[i].Color = preset.Color
 				}
-				if strings.TrimSpace(c.Actions[i].Label) == "" {
+				if c.Actions[i].Label == "" {
 					c.Actions[i].Label = preset.Label
 				}
 			}
+		default:
+			c.Actions[i].Target = strings.TrimSpace(c.Actions[i].Target)
 		}
 	}
 	if c.Pages == nil {
@@ -409,6 +419,16 @@ func (c *Config) Normalize() {
 	if strings.TrimSpace(c.UI.Theme) == "" {
 		c.UI.Theme = def.UI.Theme
 	}
+}
+
+// StripWrappingQuotes trims whitespace and removes matching surrounding single
+// or double quotes (common when pasting Windows Explorer "Copy as path" strings).
+func StripWrappingQuotes(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
+		return strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
 }
 
 // Validate checks security and structural invariants of Config.

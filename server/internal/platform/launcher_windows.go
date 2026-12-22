@@ -20,6 +20,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/aliaxy/ondee/server/internal/platform/winsys"
 )
@@ -27,6 +28,8 @@ import (
 const (
 	winIconSize         = 64
 	startMenuMaxDepth   = 4
+	programDirsMaxDepth = 2
+	maxScannedApps      = 400
 	maxLnkFileBytes     = 1 << 20
 	gwlExStyle          = -20
 	gwOwner             = 4
@@ -230,7 +233,90 @@ func newWindowsLauncher(icons *IconCache, logger *slog.Logger) *windowsLauncher 
 	}
 }
 
+type winAppScanner struct {
+	l           *windowsLauncher
+	seenTargets map[string]struct{}
+	seenExes    map[string]struct{}
+	apps        []AppInfo
+}
+
+func (s *winAppScanner) add(label, target, exePath, iconPath string, iconIndex int32) {
+	if len(s.apps) >= maxScannedApps {
+		return
+	}
+	label = strings.TrimSpace(label)
+	target = filepath.Clean(strings.TrimSpace(target))
+	exePath = filepath.Clean(strings.TrimSpace(exePath))
+	if label == "" || target == "" || exePath == "" || !isRegularFile(exePath) {
+		return
+	}
+	targetKey := strings.ToLower(target)
+	exeKey := strings.ToLower(exePath)
+	if _, dup := s.seenTargets[targetKey]; dup {
+		return
+	}
+	if _, dup := s.seenExes[exeKey]; dup {
+		return
+	}
+	s.seenTargets[targetKey] = struct{}{}
+	s.seenExes[exeKey] = struct{}{}
+
+	var iconHash string
+	if iconPath != "" {
+		if h, err := s.l.extractAndCacheIcon(iconPath, iconIndex); err == nil {
+			iconHash = h
+		}
+	}
+	if iconHash == "" && !strings.EqualFold(iconPath, exePath) {
+		if h, err := s.l.extractAndCacheIcon(exePath, 0); err == nil {
+			iconHash = h
+		}
+	}
+
+	s.apps = append(s.apps, AppInfo{
+		Label:    label,
+		Target:   target,
+		IconHash: iconHash,
+	})
+}
+
 func (l *windowsLauncher) ScanApps(ctx context.Context) ([]AppInfo, error) {
+	sc := &winAppScanner{
+		l:           l,
+		seenTargets: make(map[string]struct{}),
+		seenExes:    make(map[string]struct{}),
+	}
+
+	// Priority 1: Start Menu shortcuts (cleanest display labels and icon references).
+	if err := sc.scanStartMenu(ctx); err != nil {
+		return nil, err
+	}
+	// Priority 2: Registry App Paths (covers apps without Start Menu shortcuts).
+	sc.scanRegistryAppPaths(ctx)
+	// Priority 3: Registry Uninstall keys (DisplayIcon / InstallLocation).
+	sc.scanRegistryUninstall(ctx)
+	// Priority 4: Shallow Program Files / LocalAppData\Programs scan.
+	sc.scanProgramDirs(ctx)
+
+	apps := sc.apps
+	slices.SortFunc(apps, func(a, b AppInfo) int {
+		return cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
+	})
+
+	usedIDs := make(map[string]int, len(apps))
+	for i := range apps {
+		baseID := slugifyAppID(apps[i].Label)
+		usedIDs[baseID]++
+		if usedIDs[baseID] == 1 {
+			apps[i].ID = baseID
+		} else {
+			apps[i].ID = fmt.Sprintf("%s-%d", baseID, usedIDs[baseID])
+		}
+	}
+	return apps, nil
+}
+
+func (s *winAppScanner) scanStartMenu(ctx context.Context) error {
 	var dirs []string
 	for _, folderID := range []*windows.KNOWNFOLDERID{windows.FOLDERID_CommonPrograms, windows.FOLDERID_Programs} {
 		if dir, err := windows.KnownFolderPath(folderID, 0); err == nil && strings.TrimSpace(dir) != "" {
@@ -238,12 +324,9 @@ func (l *windowsLauncher) ScanApps(ctx context.Context) ([]AppInfo, error) {
 		}
 	}
 
-	seenTargets := make(map[string]struct{})
-	var apps []AppInfo
-
 	for _, rootDir := range dirs {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 		if !isExistingDir(rootDir) {
 			continue
@@ -303,48 +386,275 @@ func (l *windowsLauncher) ScanApps(ctx context.Context) ([]AppInfo, error) {
 				iconPath = exePath
 			}
 
-			dedupKey := strings.ToLower(target)
-			if _, dup := seenTargets[dedupKey]; dup {
-				return nil
-			}
-			seenTargets[dedupKey] = struct{}{}
-
-			var iconHash string
-			if iconPath != "" {
-				if h, err := l.extractAndCacheIcon(iconPath, iconIndex); err == nil {
-					iconHash = h
-				}
-			}
-			if iconHash == "" && !strings.EqualFold(iconPath, exePath) {
-				if h, err := l.extractAndCacheIcon(exePath, 0); err == nil {
-					iconHash = h
-				}
-			}
-
-			apps = append(apps, AppInfo{
-				Label:    label,
-				Target:   target,
-				IconHash: iconHash,
-			})
+			s.add(label, target, exePath, iconPath, iconIndex)
 			return nil
 		})
 	}
+	return nil
+}
 
-	slices.SortFunc(apps, func(a, b AppInfo) int {
-		return cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
-	})
-
-	usedIDs := make(map[string]int, len(apps))
-	for i := range apps {
-		baseID := slugifyAppID(apps[i].Label)
-		usedIDs[baseID]++
-		if usedIDs[baseID] == 1 {
-			apps[i].ID = baseID
-		} else {
-			apps[i].ID = fmt.Sprintf("%s-%d", baseID, usedIDs[baseID])
+func (s *winAppScanner) scanRegistryAppPaths(ctx context.Context) {
+	roots := []registry.Key{registry.LOCAL_MACHINE, registry.CURRENT_USER}
+	const subKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths`
+	for _, root := range roots {
+		if ctx.Err() != nil {
+			return
+		}
+		k, err := registry.OpenKey(root, subKey, registry.READ)
+		if err != nil {
+			continue
+		}
+		names, _ := k.ReadSubKeyNames(-1)
+		_ = k.Close()
+		for _, name := range names {
+			if ctx.Err() != nil || len(s.apps) >= maxScannedApps {
+				return
+			}
+			sk, err := registry.OpenKey(root, subKey+`\`+name, registry.READ)
+			if err != nil {
+				continue
+			}
+			raw, _, err := sk.GetStringValue("")
+			_ = sk.Close()
+			if err != nil || strings.TrimSpace(raw) == "" {
+				continue
+			}
+			exe := winsys.ExtractExeFromCommand(expandWindowsEnv(raw))
+			if exe == "" || !isRegularFile(exe) {
+				continue
+			}
+			label := strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))
+			if label == "" {
+				label = strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe))
+			}
+			if winsys.ShouldSkipProgramExe(label, exe) {
+				continue
+			}
+			s.add(label, exe, exe, exe, 0)
 		}
 	}
-	return apps, nil
+}
+
+func (s *winAppScanner) scanRegistryUninstall(ctx context.Context) {
+	type regLoc struct {
+		root registry.Key
+		path string
+	}
+	locs := []regLoc{
+		{registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`},
+		{registry.LOCAL_MACHINE, `SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`},
+		{registry.CURRENT_USER, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`},
+	}
+	for _, loc := range locs {
+		if ctx.Err() != nil {
+			return
+		}
+		k, err := registry.OpenKey(loc.root, loc.path, registry.READ)
+		if err != nil {
+			continue
+		}
+		names, _ := k.ReadSubKeyNames(-1)
+		_ = k.Close()
+		for _, name := range names {
+			if ctx.Err() != nil || len(s.apps) >= maxScannedApps {
+				return
+			}
+			s.inspectUninstallKey(loc.root, loc.path+`\`+name)
+		}
+	}
+}
+
+func (s *winAppScanner) inspectUninstallKey(root registry.Key, keyPath string) {
+	sk, err := registry.OpenKey(root, keyPath, registry.READ)
+	if err != nil {
+		return
+	}
+	defer func() {
+		_ = sk.Close()
+	}()
+
+	if sysComp, _, err := sk.GetIntegerValue("SystemComponent"); err == nil && sysComp == 1 {
+		return
+	}
+	if parent, _, err := sk.GetStringValue("ParentKeyName"); err == nil && strings.TrimSpace(parent) != "" {
+		return
+	}
+	displayName, _, err := sk.GetStringValue("DisplayName")
+	if err != nil || strings.TrimSpace(displayName) == "" {
+		return
+	}
+	displayName = strings.TrimSpace(displayName)
+
+	var (
+		exePath   string
+		iconPath  string
+		iconIndex int32
+	)
+	if rawIcon, _, err := sk.GetStringValue("DisplayIcon"); err == nil && strings.TrimSpace(rawIcon) != "" {
+		p, idx := winsys.ParseDisplayIconPath(expandWindowsEnv(rawIcon))
+		if p != "" && isRegularFile(p) {
+			iconPath = p
+			iconIndex = idx
+			if strings.EqualFold(filepath.Ext(p), ".exe") {
+				exePath = p
+			}
+		}
+	}
+	if exePath == "" {
+		if instDir, _, err := sk.GetStringValue("InstallLocation"); err == nil {
+			instDir = strings.Trim(expandWindowsEnv(strings.TrimSpace(instDir)), `"'`)
+			if isExistingDir(instDir) {
+				exePath = findBestExeInDir(instDir, displayName)
+			}
+		}
+	}
+	if exePath == "" || winsys.ShouldSkipProgramExe(displayName, exePath) {
+		return
+	}
+	if iconPath == "" {
+		iconPath = exePath
+	}
+	s.add(displayName, exePath, exePath, iconPath, iconIndex)
+}
+
+func (s *winAppScanner) scanProgramDirs(ctx context.Context) {
+	var roots []string
+	for _, envName := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
+		if d := strings.TrimSpace(os.Getenv(envName)); d != "" && isExistingDir(d) {
+			roots = append(roots, filepath.Clean(d))
+		}
+	}
+	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+		progDir := filepath.Join(localApp, "Programs")
+		if isExistingDir(progDir) {
+			roots = append(roots, filepath.Clean(progDir))
+		}
+	}
+
+	seenRoots := make(map[string]struct{}, len(roots))
+	for _, rootDir := range roots {
+		if ctx.Err() != nil || len(s.apps) >= maxScannedApps {
+			return
+		}
+		rk := strings.ToLower(rootDir)
+		if _, dup := seenRoots[rk]; dup {
+			continue
+		}
+		seenRoots[rk] = struct{}{}
+
+		entries, err := os.ReadDir(rootDir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if ctx.Err() != nil || len(s.apps) >= maxScannedApps {
+				return
+			}
+			if !entry.IsDir() {
+				continue
+			}
+			dirName := entry.Name()
+			if shouldSkipProgramDir(dirName) {
+				continue
+			}
+			subDir := filepath.Join(rootDir, dirName)
+			if exe := findBestExeInDir(subDir, dirName); exe != "" {
+				label := strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe))
+				if len(dirName) >= len(label) && !strings.EqualFold(dirName, "bin") {
+					label = dirName
+				}
+				if !winsys.ShouldSkipProgramExe(label, exe) {
+					s.add(label, exe, exe, exe, 0)
+				}
+			}
+		}
+	}
+}
+
+func shouldSkipProgramDir(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	switch lower {
+	case "common files", "windowsapps", "windows defender", "windows mail",
+		"windows media player", "windows nt", "windows photo viewer",
+		"windows portable devices", "windows sidebar", "internet explorer",
+		"reference assemblies", "msbuild", "dotnet", "microsoft.net",
+		"uninstall information", "modifiablewindowsapps", "package cache":
+		return true
+	}
+	return strings.HasPrefix(lower, ".")
+}
+
+// findBestExeInDir looks at depth 1 (and direct `bin`/`app` child dirs up to depth 2)
+// inside an application directory to locate its primary executable.
+func findBestExeInDir(dir, hintName string) string {
+	hintLower := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(hintName), " ", ""))
+	var best string
+	bestScore := -1
+
+	inspectDir := func(d string, depth int) {
+		entries, err := os.ReadDir(d)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				if depth < programDirsMaxDepth {
+					lowerSub := strings.ToLower(e.Name())
+					if lowerSub == "bin" || lowerSub == "app" || strings.HasPrefix(lowerSub, "app-") {
+						entries2, err2 := os.ReadDir(filepath.Join(d, e.Name()))
+						if err2 == nil {
+							for _, e2 := range entries2 {
+								if e2.IsDir() || !strings.EqualFold(filepath.Ext(e2.Name()), ".exe") {
+									continue
+								}
+								cand := filepath.Join(d, e.Name(), e2.Name())
+								stem := strings.TrimSuffix(e2.Name(), filepath.Ext(e2.Name()))
+								if winsys.ShouldSkipProgramExe(stem, cand) {
+									continue
+								}
+								score := scoreExeCandidate(stem, hintLower, depth+1)
+								if score > bestScore {
+									bestScore = score
+									best = cand
+								}
+							}
+						}
+					}
+				}
+				continue
+			}
+			if !strings.EqualFold(filepath.Ext(e.Name()), ".exe") {
+				continue
+			}
+			cand := filepath.Join(d, e.Name())
+			stem := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+			if winsys.ShouldSkipProgramExe(stem, cand) {
+				continue
+			}
+			score := scoreExeCandidate(stem, hintLower, depth)
+			if score > bestScore {
+				bestScore = score
+				best = cand
+			}
+		}
+	}
+
+	inspectDir(dir, 1)
+	return best
+}
+
+func scoreExeCandidate(stem, hintLower string, depth int) int {
+	s := strings.ToLower(strings.ReplaceAll(stem, " ", ""))
+	score := 10 - depth*2
+	if hintLower != "" {
+		switch {
+		case s == hintLower:
+			score += 50
+		case strings.Contains(hintLower, s) || strings.Contains(s, hintLower):
+			score += 25
+		}
+	}
+	return score
 }
 
 func (l *windowsLauncher) ExtractIcon(ctx context.Context, target string) (string, error) {
@@ -832,7 +1142,12 @@ func expandWindowsEnv(s string) string {
 }
 
 func validateWindowsTarget(target string) (string, error) {
-	clean := filepath.Clean(strings.TrimSpace(target))
+	trimmed := strings.TrimSpace(target)
+	if len(trimmed) >= 2 && ((trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"') ||
+		(trimmed[0] == '\'' && trimmed[len(trimmed)-1] == '\'')) {
+		trimmed = strings.TrimSpace(trimmed[1 : len(trimmed)-1])
+	}
+	clean := filepath.Clean(trimmed)
 	if !filepath.IsAbs(clean) {
 		return "", fmt.Errorf("%w: %q", ErrInvalidAppTarget, target)
 	}

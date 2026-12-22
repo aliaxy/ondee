@@ -102,6 +102,32 @@ class SystemIconDrawable(
                 drawCorner(canvas, px(15.5f), py(20f), px(20f), py(20f), px(20f), py(15.5f))
                 canvas.drawCircle(px(12f), py(12f), 3f * u, paint)
             }
+            "kind_url" -> {
+                canvas.drawCircle(px(12f), py(12f), 8.5f * u, paint)
+                canvas.drawLine(px(4f), py(9.5f), px(20f), py(9.5f), paint)
+                canvas.drawLine(px(4f), py(14.5f), px(20f), py(14.5f), paint)
+                rect.set(px(8.2f), py(3.5f), px(15.8f), py(20.5f))
+                canvas.drawOval(rect, paint)
+            }
+            "kind_folder" -> {
+                path.reset()
+                path.moveTo(px(3.5f), py(7f))
+                path.lineTo(px(9.2f), py(7f))
+                path.lineTo(px(11f), py(9f))
+                path.lineTo(px(20.5f), py(9f))
+                path.lineTo(px(20.5f), py(18.5f))
+                path.lineTo(px(3.5f), py(18.5f))
+                path.close()
+                canvas.drawPath(path, paint)
+            }
+            "kind_command" -> {
+                path.reset()
+                path.moveTo(px(4.5f), py(7f))
+                path.lineTo(px(10.5f), py(12f))
+                path.lineTo(px(4.5f), py(17f))
+                canvas.drawPath(path, paint)
+                canvas.drawLine(px(12f), py(17.5f), px(19.5f), py(17.5f), paint)
+            }
             else -> {
                 canvas.drawCircle(px(12f), py(12f), 7.5f * u, paint)
             }
