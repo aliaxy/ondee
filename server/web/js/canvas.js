@@ -342,25 +342,27 @@ function buildPresetPage(preset, existingPages, actions) {
     };
   }
   if (preset === "launcher") {
-    const cap = actionGridCapacity(COLS, ROWS, "auto").capacity;
-    return {
-      id,
-      title,
-      cols: COLS,
-      rows: ROWS,
-      cards: [
-        {
-          id: `${id}-grid`,
-          type: "action_grid",
-          x: 0,
-          y: 0,
-          w: COLS,
-          h: ROWS,
-          density: "auto",
-          action_ids: (actions || []).slice(0, cap).map((a) => a.id),
-        },
-      ],
-    };
+    const picked = (actions || []).slice(0, 8);
+    const cards =
+      picked.length > 0
+        ? picked.map((a, idx) => ({
+            id: `${id}-tile-${idx + 1}`,
+            type: "action_tile",
+            x: (idx % 4) * 3,
+            y: Math.floor(idx / 4) * 2,
+            w: 3,
+            h: 2,
+            action_id: a.id,
+          }))
+        : Array.from({ length: 4 }, (_, idx) => ({
+            id: `${id}-tile-${idx + 1}`,
+            type: "action_tile",
+            x: idx * 3,
+            y: 0,
+            w: 3,
+            h: 2,
+          }));
+    return { id, title, cols: COLS, rows: ROWS, cards };
   }
   if (preset === "minimal_clock") {
     return {
@@ -538,6 +540,7 @@ function renderPreviewInto(root, ctx) {
       });
     },
     onResizeCard: (cardId, nextW, nextH) => {
+      uiState.selectedCardId = cardId;
       onMutate((d) => {
         const p = d.pages[pageIdx];
         if (!p) return;
@@ -823,7 +826,10 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
       </div>
       <div class="row-between">
         <span class="badge ${overflowCount > 0 ? "warn" : "ok"} mono">${curIds.length} / ${cap.capacity} (${cap.cols}×${cap.rows})</span>
-        <button type="button" class="btn small primary" id="cv-open-action-modal">${esc(t("canvas.manageActions"))}</button>
+        <div class="btn-group">
+          ${curIds.length > 0 ? `<button type="button" class="btn small" id="cv-unpack-grid">${esc(t("canvas.unpackToTiles"))}</button>` : ""}
+          <button type="button" class="btn small primary" id="cv-open-action-modal">${esc(t("canvas.manageActions"))}</button>
+        </div>
       </div>
       ${
         overflowCount > 0
@@ -1305,6 +1311,63 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
       d.pages.splice(pageIdx + 1, 0, nextPage);
       uiState.canvasPageIdx = pageIdx + 1;
       uiState.selectedCardId = nextPage.cards[0].id;
+    });
+  });
+
+  root.querySelector("#cv-unpack-grid")?.addEventListener("click", () => {
+    onMutate((d) => {
+      const p = d.pages[pageIdx];
+      if (!p) return;
+      const idx = p.cards.findIndex((x) => x.id === selectedCard.id);
+      if (idx < 0) return;
+      const c = p.cards[idx];
+      const ids = Array.isArray(c.action_ids) ? c.action_ids.filter(Boolean) : [];
+      if (ids.length === 0) return;
+
+      const candidates = [
+        [3, 2],
+        [4, 2],
+        [2, 2],
+        [3, 1],
+        [2, 1],
+      ];
+      let chosen = null;
+      for (const [tw, th] of candidates) {
+        const fitCols = Math.floor(c.w / tw);
+        const fitRows = Math.floor(c.h / th);
+        if (fitCols * fitRows >= ids.length) {
+          chosen = { tw, th, fitCols, fitRows };
+          break;
+        }
+      }
+      if (!chosen) {
+        const tw = c.w >= 2 ? 2 : c.w;
+        const th = 1;
+        chosen = { tw, th, fitCols: Math.max(1, Math.floor(c.w / tw)), fitRows: c.h };
+      }
+
+      const maxSlots = chosen.fitCols * chosen.fitRows;
+      const usedIds = new Set(p.cards.map((x) => x.id));
+      usedIds.delete(c.id);
+      const tiles = [];
+      for (let i = 0; i < Math.min(ids.length, maxSlots); i++) {
+        const tileId = uniqueId("tile", usedIds);
+        usedIds.add(tileId);
+        const tile = {
+          id: tileId,
+          type: "action_tile",
+          x: c.x + (i % chosen.fitCols) * chosen.tw,
+          y: c.y + Math.floor(i / chosen.fitCols) * chosen.th,
+          w: chosen.tw,
+          h: chosen.th,
+          action_id: ids[i],
+        };
+        if (c.color) tile.color = c.color;
+        tiles.push(tile);
+      }
+      if (tiles.length === 0) return;
+      p.cards.splice(idx, 1, ...tiles);
+      uiState.selectedCardId = tiles[0].id;
     });
   });
 

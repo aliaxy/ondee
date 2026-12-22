@@ -921,8 +921,9 @@ export function cardMinSize(cardType, style = "") {
       return { minW: 3, minH: 2 };
     case "volume":
       return { minW: 4, minH: 1 };
-    case "action_grid":
     case "action_tile":
+      return { minW: 2, minH: 1 };
+    case "action_grid":
     case "push":
       return { minW: 3, minH: 1 };
     default:
@@ -1226,7 +1227,7 @@ function renderCanvasCardInner(c, ctx) {
     }
     const label = c.title || resolved.label;
     const color = accent || "";
-    const iconPx = isShort ? 18 : c.w >= 4 && c.h >= 2 ? 40 : 30;
+    const iconPx = isShort ? 18 : c.w >= 3 && c.h >= 2 ? 40 : 30;
     const fontPx = isShort ? 11 : 12;
     const iconHTML = renderActionIconHTML(resolved, iconPx);
     return {
@@ -1335,10 +1336,7 @@ export function renderCanvasPreview(container, opts) {
     const { extraCls, html } = renderCanvasCardInner(c, cardCtx);
     const handlesHTML = isPortrait
       ? ""
-      : `
-        <span class="resize-handle handle-e" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="e" title="Resize width"></span>
-        <span class="resize-handle handle-s" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="s" title="Resize height"></span>
-        <span class="resize-handle handle-se" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="se" title="Resize"></span>`;
+      : `<span class="resize-handle handle-se" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="se" title="Drag to resize"></span>`;
     return `<div class="lx04-slot lx04-bento-card ${extraCls} ${sel}" ${isPortrait ? "" : 'draggable="true"'} data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${html}${handlesHTML}</div>`;
   });
 
@@ -1440,21 +1438,25 @@ export function renderCanvasPreview(container, opts) {
       });
     });
 
-    // Hard-clamped edge & corner drag-resize with max-expandable footprint highlight.
+    // Hard-clamped SE corner drag-resize with live visual preview & max-expandable footprint.
     container.querySelectorAll("[data-resize-dir]").forEach((handle) => {
       handle.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         e.stopPropagation();
         const cardId = handle.dataset.resizeCard;
-        const dir = handle.dataset.resizeDir;
         const card = cards.find((item) => item.id === cardId);
         const cardEl = handle.closest("[data-card-id]");
         if (!card || !cardEl || !gridEl) return;
 
-        onSelectCard?.(cardId);
+        // Defer selection rerender until pointerup so DOM stays mounted during live drag preview.
         onResizeStateChange?.(true);
+        cardEl.draggable = false;
+        container.querySelectorAll("[data-card-id].selected").forEach((el) => {
+          el.classList.remove("selected");
+        });
+        cardEl.classList.add("selected", "resizing");
 
-        const env = computeResizeEnvelope(cards, card, dir, cols, rows);
+        const env = computeResizeEnvelope(cards, card, "se", cols, rows);
         const gridRect = gridEl.getBoundingClientRect();
         const cellW = Math.max(8, gridRect.width / cols);
         const cellH = Math.max(8, gridRect.height / rows);
@@ -1470,7 +1472,6 @@ export function renderCanvasPreview(container, opts) {
         pillEl.className = "lx04-resize-pill mono";
         pillEl.textContent = `${card.w}×${card.h}`;
         cardEl.appendChild(pillEl);
-        cardEl.classList.add("resizing");
 
         const startX = e.clientX;
         const startY = e.clientY;
@@ -1478,18 +1479,12 @@ export function renderCanvasPreview(container, opts) {
         let curH = card.h;
 
         const onMove = (mv) => {
-          let nextW = card.w;
-          let nextH = card.h;
-          if (dir === "e" || dir === "se") {
-            const dxCells = Math.round((mv.clientX - startX) / cellW);
-            nextW = Math.max(env.minW, Math.min(env.maxW, card.w + dxCells));
-          }
-          if (dir === "s" || dir === "se") {
-            const dyCells = Math.round((mv.clientY - startY) / cellH);
-            nextH = Math.max(env.minH, Math.min(env.maxH, card.h + dyCells));
-          }
-          // For diagonal SE resize, hard-clamp against L-shaped neighbor corners.
-          if (dir === "se" && !rectFree(env.occ, card.x, card.y, nextW, nextH, cols, rows)) {
+          const dxCells = Math.round((mv.clientX - startX) / cellW);
+          const dyCells = Math.round((mv.clientY - startY) / cellH);
+          let nextW = Math.max(env.minW, Math.min(env.maxW, card.w + dxCells));
+          let nextH = Math.max(env.minH, Math.min(env.maxH, card.h + dyCells));
+          // Hard-clamp against L-shaped neighbor corners while dragging diagonally.
+          if (!rectFree(env.occ, card.x, card.y, nextW, nextH, cols, rows)) {
             if (rectFree(env.occ, card.x, card.y, nextW, curH, cols, rows)) {
               nextH = curH;
             } else if (rectFree(env.occ, card.x, card.y, curW, nextH, cols, rows)) {
@@ -1515,9 +1510,12 @@ export function renderCanvasPreview(container, opts) {
           guideEl.remove();
           pillEl.remove();
           cardEl.classList.remove("resizing");
+          cardEl.draggable = true;
           onResizeStateChange?.(false);
           if (curW !== card.w || curH !== card.h) {
             onResizeCard?.(card.id, curW, curH);
+          } else if (cardId !== selectedCardId) {
+            onSelectCard?.(cardId);
           }
         };
 
