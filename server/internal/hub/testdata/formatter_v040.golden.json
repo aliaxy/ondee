@@ -1,0 +1,294 @@
+{
+  "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "template": "bento_4x2",
+      "cols": 4,
+      "rows": 2,
+      "widgets": [
+        {
+          "id": "home-clock",
+          "kind": "clock",
+          "w": 2,
+          "h": 2,
+          "sub": "WORKSTATION",
+          "borderless": true,
+          "weather": {
+            "temp": 23.5,
+            "unit": "c",
+            "code": 0,
+            "icon": "sun",
+            "condition": "Clear",
+            "hi": 27,
+            "lo": 18,
+            "feels_like": 24,
+            "city": "Shanghai",
+            "fetched_at": 1735000000
+          },
+          "show_seconds": true
+        },
+        {
+          "id": "home-weather",
+          "kind": "weather",
+          "x": 2,
+          "w": 1,
+          "h": 1,
+          "weather": {
+            "temp": 23.5,
+            "unit": "c",
+            "code": 0,
+            "icon": "sun",
+            "condition": "Clear",
+            "hi": 27,
+            "lo": 18,
+            "feels_like": 24,
+            "city": "Shanghai",
+            "fetched_at": 1735000000
+          }
+        },
+        {
+          "id": "home-push-live",
+          "kind": "ring",
+          "x": 3,
+          "w": 1,
+          "h": 1,
+          "label": "AI Quota",
+          "value": "74",
+          "unit": "%",
+          "sub": "reset 2h",
+          "progress": 0.74,
+          "level": "ok",
+          "color": "#38BDF8"
+        },
+        {
+          "id": "home-push-wait",
+          "kind": "text",
+          "x": 2,
+          "y": 1,
+          "w": 2,
+          "h": 1,
+          "label": "Pending Feed",
+          "sub": "missing_feed",
+          "body": "—"
+        }
+      ]
+    },
+    {
+      "id": "overview",
+      "title": "Overview",
+      "template": "grid_2x2",
+      "widgets": [
+        {
+          "id": "p0_0_cpu",
+          "kind": "sparkline",
+          "label": "CPU",
+          "meta": "Ryzen 7 7800X3D",
+          "badge": "69°C · 48W",
+          "value": "34",
+          "unit": "%",
+          "sub": "4.8GHz",
+          "progress": 0.34,
+          "level": "ok",
+          "color": "#34D399",
+          "series": [30, 34]
+        },
+        {
+          "id": "p0_1_gpu",
+          "kind": "sparkline",
+          "label": "GPU",
+          "meta": "RTX 4070",
+          "badge": "66°C · 165W",
+          "value": "58",
+          "unit": "%",
+          "sub": "6.0/12 GB",
+          "progress": 0.58,
+          "level": "ok",
+          "color": "#A3E635",
+          "series": [50, 58]
+        },
+        {
+          "id": "p0_2_storage_ram",
+          "kind": "storage_ram",
+          "label": "RAM & DISK",
+          "meta": "UP 14h 22m",
+          "level": "ok",
+          "color": "#A78BFA",
+          "bars": [
+            {
+              "label": "RAM",
+              "value": "14.2/32G",
+              "progress": 0.44,
+              "level": "ok",
+              "color": "#A78BFA",
+              "group": "mem"
+            },
+            {
+              "label": "VRAM",
+              "value": "6.0/12G",
+              "progress": 0.5,
+              "level": "ok",
+              "color": "#A3E635",
+              "group": "mem"
+            },
+            {
+              "label": "C:",
+              "value": "68%",
+              "progress": 0.68,
+              "level": "ok",
+              "color": "#94A3B8",
+              "group": "disk"
+            },
+            {
+              "label": "E:",
+              "value": "25%",
+              "progress": 0.25,
+              "level": "ok",
+              "color": "#94A3B8",
+              "group": "disk"
+            },
+            {
+              "label": "D:",
+              "value": "42%",
+              "progress": 0.42,
+              "level": "ok",
+              "color": "#94A3B8",
+              "group": "disk"
+            }
+          ]
+        },
+        {
+          "id": "p0_3_net",
+          "kind": "sparkline",
+          "label": "NET",
+          "sub": "Ping 18ms · 3%",
+          "color": "#38BDF8",
+          "color_b": "#F59E0B",
+          "a_label": "↑",
+          "a_value": "2.0 MB/s",
+          "b_label": "↓",
+          "b_value": "8.0 MB/s",
+          "series": [25],
+          "series_b": [100]
+        }
+      ]
+    },
+    {
+      "id": "push-1",
+      "title": "Push",
+      "template": "grid_2x2",
+      "widgets": [
+        {
+          "id": "ha_temp",
+          "kind": "metric",
+          "label": "Room",
+          "value": "24.5",
+          "unit": "°C",
+          "level": "ok"
+        }
+      ]
+    }
+  ],
+  "flat": [
+    {
+      "id": "p0_0_cpu",
+      "kind": "sparkline",
+      "label": "CPU",
+      "meta": "Ryzen 7 7800X3D",
+      "badge": "69°C · 48W",
+      "value": "34",
+      "unit": "%",
+      "sub": "4.8GHz",
+      "progress": 0.34,
+      "level": "ok",
+      "color": "#34D399",
+      "series": [30, 34]
+    },
+    {
+      "id": "p0_1_gpu",
+      "kind": "sparkline",
+      "label": "GPU",
+      "meta": "RTX 4070",
+      "badge": "66°C · 165W",
+      "value": "58",
+      "unit": "%",
+      "sub": "6.0/12 GB",
+      "progress": 0.58,
+      "level": "ok",
+      "color": "#A3E635",
+      "series": [50, 58]
+    },
+    {
+      "id": "p0_2_storage_ram",
+      "kind": "storage_ram",
+      "label": "RAM & DISK",
+      "meta": "UP 14h 22m",
+      "level": "ok",
+      "color": "#A78BFA",
+      "bars": [
+        {
+          "label": "RAM",
+          "value": "14.2/32G",
+          "progress": 0.44,
+          "level": "ok",
+          "color": "#A78BFA",
+          "group": "mem"
+        },
+        {
+          "label": "VRAM",
+          "value": "6.0/12G",
+          "progress": 0.5,
+          "level": "ok",
+          "color": "#A3E635",
+          "group": "mem"
+        },
+        {
+          "label": "C:",
+          "value": "68%",
+          "progress": 0.68,
+          "level": "ok",
+          "color": "#94A3B8",
+          "group": "disk"
+        },
+        {
+          "label": "E:",
+          "value": "25%",
+          "progress": 0.25,
+          "level": "ok",
+          "color": "#94A3B8",
+          "group": "disk"
+        },
+        {
+          "label": "D:",
+          "value": "42%",
+          "progress": 0.42,
+          "level": "ok",
+          "color": "#94A3B8",
+          "group": "disk"
+        }
+      ]
+    },
+    {
+      "id": "p0_3_net",
+      "kind": "sparkline",
+      "label": "NET",
+      "sub": "Ping 18ms · 3%",
+      "color": "#38BDF8",
+      "color_b": "#F59E0B",
+      "a_label": "↑",
+      "a_value": "2.0 MB/s",
+      "b_label": "↓",
+      "b_value": "8.0 MB/s",
+      "series": [25],
+      "series_b": [100]
+    },
+    {
+      "id": "ha_temp",
+      "kind": "metric",
+      "label": "Room",
+      "value": "24.5",
+      "unit": "°C",
+      "level": "ok"
+    }
+  ]
+}

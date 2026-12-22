@@ -39,12 +39,31 @@ func BuildFramePagesWithAudio(
 	cfg *config.Config,
 	pushed []protocol.Widget,
 ) ([]protocol.MonitorPageFrame, []protocol.Widget) {
+	return BuildFramePagesFull(snap, hist, audio, nil, cfg, pushed)
+}
+
+// BuildFramePagesFull builds template-arranged pages (optional Bento Home with live audio,
+// cached weather, and mounted Push slots, followed by monitor pages and unmounted Push pages)
+// plus a backward-compatible flat widget list for older clients.
+func BuildFramePagesFull(
+	snap *platform.Snapshot,
+	hist *HistorySnapshot,
+	audio *platform.AudioState,
+	weather *protocol.WeatherInfo,
+	cfg *config.Config,
+	pushed []protocol.Widget,
+) ([]protocol.MonitorPageFrame, []protocol.Widget) {
 	if hist == nil {
 		hist = &HistorySnapshot{}
 	}
 	cfgPages := cfg.Monitor.Pages
 	if len(cfgPages) == 0 {
 		cfgPages = config.DefaultMonitorConfig().Pages
+	}
+
+	pushedByID := make(map[string]protocol.Widget, len(pushed))
+	for i := range pushed {
+		pushedByID[pushed[i].ID] = pushed[i]
 	}
 
 	extraCap := len(cfgPages) + 1
@@ -55,7 +74,7 @@ func BuildFramePagesWithAudio(
 	flat := make([]protocol.Widget, 0, len(cfgPages)*4+len(pushed))
 
 	if cfg.Home.IsEnabled() {
-		pages = append(pages, buildHomePage(snap, hist, audio, cfg))
+		pages = append(pages, buildHomePage(snap, hist, audio, weather, cfg, pushedByID))
 	}
 
 	for pIdx := range cfgPages {
@@ -78,11 +97,21 @@ func BuildFramePagesWithAudio(
 		})
 	}
 
-	// Auto-append external /api/push/{id} widgets as trailing grid_2x2 pages.
-	for i := 0; i < len(pushed); i += pushedWidgetsPerPage {
-		end := min(i+pushedWidgetsPerPage, len(pushed))
+	// Exclude Push IDs already mounted on an enabled Home page from trailing push-N pages.
+	mountedPush := cfg.Home.MountedPushIDs()
+	unmounted := make([]protocol.Widget, 0, len(pushed))
+	for i := range pushed {
+		if _, mounted := mountedPush[pushed[i].ID]; mounted {
+			continue
+		}
+		unmounted = append(unmounted, pushed[i])
+	}
+
+	// Auto-append remaining external /api/push/{id} widgets as trailing grid_2x2 pages.
+	for i := 0; i < len(unmounted); i += pushedWidgetsPerPage {
+		end := min(i+pushedWidgetsPerPage, len(unmounted))
 		chunk := make([]protocol.Widget, end-i)
-		copy(chunk, pushed[i:end])
+		copy(chunk, unmounted[i:end])
 		pages = append(pages, protocol.MonitorPageFrame{
 			ID:       fmt.Sprintf("push-%d", i/pushedWidgetsPerPage+1),
 			Title:    "Push",
@@ -99,7 +128,9 @@ func buildHomePage(
 	snap *platform.Snapshot,
 	hist *HistorySnapshot,
 	audio *platform.AudioState,
+	weather *protocol.WeatherInfo,
 	cfg *config.Config,
+	pushedByID map[string]protocol.Widget,
 ) protocol.MonitorPageFrame {
 	cols := cfg.Home.Cols
 	if cols == 0 {
@@ -112,7 +143,7 @@ func buildHomePage(
 	widgets := make([]protocol.Widget, 0, len(cfg.Home.Cards))
 	for i := range cfg.Home.Cards {
 		card := &cfg.Home.Cards[i]
-		w := buildHomeCardWidget(card, snap, hist, audio, cfg)
+		w := buildHomeCardWidget(card, snap, hist, audio, weather, cfg, pushedByID)
 		w.X = card.X
 		w.Y = card.Y
 		w.W = card.W
@@ -134,17 +165,57 @@ func buildHomeCardWidget(
 	snap *platform.Snapshot,
 	hist *HistorySnapshot,
 	audio *platform.AudioState,
+	weather *protocol.WeatherInfo,
 	cfg *config.Config,
+	pushedByID map[string]protocol.Widget,
 ) protocol.Widget {
 	switch card.Type {
 	case config.HomeCardClock:
-		return protocol.Widget{
+		w := protocol.Widget{
 			ID:          card.ID,
 			Kind:        protocol.WidgetKindClock,
 			Label:       card.Title,
 			Sub:         cfg.HostName,
 			Color:       card.Color,
 			ShowSeconds: card.ShowSeconds,
+			Borderless:  card.Borderless,
+		}
+		if card.ShowWeather && weather != nil {
+			cp := *weather
+			w.Weather = &cp
+		}
+		return w
+	case config.HomeCardWeather:
+		w := protocol.Widget{
+			ID:    card.ID,
+			Kind:  protocol.WidgetKindWeather,
+			Label: card.Title,
+			Color: card.Color,
+		}
+		if weather != nil {
+			cp := *weather
+			w.Weather = &cp
+		}
+		return w
+	case config.HomeCardPush:
+		if pushed, ok := pushedByID[card.PushID]; ok {
+			cp := pushed
+			cp.ID = card.ID
+			if cp.Label == "" && card.Title != "" {
+				cp.Label = card.Title
+			}
+			if cp.Color == "" && card.Color != "" {
+				cp.Color = card.Color
+			}
+			return cp
+		}
+		return protocol.Widget{
+			ID:    card.ID,
+			Kind:  protocol.WidgetKindText,
+			Label: slotLabel(card.Title, card.PushID),
+			Sub:   card.PushID,
+			Body:  "—",
+			Color: card.Color,
 		}
 	case config.HomeCardStatsQuad:
 		metrics := card.Metrics
@@ -497,12 +568,14 @@ func buildCPUWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 		ID:       id,
 		Kind:     singleWidgetKind(slot.Style),
 		Label:    label,
+		Meta:     snap.CPUModel,
+		Badge:    formatCPUBadge(snap, slot.Fields),
 		Value:    fmt.Sprintf("%.0f", pct),
 		Unit:     "%",
 		Sub:      formatCPUSub(snap, slot.Fields),
 		Progress: &prog,
 		Level:    levelFor(pct, th),
-		Color:    slot.Color,
+		Color:    resolvedColor(slot.Color, colorCPU),
 	}
 	if w.Kind == protocol.WidgetKindSparkline {
 		w.Series = hist.CPU
@@ -521,12 +594,14 @@ func buildGPUWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 		ID:       id,
 		Kind:     singleWidgetKind(slot.Style),
 		Label:    label,
+		Meta:     snap.GPUModel,
+		Badge:    formatGPUBadge(snap, slot.Fields),
 		Value:    fmt.Sprintf("%.0f", pct),
 		Unit:     "%",
 		Sub:      formatGPUSub(snap, slot.Fields),
 		Progress: &prog,
 		Level:    levelFor(pct, th),
-		Color:    slot.Color,
+		Color:    resolvedColor(slot.Color, colorGPU),
 	}
 	if w.Kind == protocol.WidgetKindSparkline {
 		w.Series = hist.GPU
@@ -575,7 +650,7 @@ func buildRAMWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 		Sub:      strings.Join(parts, " · "),
 		Progress: &prog,
 		Level:    levelFor(ramPct, th),
-		Color:    slot.Color,
+		Color:    resolvedColor(slot.Color, colorRAM),
 	}
 	if w.Kind == protocol.WidgetKindSparkline {
 		w.Series = hist.RAM
@@ -750,15 +825,20 @@ func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 	}
 	var sub string
 	if hasField(slot.Fields, "ping", []string{"ping"}) && snap.PingMs != nil {
-		sub = fmt.Sprintf("%.0f ms", math.Round(*snap.PingMs))
+		if snap.PingLossPct != nil {
+			sub = fmt.Sprintf("Ping %.0fms · %.0f%%", math.Round(*snap.PingMs), math.Round(*snap.PingLossPct))
+		} else {
+			sub = fmt.Sprintf("Ping %.0fms", math.Round(*snap.PingMs))
+		}
 	}
-	// Upload (↑) on top, Download (↓) on bottom.
+	// Upload (↑) on top (Sky / custom primary), Download (↓) on bottom (fixed Amber).
 	w := protocol.Widget{
 		ID:     id,
 		Kind:   kind,
 		Label:  label,
 		Sub:    sub,
-		Color:  slot.Color,
+		Color:  resolvedColor(slot.Color, colorNetUp),
+		ColorB: colorNetDown,
 		ALabel: "↑",
 		AValue: fmtFn(snap.NetTxBytesPS),
 		BLabel: "↓",
@@ -878,7 +958,7 @@ func buildDiskWidget(id string, slot *config.MonitorSlot, snap *platform.Snapsho
 		Sub:      strings.Join(parts, " · "),
 		Progress: &prog,
 		Level:    levelFor(pct, th),
-		Color:    slot.Color,
+		Color:    resolvedColor(slot.Color, colorDisk),
 	}
 	if kind == protocol.WidgetKindSparkline {
 		if wantIO && len(hist.DiskRead) > 0 {
@@ -911,7 +991,7 @@ func buildDiskIOWidget(id string, slot *config.MonitorSlot, snap *platform.Snaps
 		ID:     id,
 		Kind:   kind,
 		Label:  label,
-		Color:  slot.Color,
+		Color:  resolvedColor(slot.Color, colorDisk),
 		ALabel: "R",
 		AValue: FormatRate(readPS),
 		BLabel: "W",
@@ -1037,17 +1117,23 @@ func hasField(fields []string, target string, defaults []string) bool {
 	return slices.Contains(fields, target)
 }
 
-func formatCPUSub(snap *platform.Snapshot, fields []string) string {
+func formatCPUBadge(snap *platform.Snapshot, fields []string) string {
 	defs := []string{"temp", "clock", "power"}
 	var parts []string
 	if hasField(fields, "temp", defs) && snap.CPUTempC != nil {
 		parts = append(parts, fmt.Sprintf("%.0f°C", math.Round(*snap.CPUTempC)))
 	}
-	if hasField(fields, "clock", defs) && snap.CPUClockMHz != nil && *snap.CPUClockMHz > 0 {
-		parts = append(parts, formatClock(*snap.CPUClockMHz))
-	}
 	if hasField(fields, "power", defs) && snap.CPUPowerW != nil && *snap.CPUPowerW > 0 {
 		parts = append(parts, fmt.Sprintf("%.0fW", math.Round(*snap.CPUPowerW)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func formatCPUSub(snap *platform.Snapshot, fields []string) string {
+	defs := []string{"temp", "clock", "power"}
+	var parts []string
+	if hasField(fields, "clock", defs) && snap.CPUClockMHz != nil && *snap.CPUClockMHz > 0 {
+		parts = append(parts, formatClock(*snap.CPUClockMHz))
 	}
 	if hasField(fields, "fan", defs) && snap.FanRPM != nil && *snap.FanRPM > 0 {
 		parts = append(parts, fmt.Sprintf("%.0f RPM", math.Round(*snap.FanRPM)))
@@ -1055,12 +1141,21 @@ func formatCPUSub(snap *platform.Snapshot, fields []string) string {
 	return strings.Join(parts, " · ")
 }
 
-func formatGPUSub(snap *platform.Snapshot, fields []string) string {
+func formatGPUBadge(snap *platform.Snapshot, fields []string) string {
 	defs := []string{"temp", "vram", "power"}
 	var parts []string
 	if hasField(fields, "temp", defs) && snap.GPUTempC != nil {
 		parts = append(parts, fmt.Sprintf("%.0f°C", math.Round(*snap.GPUTempC)))
 	}
+	if hasField(fields, "power", defs) && snap.GPUPowerW != nil && *snap.GPUPowerW > 0 {
+		parts = append(parts, fmt.Sprintf("%.0fW", math.Round(*snap.GPUPowerW)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func formatGPUSub(snap *platform.Snapshot, fields []string) string {
+	defs := []string{"temp", "vram", "power"}
+	var parts []string
 	if hasField(fields, "vram", defs) {
 		switch {
 		case snap.VRAMUsedGB != nil && snap.VRAMTotalGB != nil && *snap.VRAMTotalGB > 0:
@@ -1069,9 +1164,6 @@ func formatGPUSub(snap *platform.Snapshot, fields []string) string {
 			parts = append(parts, fmt.Sprintf("%.1f GB", *snap.VRAMUsedGB))
 		}
 	}
-	if hasField(fields, "power", defs) && snap.GPUPowerW != nil && *snap.GPUPowerW > 0 {
-		parts = append(parts, fmt.Sprintf("%.0fW", math.Round(*snap.GPUPowerW)))
-	}
 	if hasField(fields, "clock", defs) && snap.GPUClockMHz != nil && *snap.GPUClockMHz > 0 {
 		parts = append(parts, formatClock(*snap.GPUClockMHz))
 	}
@@ -1079,6 +1171,13 @@ func formatGPUSub(snap *platform.Snapshot, fields []string) string {
 		parts = append(parts, fmt.Sprintf("Fan %.0f%%", math.Round(*snap.GPUFanPct)))
 	}
 	return strings.Join(parts, " · ")
+}
+
+func resolvedColor(custom, fallback string) string {
+	if trimmed := strings.TrimSpace(custom); trimmed != "" {
+		return trimmed
+	}
+	return fallback
 }
 
 func formatClock(mhz float64) string {

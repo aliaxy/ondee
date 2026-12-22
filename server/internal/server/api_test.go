@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"github.com/aliaxy/ondee/server/internal/pairing"
 	"github.com/aliaxy/ondee/server/internal/platform"
 	"github.com/aliaxy/ondee/server/internal/protocol"
+	"github.com/aliaxy/ondee/server/internal/weather"
 )
 
 type stubTestCollector struct {
@@ -471,6 +473,97 @@ func TestConsolePreviewZeroPollDiagnosticsAndLogs(t *testing.T) {
 	_ = testResp.Body.Close()
 	if len(launcher.launched) != 1 || launcher.launched[0] != "url:https://example.com" {
 		t.Fatalf("unexpected launched actions: %+v", launcher.launched)
+	}
+}
+
+func TestConsolePushListAndWeatherSearchRefreshWhenDisabled(t *testing.T) {
+	mockWeatherSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("name") != "" {
+			_, _ = w.Write([]byte(`{"results":[{"name":"Beijing","admin1":"Beijing","country":"China","country_code":"CN","latitude":39.9042,"longitude":116.4074}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"current":{"temperature_2m":18.5,"apparent_temperature":17.9,"is_day":1,"weather_code":2},"daily":{"temperature_2m_max":[22.0],"temperature_2m_min":[11.0]}}`))
+	}))
+	defer mockWeatherSrv.Close()
+
+	cfgDir := t.TempDir()
+	icons, err := platform.NewIconCache(filepath.Join(cfgDir, "cache", "icons"))
+	if err != nil {
+		t.Fatalf("NewIconCache: %v", err)
+	}
+	app, err := New(Options{
+		ConfigDir:     cfgDir,
+		DisableUDP:    true,
+		WeatherClient: weather.NewClientWithBaseURLs(mockWeatherSrv.URL, mockWeatherSrv.URL, mockWeatherSrv.Client()),
+		Platform: &platform.Provider{
+			Collector: stubTestCollector{},
+			Launcher:  &stubTestLauncher{},
+			System:    &stubTestSystem{vol: 50},
+			Autostart: &stubTestAutostart{},
+			Icons:     icons,
+		},
+		ConfigPatch: func(c *config.Config) {
+			c.AdminAddr = "127.0.0.1:0"
+			c.TLSAddr = "127.0.0.1:0"
+			c.UDPPort = 0
+			c.PingTarget = "off"
+			c.Weather.Enabled = false
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := app.Start(t.Context(), true); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer app.Close()
+
+	client := &http.Client{Timeout: 3 * time.Second}
+
+	// Push one widget with TTL and verify GET /api/console/push returns metadata.
+	pushReq := `{"kind":"metric","label":"AI","value":"80","unit":"%"}`
+	resp, err := client.Post(app.AdminURL()+"/api/push/ai_quota?ttl=120", "application/json", strings.NewReader(pushReq))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/push/ai_quota: err=%v resp=%v", err, resp)
+	}
+	_ = resp.Body.Close()
+
+	listResp, err := client.Get(app.AdminURL() + "/api/console/push")
+	if err != nil || listResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/console/push: err=%v resp=%v", err, listResp)
+	}
+	var items []map[string]any
+	_ = json.NewDecoder(listResp.Body).Decode(&items)
+	_ = listResp.Body.Close()
+	if len(items) != 1 || items[0]["id"] != "ai_quota" || items[0]["ttl_sec"] != float64(120) {
+		t.Fatalf("unexpected console push list: %+v", items)
+	}
+
+	// Geocoding search & test refresh MUST work even while weather.enabled == false.
+	searchResp, err := client.Get(app.AdminURL() + "/api/console/weather/search?q=Beijing")
+	if err != nil || searchResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/console/weather/search: err=%v resp=%v", err, searchResp)
+	}
+	var geos []weather.GeoResult
+	_ = json.NewDecoder(searchResp.Body).Decode(&geos)
+	_ = searchResp.Body.Close()
+	if len(geos) != 1 || geos[0].Name != "Beijing" {
+		t.Fatalf("unexpected geocoding response: %+v", geos)
+	}
+
+	refResp, err := client.Post(
+		app.AdminURL()+"/api/console/weather/refresh",
+		"application/json",
+		strings.NewReader(`{"lat":39.9042,"lon":116.4074,"unit":"c","city":"Beijing"}`),
+	)
+	if err != nil || refResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/console/weather/refresh: err=%v resp=%v", err, refResp)
+	}
+	var wInfo protocol.WeatherInfo
+	_ = json.NewDecoder(refResp.Body).Decode(&wInfo)
+	_ = refResp.Body.Close()
+	if wInfo.City != "Beijing" || wInfo.Icon != "partly_cloudy" || wInfo.Temp != 18.5 {
+		t.Fatalf("unexpected refresh weather response: %+v", wInfo)
 	}
 }
 

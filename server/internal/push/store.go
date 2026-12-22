@@ -26,9 +26,22 @@ var (
 )
 
 type entry struct {
-	widget protocol.Widget
-	gen    uint64
-	timer  *time.Timer
+	widget    protocol.Widget
+	gen       uint64
+	timer     *time.Timer
+	updatedAt time.Time
+	expiresAt *time.Time
+	ttlSec    int
+}
+
+// EntryInfo exposes one active pushed widget with timing metadata for the Web Console.
+type EntryInfo struct {
+	ID          string          `json:"id"`
+	Widget      protocol.Widget `json:"widget"`
+	UpdatedAt   int64           `json:"updated_at"`
+	ExpiresAt   *int64          `json:"expires_at,omitempty"`
+	TTLSec      int             `json:"ttl_sec,omitempty"`
+	RemainingMS *int64          `json:"remaining_ms,omitempty"`
 }
 
 // Store holds active custom widgets pushed by local integrations.
@@ -65,11 +78,16 @@ func (s *Store) Upsert(id string, w *protocol.Widget, ttl time.Duration) error {
 	}
 	s.nextGen++
 	gen := s.nextGen
+	now := time.Now()
 	e := &entry{
-		widget: cp,
-		gen:    gen,
+		widget:    cp,
+		gen:       gen,
+		updatedAt: now,
 	}
 	if ttl > 0 {
+		exp := now.Add(ttl)
+		e.expiresAt = &exp
+		e.ttlSec = int(ttl / time.Second)
 		e.timer = time.AfterFunc(ttl, func() {
 			s.expire(id, gen)
 		})
@@ -117,6 +135,38 @@ func (s *Store) Snapshot() []protocol.Widget {
 	s.mu.Unlock()
 
 	slices.SortFunc(out, func(a, b protocol.Widget) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return out
+}
+
+// List returns all active pushed widgets with updated/expiry metadata ordered by ID.
+func (s *Store) List() []EntryInfo {
+	now := time.Now()
+	s.mu.Lock()
+	if len(s.items) == 0 {
+		s.mu.Unlock()
+		return []EntryInfo{}
+	}
+	out := make([]EntryInfo, 0, len(s.items))
+	for id, e := range s.items {
+		info := EntryInfo{
+			ID:        id,
+			Widget:    e.widget,
+			UpdatedAt: e.updatedAt.Unix(),
+			TTLSec:    e.ttlSec,
+		}
+		if e.expiresAt != nil {
+			expUnix := e.expiresAt.Unix()
+			info.ExpiresAt = &expUnix
+			rem := max(e.expiresAt.Sub(now).Milliseconds(), int64(0))
+			info.RemainingMS = &rem
+		}
+		out = append(out, info)
+	}
+	s.mu.Unlock()
+
+	slices.SortFunc(out, func(a, b EntryInfo) int {
 		return cmp.Compare(a.ID, b.ID)
 	})
 	return out

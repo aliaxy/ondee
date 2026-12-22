@@ -41,6 +41,11 @@ func TestStoreUpsertDeleteAndTTL(t *testing.T) {
 		t.Fatalf("unexpected snapshot order: %+v", snap)
 	}
 
+	listed := store.List()
+	if len(listed) != 2 || listed[0].ID != "a-quota" || listed[0].ExpiresAt == nil || listed[0].RemainingMS == nil || listed[1].ExpiresAt != nil {
+		t.Fatalf("unexpected List() metadata: %+v", listed)
+	}
+
 	// Wait for TTL expiry of a-quota.
 	deadline := time.After(2 * time.Second)
 	for len(store.Snapshot()) != 1 {

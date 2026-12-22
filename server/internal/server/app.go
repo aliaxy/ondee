@@ -22,6 +22,7 @@ import (
 	"github.com/aliaxy/ondee/server/internal/platform"
 	"github.com/aliaxy/ondee/server/internal/push"
 	"github.com/aliaxy/ondee/server/internal/tlsutil"
+	"github.com/aliaxy/ondee/server/internal/weather"
 )
 
 const (
@@ -32,12 +33,13 @@ const (
 
 // Options customizes App initialization (primarily for CLI flags and tests).
 type Options struct {
-	ConfigDir   string
-	Version     string
-	Logger      *slog.Logger
-	Platform    *platform.Provider // optional override for tests
-	DisableUDP  bool
-	ConfigPatch func(*config.Config) // optional in-memory override before binding (tests)
+	ConfigDir     string
+	Version       string
+	Logger        *slog.Logger
+	Platform      *platform.Provider // optional override for tests
+	WeatherClient *weather.Client    // optional override for tests
+	DisableUDP    bool
+	ConfigPatch   func(*config.Config) // optional in-memory override before binding (tests)
 }
 
 // App is the running ondee desktop server instance.
@@ -51,6 +53,7 @@ type App struct {
 	plat      *platform.Provider
 	pairing   *pairing.Manager
 	pushStore *push.Store
+	weather   *weather.Client
 	hub       *hub.Hub
 	watcher   *config.Watcher
 
@@ -122,6 +125,11 @@ func New(opts Options) (*App, error) {
 		ver = "dev"
 	}
 
+	wClient := opts.WeatherClient
+	if wClient == nil {
+		wClient = weather.NewClient()
+	}
+
 	a := &App{
 		configDir: cfgDir,
 		version:   ver,
@@ -130,6 +138,7 @@ func New(opts Options) (*App, error) {
 		state:     stateStore,
 		tlsID:     tlsID,
 		plat:      plat,
+		weather:   wClient,
 		cfg:       cfg,
 		sseSubs:   make(map[chan struct{}]struct{}),
 	}
@@ -145,6 +154,7 @@ func New(opts Options) (*App, error) {
 		if a.hub != nil {
 			a.hub.NotifyPushChanged()
 		}
+		a.notifyAdminEvent()
 	})
 
 	a.hub = hub.New(
@@ -159,6 +169,7 @@ func New(opts Options) (*App, error) {
 		},
 	)
 	a.hub.SetSystemController(plat.System)
+	a.hub.SetWeatherFetcher(wClient)
 
 	a.watcher = config.NewWatcher(cfgDir, &cfg, logger, a.applyReloadedConfig)
 	return a, nil

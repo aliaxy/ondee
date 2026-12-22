@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -24,12 +25,25 @@ const (
 	warmupDeltaDelay     = 250 * time.Millisecond
 )
 
+// WeatherFetcher abstracts Open-Meteo weather fetching for Hub lifecycle & testing.
+type WeatherFetcher interface {
+	Fetch(ctx context.Context, lat, lon float64, unit, city string) (*protocol.WeatherInfo, error)
+}
+
+type weatherQueryKey struct {
+	lat  float64
+	lon  float64
+	unit string
+	city string
+}
+
 // PreviewPayload is streamed over loopback SSE to the Web Console live preview
 // only while an overview/home/monitor tab is actively open.
 type PreviewPayload struct {
 	TS       int64                 `json:"ts"`
 	Snapshot *platform.Snapshot    `json:"snapshot"`
 	Audio    *platform.AudioState  `json:"audio,omitempty"`
+	Weather  *protocol.WeatherInfo `json:"weather,omitempty"`
 	History  HistorySnapshot       `json:"history"`
 	Frame    protocol.FrameMessage `json:"frame"`
 }
@@ -49,6 +63,7 @@ type Hub struct {
 	hostID           string
 	collector        platform.Collector
 	system           platform.SystemController
+	weatherFetcher   WeatherFetcher
 	pushStore        *push.Store
 	logger           *slog.Logger
 	onClientsChanged func()
@@ -64,6 +79,9 @@ type Hub struct {
 	frameRev        uint64
 	lastSnap        *platform.Snapshot
 	lastAudio       *platform.AudioState
+	lastWeather     *protocol.WeatherInfo
+	lastWeatherKey  weatherQueryKey
+	lastWeatherAt   time.Time
 	lastDigest      [32]byte
 	hasLastDigest   bool
 	lastFrameJSON   []byte
@@ -72,6 +90,10 @@ type Hub struct {
 	collectorCancel context.CancelFunc
 	collectorDone   chan struct{}
 	intervalChanged chan struct{}
+	weatherCancel   context.CancelFunc
+	weatherDone     chan struct{}
+	weatherChanged  chan struct{}
+	weatherActive   atomic.Int32
 	closed          bool
 }
 
@@ -105,6 +127,52 @@ func New(
 		ping:             newPingProber(initialCfg.PingTarget),
 		layoutRev:        1,
 		intervalChanged:  make(chan struct{}, 1),
+		weatherChanged:   make(chan struct{}, 1),
+	}
+}
+
+// SetWeatherFetcher attaches an optional weather client for on-demand background polling.
+func (h *Hub) SetWeatherFetcher(wf WeatherFetcher) {
+	h.mu.Lock()
+	h.weatherFetcher = wf
+	h.recomputeWeatherLocked()
+	h.mu.Unlock()
+}
+
+// WeatherGoroutineCount returns the live number of Hub weather polling goroutines (0 or 1).
+func (h *Hub) WeatherGoroutineCount() int {
+	return int(h.weatherActive.Load())
+}
+
+// NotifyWeather updates the cached weather snapshot, broadcasts a WeatherMessage to active
+// clients, and refreshes Home/preview frames immediately.
+func (h *Hub) NotifyWeather(info *protocol.WeatherInfo) {
+	if info == nil {
+		return
+	}
+	cp := *info
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	h.lastWeather = &cp
+	h.lastWeatherKey = weatherKeyFor(&h.cfg.Weather)
+	h.lastWeatherAt = time.Now()
+	if msgBytes, err := json.Marshal(protocol.WeatherMessage{Type: "weather", Weather: &cp}); err == nil {
+		for c := range h.clients {
+			if c.page != protocol.PageAsleep {
+				h.enqueueLocked(c, msgBytes)
+			}
+		}
+	}
+	hasViewers := h.frameViewerCountLocked() > 0
+	snap := h.lastSnap
+	audio := h.lastAudio
+	h.mu.Unlock()
+
+	if hasViewers {
+		h.emitFrame(snap, audio)
 	}
 }
 
@@ -175,6 +243,7 @@ func (h *Hub) SubscribePreview() (ch <-chan []byte, unsub func()) {
 		sub <- h.lastPreviewJSON
 	}
 	h.recomputeCollectorLocked()
+	h.recomputeWeatherLocked()
 	h.mu.Unlock()
 
 	var once sync.Once
@@ -183,6 +252,7 @@ func (h *Hub) SubscribePreview() (ch <-chan []byte, unsub func()) {
 			h.mu.Lock()
 			delete(h.previewSubs, sub)
 			h.recomputeCollectorLocked()
+			h.recomputeWeatherLocked()
 			h.mu.Unlock()
 		})
 	}
@@ -197,6 +267,7 @@ func (h *Hub) UpdateConfig(cfg *config.Config) {
 		return
 	}
 	oldInterval := h.cfg.IntervalMS
+	oldWeather := h.cfg.Weather
 	h.cfg = cfg.Clone()
 	h.ping.SetTarget(h.cfg.PingTarget)
 	h.layoutRev++
@@ -212,7 +283,18 @@ func (h *Hub) UpdateConfig(cfg *config.Config) {
 		default:
 		}
 	}
+	if weatherKeyFor(&oldWeather) != weatherKeyFor(&h.cfg.Weather) {
+		h.lastWeather = nil
+		h.lastWeatherAt = time.Time{}
+	}
+	if oldWeather != h.cfg.Weather {
+		select {
+		case h.weatherChanged <- struct{}{}:
+		default:
+		}
+	}
 	h.recomputeCollectorLocked()
+	h.recomputeWeatherLocked()
 	hasViewers := h.frameViewerCountLocked() > 0
 	snap := h.lastSnap
 	audio := h.lastAudio
@@ -270,6 +352,10 @@ func (h *Hub) Close() {
 	collDone := h.collectorDone
 	h.collectorCancel = nil
 	h.collectorDone = nil
+	wCancel := h.weatherCancel
+	wDone := h.weatherDone
+	h.weatherCancel = nil
+	h.weatherDone = nil
 	h.mu.Unlock()
 
 	for _, fn := range cancels {
@@ -280,6 +366,12 @@ func (h *Hub) Close() {
 	}
 	if collDone != nil {
 		<-collDone
+	}
+	if wCancel != nil {
+		wCancel()
+	}
+	if wDone != nil {
+		<-wDone
 	}
 }
 
@@ -307,12 +399,20 @@ func (h *Hub) ServeClient(ctx context.Context, conn *websocket.Conn, deviceID st
 	if layoutBytes, err := h.marshalLayoutLocked(); err == nil {
 		h.enqueueLocked(c, layoutBytes)
 	}
+	if h.cfg.Weather.Enabled && h.lastWeather != nil {
+		cp := *h.lastWeather
+		if wBytes, err := json.Marshal(protocol.WeatherMessage{Type: "weather", Weather: &cp}); err == nil {
+			h.enqueueLocked(c, wBytes)
+		}
+	}
 	if len(h.lastFrameJSON) > 0 {
 		h.enqueueLocked(c, h.lastFrameJSON)
 	}
 	needStatic := len(h.lastFrameJSON) == 0 && !h.needCollectorLoopLocked()
 	//nolint:contextcheck // collector lifetime is scoped to Hub, not a single client request
 	h.recomputeCollectorLocked()
+	//nolint:contextcheck // weather loop lifetime is scoped to Hub, not a single client request
+	h.recomputeWeatherLocked()
 	h.mu.Unlock()
 
 	if needStatic {
@@ -329,6 +429,7 @@ func (h *Hub) ServeClient(ctx context.Context, conn *websocket.Conn, deviceID st
 		h.mu.Lock()
 		delete(h.clients, c)
 		h.recomputeCollectorLocked()
+		h.recomputeWeatherLocked()
 		h.mu.Unlock()
 
 		_ = conn.Close(websocket.StatusNormalClosure, "")
@@ -380,15 +481,32 @@ func (h *Hub) readLoop(ctx context.Context, conn *websocket.Conn, c *clientConn)
 			}
 			h.mu.Lock()
 			changed := c.page != msg.Page
+			needStatic := false
 			if changed {
+				prevPage := c.page
 				c.page = msg.Page
-				if h.pageReceivesFramesLocked(c.page) && len(h.lastFrameJSON) > 0 {
-					h.enqueueLocked(c, h.lastFrameJSON)
-				}
 				//nolint:contextcheck // collector lifetime is scoped to Hub, not a single client request
 				h.recomputeCollectorLocked()
+				//nolint:contextcheck // weather loop lifetime is scoped to Hub, not a single client request
+				h.recomputeWeatherLocked()
+				if h.pageReceivesFramesLocked(c.page) {
+					if len(h.lastFrameJSON) > 0 {
+						h.enqueueLocked(c, h.lastFrameJSON)
+					} else if !h.needCollectorLoopLocked() {
+						needStatic = true
+					}
+				}
+				if prevPage == protocol.PageAsleep && c.page != protocol.PageAsleep && h.cfg.Weather.Enabled && h.lastWeather != nil {
+					cp := *h.lastWeather
+					if wBytes, wErr := json.Marshal(protocol.WeatherMessage{Type: "weather", Weather: &cp}); wErr == nil {
+						h.enqueueLocked(c, wBytes)
+					}
+				}
 			}
 			h.mu.Unlock()
+			if needStatic {
+				h.emitFrame(nil, nil)
+			}
 			if changed {
 				h.notifyClientsChanged()
 			}
@@ -526,7 +644,12 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		h.lastAudio = &cp
 	}
 	histSnap := h.history.Snapshot()
-	pages, widgets := BuildFramePagesWithAudio(h.lastSnap, &histSnap, h.lastAudio, &h.cfg, pushed)
+	var weatherSnap *protocol.WeatherInfo
+	if h.cfg.Weather.Enabled && h.lastWeather != nil {
+		cp := *h.lastWeather
+		weatherSnap = &cp
+	}
+	pages, widgets := BuildFramePagesFull(h.lastSnap, &histSnap, h.lastAudio, weatherSnap, &h.cfg, pushed)
 	nowUnix := time.Now().Unix()
 
 	if len(h.previewSubs) > 0 {
@@ -534,6 +657,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 			TS:       nowUnix,
 			Snapshot: h.lastSnap,
 			Audio:    h.lastAudio,
+			Weather:  weatherSnap,
 			History:  histSnap,
 			Frame: protocol.FrameMessage{
 				Type:    "frame",
@@ -643,6 +767,135 @@ func (h *Hub) needCollectorLoopLocked() bool {
 	return h.needTelemetryLocked() || h.needAudioLocked()
 }
 
+func (h *Hub) needWeatherLocked() bool {
+	if h.closed || h.weatherFetcher == nil || !h.cfg.Weather.Enabled {
+		return false
+	}
+	if len(h.previewSubs) > 0 {
+		return true
+	}
+	for c := range h.clients {
+		if c.page != protocol.PageAsleep {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Hub) recomputeWeatherLocked() {
+	need := h.needWeatherLocked()
+	if need && h.weatherCancel == nil {
+		ctx, cancel := context.WithCancel(h.baseCtx)
+		done := make(chan struct{})
+		h.weatherCancel = cancel
+		h.weatherDone = done
+		go h.runWeather(ctx, done)
+		return
+	}
+	if !need && h.weatherCancel != nil {
+		h.weatherCancel()
+		h.weatherCancel = nil
+	}
+}
+
+func (h *Hub) runWeather(ctx context.Context, done chan struct{}) {
+	h.weatherActive.Add(1)
+	defer func() {
+		h.weatherActive.Add(-1)
+		close(done)
+	}()
+
+	interval := h.currentWeatherInterval()
+	if h.shouldFetchWeatherNow(interval) {
+		h.fetchAndBroadcastWeather(ctx)
+	}
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.weatherChanged:
+			interval = h.currentWeatherInterval()
+			ticker.Reset(interval)
+			if h.shouldFetchWeatherNow(interval) {
+				h.fetchAndBroadcastWeather(ctx)
+			}
+		case <-ticker.C:
+			h.fetchAndBroadcastWeather(ctx)
+		}
+	}
+}
+
+func (h *Hub) currentWeatherInterval() time.Duration {
+	h.mu.Lock()
+	mins := h.cfg.Weather.IntervalMin
+	h.mu.Unlock()
+	if mins < 15 {
+		mins = config.DefaultWeatherIntervalMin
+	}
+	return time.Duration(mins) * time.Minute
+}
+
+func (h *Hub) shouldFetchWeatherNow(interval time.Duration) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.cfg.Weather.Enabled {
+		return false
+	}
+	if h.lastWeather == nil {
+		return true
+	}
+	if h.lastWeatherKey != weatherKeyFor(&h.cfg.Weather) {
+		return true
+	}
+	return time.Since(h.lastWeatherAt) >= interval
+}
+
+func (h *Hub) fetchAndBroadcastWeather(ctx context.Context) {
+	h.mu.Lock()
+	if h.closed || !h.cfg.Weather.Enabled || h.weatherFetcher == nil {
+		h.mu.Unlock()
+		return
+	}
+	wcfg := h.cfg.Weather
+	wf := h.weatherFetcher
+	h.mu.Unlock()
+
+	info, err := wf.Fetch(ctx, wcfg.Lat, wcfg.Lon, wcfg.Unit, wcfg.City)
+	if err != nil {
+		if ctx.Err() == nil {
+			h.logger.Debug("weather fetch error", "err", err)
+		}
+		return
+	}
+	h.NotifyWeather(info)
+}
+
+func weatherKeyFor(w *config.WeatherConfig) weatherQueryKey {
+	return weatherQueryKey{
+		lat:  w.Lat,
+		lon:  w.Lon,
+		unit: w.Unit,
+		city: w.City,
+	}
+}
+
+func buildStandbySettings(s *config.StandbyConfig) *protocol.StandbySettings {
+	return &protocol.StandbySettings{
+		Style: s.Style,
+		Night: protocol.NightSchedule{
+			Enabled:    s.Night.Enabled,
+			Start:      s.Night.Start,
+			End:        s.Night.End,
+			Mode:       s.Night.Mode,
+			Brightness: s.Night.BrightnessValue(),
+		},
+	}
+}
+
 func (h *Hub) marshalLayoutLocked() ([]byte, error) {
 	actions := make([]protocol.LayoutAction, len(h.cfg.Actions))
 	for i := range h.cfg.Actions {
@@ -666,6 +919,7 @@ func (h *Hub) marshalLayoutLocked() ([]byte, error) {
 			Cols: h.cfg.Launcher.Cols,
 			Rows: h.cfg.Launcher.Rows,
 		},
+		Standby: buildStandbySettings(&h.cfg.Standby),
 		Actions: actions,
 	})
 }

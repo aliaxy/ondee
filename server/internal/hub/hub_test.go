@@ -272,8 +272,8 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	if cpuW.Kind != protocol.WidgetKindSparkline || len(cpuW.Series) != HistoryLength || cpuW.Series[0] != 35 {
 		t.Fatalf("unexpected cpu sparkline widget: %+v", cpuW)
 	}
-	if !strings.Contains(cpuW.Sub, "58°C") || !strings.Contains(cpuW.Sub, "4.8GHz") || !strings.Contains(cpuW.Sub, "42W") {
-		t.Fatalf("expected enriched CPU sub, got %q", cpuW.Sub)
+	if cpuW.Badge != "58°C · 42W" || cpuW.Sub != "4.8GHz" {
+		t.Fatalf("expected CPU badge %q and sub %q, got badge=%q sub=%q", "58°C · 42W", "4.8GHz", cpuW.Badge, cpuW.Sub)
 	}
 
 	// Verify upload (↑) is on top (A) and download (↓) is on bottom (B).
@@ -320,8 +320,8 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	if pages2[0].Widgets[0].Kind != protocol.WidgetKindRing || pages2[0].Widgets[0].Color != "#34D399" {
 		t.Fatalf("expected ring CPU widget with custom color, got %+v", pages2[0].Widgets[0])
 	}
-	if !strings.Contains(pages2[0].Widgets[0].Sub, "58°C") || !strings.Contains(pages2[0].Widgets[0].Sub, "1350 RPM") || strings.Contains(pages2[0].Widgets[0].Sub, "42W") {
-		t.Fatalf("expected CPU sub respecting selected fields [temp, fan], got %q", pages2[0].Widgets[0].Sub)
+	if pages2[0].Widgets[0].Badge != "58°C" || pages2[0].Widgets[0].Sub != "1350 RPM" {
+		t.Fatalf("expected CPU badge/sub respecting selected fields [temp, fan], got badge=%q sub=%q", pages2[0].Widgets[0].Badge, pages2[0].Widgets[0].Sub)
 	}
 	if pages2[0].Widgets[1].Value != "50" || pages2[0].Widgets[1].Unit != "%" || !strings.Contains(pages2[0].Widgets[1].Sub, "16.0G free") {
 		t.Fatalf("expected RAM pct primary + free sub, got %+v", pages2[0].Widgets[1])
@@ -377,8 +377,8 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 		},
 	}
 	pages3, _ := BuildFramePages(snap, &histSnap2, &cfg3, nil)
-	if pages3[0].Widgets[0].Sub != "18 ms" {
-		t.Fatalf("expected NET with ping enabled to show 18 ms sub, got %+v", pages3[0].Widgets[0])
+	if pages3[0].Widgets[0].Sub != "Ping 18ms · 0%" {
+		t.Fatalf("expected NET with ping enabled to show Ping 18ms · 0%% sub, got %+v", pages3[0].Widgets[0])
 	}
 	if pages3[0].Widgets[1].Sub != "" {
 		t.Fatalf("expected NET with empty fields [] to hide ping sub, got %+v", pages3[0].Widgets[1])
@@ -510,4 +510,158 @@ func TestHubZeroPollOnClockOnlyHome(t *testing.T) {
 	if later := fc.calls.Load(); later != pausedCalls {
 		t.Fatalf("collector polled on clock-only Home page: before=%d after=%d", pausedCalls, later)
 	}
+}
+
+type fakeWeatherFetcher struct {
+	calls atomic.Int64
+	info  protocol.WeatherInfo
+}
+
+func (f *fakeWeatherFetcher) Fetch(context.Context, float64, float64, string, string) (*protocol.WeatherInfo, error) {
+	f.calls.Add(1)
+	cp := f.info
+	return &cp, nil
+}
+
+func TestHubWeatherLifecycleZeroGoroutinesAndStandbyLayout(t *testing.T) {
+	waitZeroWeather := func(h *Hub, label string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if h.WeatherGoroutineCount() == 0 {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("%s: expected 0 weather goroutines, got %d", label, h.WeatherGoroutineCount())
+	}
+
+	// 1. Disabled weather MUST spawn 0 goroutines and make 0 fetch calls even with connected clients.
+	cfg := config.Default()
+	cfg.IntervalMS = 250
+	cfg.PingTarget = "off"
+	cfg.Weather.Enabled = false
+	cfg.Standby.Style = config.StandbyStyleInfo
+	cfg.Standby.Night.Enabled = true
+	b := 7
+	cfg.Standby.Night.Brightness = &b
+
+	fc := &fakeCollector{snap: platform.Snapshot{CPUPercent: 20}}
+	wf := &fakeWeatherFetcher{
+		info: protocol.WeatherInfo{
+			Temp: 21.5, Unit: "c", Code: 0, Icon: "sun", Condition: "Clear",
+			Hi: 25, Lo: 16, FeelsLike: 22, City: "Shanghai", FetchedAt: 1735000000,
+		},
+	}
+
+	h := New("host-w", &cfg, fc, nil, nil, nil, nil)
+	h.SetWeatherFetcher(wf)
+	defer h.Close()
+
+	if h.WeatherGoroutineCount() != 0 || wf.calls.Load() != 0 {
+		t.Fatalf("expected 0 weather goroutines & calls when disabled, got g=%d calls=%d", h.WeatherGoroutineCount(), wf.calls.Load())
+	}
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		h.ServeClient(r.Context(), conn, "dev-w")
+	}))
+	defer ts.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("Dial ws: %v", err)
+	}
+
+	msgCh := make(chan map[string]any, 16)
+	go func() {
+		for {
+			_, raw, readErr := conn.Read(ctx)
+			if readErr != nil {
+				return
+			}
+			var m map[string]any
+			if json.Unmarshal(raw, &m) == nil {
+				msgCh <- m
+			}
+		}
+	}()
+
+	// Initial layout must carry synced standby settings.
+	select {
+	case m := <-msgCh:
+		if m["type"] != "layout" {
+			t.Fatalf("expected layout first, got %v", m)
+		}
+		st, ok := m["standby"].(map[string]any)
+		if !ok || st["style"] != "info" {
+			t.Fatalf("expected layout.standby.style=info, got %v", m["standby"])
+		}
+		night, ok := st["night"].(map[string]any)
+		if !ok || night["enabled"] != true || night["brightness"] != float64(7) {
+			t.Fatalf("unexpected layout.standby.night: %v", st["night"])
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for layout")
+	}
+
+	time.Sleep(100 * time.Millisecond)
+	if h.WeatherGoroutineCount() != 0 || wf.calls.Load() != 0 {
+		t.Fatalf("disabled weather should stay at 0 goroutines/calls with active client, got g=%d calls=%d", h.WeatherGoroutineCount(), wf.calls.Load())
+	}
+
+	// 2. Enable weather via hot-reload -> weather goroutine starts and pushes WeatherMessage.
+	enCfg := cfg.Clone()
+	enCfg.Weather = config.WeatherConfig{Enabled: true, City: "Shanghai", Lat: 31.23, Lon: 121.47, Unit: "c", IntervalMin: 20}
+	h.UpdateConfig(&enCfg)
+
+	gotWeather := false
+	deadline := time.After(2 * time.Second)
+	for !gotWeather {
+		select {
+		case m := <-msgCh:
+			if m["type"] == "weather" {
+				wObj, _ := m["weather"].(map[string]any)
+				if wObj["icon"] == "sun" && wObj["city"] == "Shanghai" {
+					gotWeather = true
+				}
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for WeatherMessage after enabling weather")
+		}
+	}
+	if h.WeatherGoroutineCount() != 1 || wf.calls.Load() != 1 {
+		t.Fatalf("expected 1 active weather goroutine and 1 fetch, got g=%d calls=%d", h.WeatherGoroutineCount(), wf.calls.Load())
+	}
+
+	// 3. Switch to clock page -> weather goroutine stays active (1), hardware collector stops.
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"client.state","page":"clock"}`)); err != nil {
+		t.Fatalf("write clock state: %v", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if h.WeatherGoroutineCount() != 1 {
+		t.Fatalf("expected weather goroutine active on clock page, got %d", h.WeatherGoroutineCount())
+	}
+
+	// 4. Switch to asleep -> weather goroutine MUST exit to 0.
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"client.state","page":"asleep"}`)); err != nil {
+		t.Fatalf("write asleep state: %v", err)
+	}
+	waitZeroWeather(h, "after client enters asleep")
+
+	// 5. Switch back to clock then disconnect last client -> weather goroutine MUST return to 0.
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"client.state","page":"clock"}`)); err != nil {
+		t.Fatalf("write clock state again: %v", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if h.WeatherGoroutineCount() != 1 {
+		t.Fatalf("expected weather goroutine restarted on clock, got %d", h.WeatherGoroutineCount())
+	}
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	waitZeroWeather(h, "after last client disconnects")
 }

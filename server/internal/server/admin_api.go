@@ -57,6 +57,9 @@ func (a *App) adminHandler() http.Handler {
 		mux.HandleFunc("GET "+prefix+"/preview", a.handleConsolePreviewSSE)
 		mux.HandleFunc("GET "+prefix+"/diagnostics", a.handleConsoleDiagnostics)
 		mux.HandleFunc("GET "+prefix+"/logs", a.handleConsoleLogs)
+		mux.HandleFunc("GET "+prefix+"/push", a.handleConsolePushList)
+		mux.HandleFunc("GET "+prefix+"/weather/search", a.handleConsoleWeatherSearch)
+		mux.HandleFunc("POST "+prefix+"/weather/refresh", a.handleConsoleWeatherRefresh)
 	}
 
 	// Zero-build embedded Web Console UI.
@@ -401,6 +404,71 @@ func (a *App) handleConsoleLogs(w http.ResponseWriter, r *http.Request) {
 		"exists": exists,
 		"lines":  lines,
 	})
+}
+
+func (a *App) handleConsolePushList(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, a.pushStore.List())
+}
+
+func (a *App) handleConsoleWeatherSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeJSONError(w, http.StatusBadRequest, "missing q query parameter")
+		return
+	}
+	lang := strings.TrimSpace(r.URL.Query().Get("lang"))
+	if lang == "" {
+		lang = a.getConfig().UI.Lang
+	}
+	results, err := a.weather.SearchCity(r.Context(), q, lang)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, results)
+}
+
+func (a *App) handleConsoleWeatherRefresh(w http.ResponseWriter, r *http.Request) {
+	cfg := a.getConfig()
+	lat := cfg.Weather.Lat
+	lon := cfg.Weather.Lon
+	unit := cfg.Weather.Unit
+	city := cfg.Weather.City
+
+	var body struct {
+		Lat  *float64 `json:"lat"`
+		Lon  *float64 `json:"lon"`
+		Unit string   `json:"unit"`
+		City string   `json:"city"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &body); err != nil && !errors.Is(err, io.EOF) {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if body.Lat != nil {
+		lat = *body.Lat
+	}
+	if body.Lon != nil {
+		lon = *body.Lon
+	}
+	if strings.TrimSpace(body.Unit) != "" {
+		unit = strings.ToLower(strings.TrimSpace(body.Unit))
+	}
+	if strings.TrimSpace(body.City) != "" {
+		city = strings.TrimSpace(body.City)
+	}
+
+	info, err := a.weather.Fetch(r.Context(), lat, lon, unit, city)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if cfg.Weather.Enabled && lat == cfg.Weather.Lat && lon == cfg.Weather.Lon && unit == cfg.Weather.Unit {
+		a.hub.NotifyWeather(info)
+	}
+	writeJSON(w, http.StatusOK, info)
 }
 
 func readBoundedLogTail(dir, name string, maxLines int) (lines []string, exists bool, err error) {
