@@ -35,6 +35,8 @@ data class PanelState(
     val activePageIsLauncher: Boolean = false,
     val activePanelPage: PageState = PageState.METRICS,
     val keepClockAlwaysOn: Boolean = false,
+    val manualStandby: Boolean = false,
+    val nightSleepActive: Boolean = false,
     val activeHostOfflineSinceMs: Long? = null,
     val allOfflineSinceMs: Long? = null,
 ) {
@@ -77,6 +79,7 @@ class PanelStateMachine(
             val next =
                 PanelState(
                     keepClockAlwaysOn = current.keepClockAlwaysOn,
+                    nightSleepActive = current.nightSleepActive,
                     displayMode = DisplayMode.PAIRING,
                 )
             return finalize(current, next, emptyList(), nowMs)
@@ -114,6 +117,7 @@ class PanelStateMachine(
         val next =
             current.copy(
                 activeHostId = hostId,
+                manualStandby = false,
                 displayMode = DisplayMode.PANEL,
                 activeHostOfflineSinceMs =
                     if (current.hostStatuses[hostId] == HostStatus.ONLINE) null else nowMs,
@@ -136,8 +140,8 @@ class PanelStateMachine(
         var next = current.copy(hostStatuses = updatedStatuses)
         val extra = ArrayList<PanelEffect>()
 
-        if (status == HostStatus.ONLINE) {
-            // Wake immediately from standby clock or sleep when any paired host returns.
+        if (status == HostStatus.ONLINE && !current.nightSleepActive && !current.manualStandby) {
+            // Wake immediately from offline standby clock or sleep when any paired host returns.
             if (current.displayMode == DisplayMode.SLEEPING) {
                 extra.add(PanelEffect.WakeScreen)
             }
@@ -190,9 +194,39 @@ class PanelStateMachine(
         }
         var next = current.copy(keepClockAlwaysOn = enabled)
         val extra = ArrayList<PanelEffect>()
-        if (enabled && current.displayMode == DisplayMode.SLEEPING) {
+        if (enabled && !current.nightSleepActive && current.displayMode == DisplayMode.SLEEPING) {
             next = next.copy(displayMode = DisplayMode.STANDBY_CLOCK)
             extra.add(PanelEffect.WakeScreen)
+        }
+        return evaluate(current, next, extra, nowMs)
+    }
+
+    fun enterManualStandby(current: PanelState, nowMs: Long): TransitionResult {
+        if (current.hostIds.isEmpty() || current.manualStandby) {
+            return TransitionResult(current, emptyList(), nextTickAtMs(current))
+        }
+        val next = current.copy(manualStandby = true)
+        return evaluate(current, next, emptyList(), nowMs)
+    }
+
+    fun exitManualStandby(current: PanelState, nowMs: Long): TransitionResult {
+        if (!current.manualStandby) {
+            return TransitionResult(current, emptyList(), nextTickAtMs(current))
+        }
+        val next = current.copy(manualStandby = false)
+        return evaluate(current, next, emptyList(), nowMs)
+    }
+
+    fun setNightSleepActive(current: PanelState, active: Boolean, nowMs: Long): TransitionResult {
+        if (current.nightSleepActive == active) {
+            return TransitionResult(current, emptyList(), nextTickAtMs(current))
+        }
+        val next = current.copy(nightSleepActive = active)
+        val extra = ArrayList<PanelEffect>()
+        if (!active && current.displayMode == DisplayMode.SLEEPING) {
+            if (current.anyHostOnline || current.keepClockAlwaysOn) {
+                extra.add(PanelEffect.WakeScreen)
+            }
         }
         return evaluate(current, next, extra, nowMs)
     }
@@ -244,7 +278,33 @@ class PanelStateMachine(
             }
         }
 
-        // Track all-hosts-offline timer for 5s standby clock and 10m auto-sleep.
+        // Priority 1: Night sleep short-circuits everything (always-on yields during night window).
+        if (next.nightSleepActive) {
+            next = next.copy(displayMode = DisplayMode.SLEEPING)
+            return finalize(previous, next, effects, nowMs)
+        }
+
+        // Priority 2: Manual online standby stays on STANDBY_CLOCK (reports clock -> 0.0% server
+        // CPU).
+        if (next.manualStandby) {
+            if (next.anyHostOnline) {
+                next = next.copy(allOfflineSinceMs = null, displayMode = DisplayMode.STANDBY_CLOCK)
+                return finalize(previous, next, effects, nowMs)
+            }
+            val since = next.allOfflineSinceMs ?: nowMs
+            next = next.copy(allOfflineSinceMs = since)
+            val elapsed = nowMs - since
+            val targetMode =
+                if (!next.keepClockAlwaysOn && elapsed >= sleepDelayMs) {
+                    DisplayMode.SLEEPING
+                } else {
+                    DisplayMode.STANDBY_CLOCK
+                }
+            next = next.copy(displayMode = targetMode)
+            return finalize(previous, next, effects, nowMs)
+        }
+
+        // Priority 3: Standard online panel / 5s offline standby / 10m auto-sleep rules.
         if (next.anyHostOnline) {
             next = next.copy(allOfflineSinceMs = null)
             if (

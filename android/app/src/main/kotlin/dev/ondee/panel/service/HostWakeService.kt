@@ -15,6 +15,7 @@ import dev.ondee.panel.R
 import dev.ondee.panel.data.HostRepository
 import dev.ondee.panel.net.OndeApiClient
 import dev.ondee.panel.net.UdpDiscoveryClient
+import dev.ondee.panel.state.NightScheduleEvaluator
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -32,6 +33,7 @@ class HostWakeService : Service() {
     private val apiClient = OndeApiClient(connectTimeoutMs = 1_500, readTimeoutMs = 2_000)
     private val discoveryClient = UdpDiscoveryClient()
     private val wokeTriggered = AtomicBoolean(false)
+    private val wasInNightSleep = AtomicBoolean(false)
 
     private lateinit var hostRepo: HostRepository
     private var probeFuture: ScheduledFuture<*>? = null
@@ -89,6 +91,22 @@ class HostWakeService : Service() {
             return
         }
 
+        // Respect active night sleep window for the active host; do not wake until window ends.
+        val activeStandby = hostRepo.getStandbySettings(hostRepo.getActiveHostId())
+        val inNightSleep = NightScheduleEvaluator.isNightSleepActive(activeStandby.night)
+        if (inNightSleep) {
+            wasInNightSleep.set(true)
+            return
+        }
+        val nightJustEnded = wasInNightSleep.compareAndSet(true, false)
+        if (nightJustEnded && hostRepo.isKeepClockAlwaysOn()) {
+            if (wokeTriggered.compareAndSet(false, true)) {
+                notifyWake(hostId = "", nightEnded = true)
+                stopSelf()
+                return
+            }
+        }
+
         // 1. Lightweight UDP 9092 broadcast (handles DHCP IP changes as well).
         val discovered =
             try {
@@ -119,14 +137,14 @@ class HostWakeService : Service() {
                         apiClient.probeTcpReachable(addr, host.port, timeoutMs = 1_200)
                     }
             if (tcpHit && wokeTriggered.compareAndSet(false, true)) {
-                notifyHostOnlineAndWake(host.hostId)
+                notifyWake(hostId = host.hostId, nightEnded = nightJustEnded)
                 stopSelf()
                 return
             }
         }
     }
 
-    private fun notifyHostOnlineAndWake(hostId: String) {
+    private fun notifyWake(hostId: String, nightEnded: Boolean) {
         ScreenWakeHelper.pulseScreenWake(this)
 
         // Notify live MainActivity via app-scoped broadcast.
@@ -134,6 +152,7 @@ class HostWakeService : Service() {
             Intent(ACTION_HOST_WOKE).apply {
                 setPackage(packageName)
                 putExtra(EXTRA_HOST_ID, hostId)
+                putExtra(EXTRA_NIGHT_ENDED, nightEnded)
             }
         sendBroadcast(broadcast)
 
@@ -148,6 +167,7 @@ class HostWakeService : Service() {
                             Intent.FLAG_ACTIVITY_CLEAR_TOP
                     )
                     putExtra(EXTRA_HOST_ID, hostId)
+                    putExtra(EXTRA_NIGHT_ENDED, nightEnded)
                 }
             startActivity(activityIntent)
         } catch (_: Exception) {
@@ -192,6 +212,7 @@ class HostWakeService : Service() {
     companion object {
         const val ACTION_HOST_WOKE = "dev.ondee.panel.ACTION_HOST_WOKE"
         const val EXTRA_HOST_ID = "host_id"
+        const val EXTRA_NIGHT_ENDED = "night_ended"
 
         private const val ACTION_STOP = "dev.ondee.panel.ACTION_STOP_WAKE_SERVICE"
         private const val CHANNEL_ID = "ondee_standby_monitor"

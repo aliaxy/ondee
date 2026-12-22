@@ -122,4 +122,68 @@ class PanelStateMachineTest {
         step = sm.onPageChanged(step.state, isLauncher = false, nowMs = 300L)
         assertTrue(step.effects.contains(PanelEffect.ReportClientState(PageState.METRICS)))
     }
+
+    @Test
+    fun manualStandbyShortCircuitsOnlineReturnAndReportsClock() {
+        var step = sm.setHosts(PanelState(), listOf("win"), nowMs = 0L)
+        step = sm.onHostStatus(step.state, "win", HostStatus.ONLINE, nowMs = 1_000L)
+        assertEquals(DisplayMode.PANEL, step.state.displayMode)
+
+        // One-tap manual standby while host is online -> stays in STANDBY_CLOCK, reports clock.
+        step = sm.enterManualStandby(step.state, nowMs = 2_000L)
+        assertEquals(DisplayMode.STANDBY_CLOCK, step.state.displayMode)
+        assertTrue(step.state.manualStandby)
+        assertTrue(step.effects.contains(PanelEffect.ReportClientState(PageState.CLOCK)))
+
+        // Subsequent ONLINE events or ticks must NOT kick user back to PANEL.
+        step = sm.onHostStatus(step.state, "win", HostStatus.ONLINE, nowMs = 3_000L)
+        assertEquals(DisplayMode.STANDBY_CLOCK, step.state.displayMode)
+        assertFalse(step.effects.contains(PanelEffect.WakeScreen))
+
+        step = sm.tick(step.state, nowMs = 60_000L)
+        assertEquals(DisplayMode.STANDBY_CLOCK, step.state.displayMode)
+
+        // Tap to exit returns to PANEL immediately.
+        step = sm.exitManualStandby(step.state, nowMs = 61_000L)
+        assertEquals(DisplayMode.PANEL, step.state.displayMode)
+        assertFalse(step.state.manualStandby)
+        assertTrue(step.effects.contains(PanelEffect.ReportClientState(PageState.METRICS)))
+    }
+
+    @Test
+    fun nightSleepOverridesOnlineHostAndKeepClockAlwaysOnThenRestoresAtWindowEnd() {
+        var step = sm.setHosts(PanelState(keepClockAlwaysOn = true), listOf("win"), nowMs = 0L)
+        step = sm.onHostStatus(step.state, "win", HostStatus.ONLINE, nowMs = 1_000L)
+
+        // Night sleep starts even though host is online and keepClockAlwaysOn is true.
+        step = sm.setNightSleepActive(step.state, active = true, nowMs = 2_000L)
+        assertEquals(DisplayMode.SLEEPING, step.state.displayMode)
+        assertTrue(step.effects.contains(PanelEffect.KeepScreenOn(false)))
+        assertTrue(step.effects.contains(PanelEffect.ReportClientState(PageState.ASLEEP)))
+        assertTrue(step.effects.contains(PanelEffect.SleepProbe(true)))
+
+        // Host coming online during night sleep MUST NOT wake screen or return to PANEL.
+        step = sm.onHostStatus(step.state, "win", HostStatus.ONLINE, nowMs = 5_000L)
+        assertEquals(DisplayMode.SLEEPING, step.state.displayMode)
+        assertFalse(step.effects.contains(PanelEffect.WakeScreen))
+
+        // Night window ends while host is online -> wakes screen and restores PANEL.
+        step = sm.setNightSleepActive(step.state, active = false, nowMs = 10_000L)
+        assertEquals(DisplayMode.PANEL, step.state.displayMode)
+        assertTrue(step.effects.contains(PanelEffect.WakeScreen))
+        assertTrue(step.effects.contains(PanelEffect.KeepScreenOn(true)))
+
+        // Night sleep when all hosts offline + keepClockAlwaysOn=true: yields to sleep, then
+        // resumes clock at end.
+        step = sm.onHostStatus(step.state, "win", HostStatus.OFFLINE, nowMs = 20_000L)
+        step = sm.tick(step.state, nowMs = 25_000L)
+        assertEquals(DisplayMode.STANDBY_CLOCK, step.state.displayMode)
+
+        step = sm.setNightSleepActive(step.state, active = true, nowMs = 30_000L)
+        assertEquals(DisplayMode.SLEEPING, step.state.displayMode)
+
+        step = sm.setNightSleepActive(step.state, active = false, nowMs = 40_000L)
+        assertEquals(DisplayMode.STANDBY_CLOCK, step.state.displayMode)
+        assertTrue(step.effects.contains(PanelEffect.WakeScreen))
+    }
 }

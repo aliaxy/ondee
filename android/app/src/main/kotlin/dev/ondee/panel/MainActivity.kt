@@ -11,16 +11,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.ondee.panel.data.HostRepository
@@ -29,6 +28,7 @@ import dev.ondee.panel.layout.LayoutSpec
 import dev.ondee.panel.layout.PanelPage
 import dev.ondee.panel.layout.ResponsiveLayout
 import dev.ondee.panel.model.PairedHost
+import dev.ondee.panel.net.FailoverProbeController
 import dev.ondee.panel.net.HostSessionManager
 import dev.ondee.panel.net.OndeApiClient
 import dev.ondee.panel.net.UdpDiscoveryClient
@@ -42,6 +42,8 @@ import dev.ondee.panel.service.HostWakeService
 import dev.ondee.panel.service.ScreenWakeHelper
 import dev.ondee.panel.state.DisplayMode
 import dev.ondee.panel.state.HostStatus
+import dev.ondee.panel.state.NightAction
+import dev.ondee.panel.state.NightScheduleController
 import dev.ondee.panel.state.PanelEffect
 import dev.ondee.panel.state.PanelState
 import dev.ondee.panel.state.PanelStateMachine
@@ -54,20 +56,17 @@ import dev.ondee.panel.ui.MetricsPageView
 import dev.ondee.panel.ui.OndeeTheme
 import dev.ondee.panel.ui.PageIndicatorView
 import dev.ondee.panel.ui.PairingOverlayView
+import dev.ondee.panel.ui.StandbyClockView
+import dev.ondee.panel.ui.SystemIconDrawable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val actionExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "ondee-action-exec").apply { isDaemon = true }
-    }
-    private val probeScheduler = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "ondee-failover-probe").apply { isDaemon = true }
     }
 
     private lateinit var hostRepo: HostRepository
@@ -75,6 +74,8 @@ class MainActivity : Activity() {
     private lateinit var discoveryClient: UdpDiscoveryClient
     private lateinit var iconCache: IconCache
     private lateinit var sessionManager: HostSessionManager
+    private lateinit var failoverProbe: FailoverProbeController
+    private lateinit var nightController: NightScheduleController
 
     private val stateMachine = PanelStateMachine()
     private var panelState = PanelState()
@@ -98,26 +99,24 @@ class MainActivity : Activity() {
     private lateinit var pageIndicator: PageIndicatorView
     private lateinit var toastView: TextView
 
-    private lateinit var standbyContainer: LinearLayout
-    private lateinit var standbyTimeView: TextView
-    private lateinit var standbyDateView: TextView
+    private lateinit var standbyClockView: StandbyClockView
 
     private lateinit var pairingOverlay: PairingOverlayView
     private lateinit var hostSwitcherOverlay: HostSwitcherOverlay
 
     private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val dateFormat = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
 
     private var stateTickRunnable: Runnable? = null
     private var toastHideRunnable: Runnable? = null
-    private var probeFuture: ScheduledFuture<*>? = null
     private var wakeReceiverRegistered = false
 
     private val hostWokeReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                val hostId = intent?.getStringExtra(HostWakeService.EXTRA_HOST_ID) ?: return
-                handleHostWokeFromSleep(hostId)
+                val hostId = intent?.getStringExtra(HostWakeService.EXTRA_HOST_ID).orEmpty()
+                val nightEnded =
+                    intent?.getBooleanExtra(HostWakeService.EXTRA_NIGHT_ENDED, false) == true
+                handleHostWokeFromSleep(hostId, nightEnded)
             }
         }
 
@@ -125,6 +124,7 @@ class MainActivity : Activity() {
         object : Runnable {
             override fun run() {
                 updateClocks()
+                nightController.evaluate()
                 val now = System.currentTimeMillis()
                 val delay =
                     if (anyClockWantsSeconds()) {
@@ -138,9 +138,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableShowWhenLockedAndTurnOn()
+        ScreenWakeHelper.enableShowWhenLockedAndTurnOn(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        applyImmersiveMode()
+        ScreenWakeHelper.applyImmersiveMode(this)
 
         hostRepo = HostRepository(this)
         apiClient = OndeApiClient()
@@ -207,34 +207,99 @@ class MainActivity : Activity() {
                     }
             )
 
+        nightController =
+            NightScheduleController(
+                mainHandler = mainHandler,
+                hostRepo = hostRepo,
+                getActiveHostId = { panelState.activeHostId },
+                nowMs = ::nowMs,
+                onStateChanged = ::handleNightActionChanged,
+            )
+        failoverProbe =
+            FailoverProbeController(
+                hostRepo = hostRepo,
+                apiClient = apiClient,
+                discoveryClient = discoveryClient,
+                onEndpointUpdated = { updated ->
+                    mainHandler.post {
+                        hosts = hostRepo.getHosts()
+                        sessionManager.updateHostAddresses(updated)
+                    }
+                },
+                onHostReachable = { host ->
+                    mainHandler.post {
+                        if (host.hostId != panelState.activeHostId) {
+                            applyTransition(
+                                stateMachine.onHostStatus(
+                                    panelState,
+                                    host.hostId,
+                                    HostStatus.ONLINE,
+                                    nowMs(),
+                                )
+                            )
+                        } else if (panelState.displayMode == DisplayMode.STANDBY_CLOCK) {
+                            sessionManager.connect(
+                                host,
+                                initialPage = panelState.desiredClientPage,
+                            )
+                        }
+                    }
+                },
+                onSecondaryOffline = { hostId ->
+                    mainHandler.post {
+                        applyTransition(
+                            stateMachine.onHostStatus(
+                                panelState,
+                                hostId,
+                                HostStatus.OFFLINE,
+                                nowMs(),
+                            )
+                        )
+                    }
+                },
+            )
+
         buildRootUi()
         registerHostWokeReceiver()
         loadInitialState()
-        intent?.getStringExtra(HostWakeService.EXTRA_HOST_ID)?.let(::handleHostWokeFromSleep)
+        handleWakeIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent?.getStringExtra(HostWakeService.EXTRA_HOST_ID)?.let(::handleHostWokeFromSleep)
+        handleWakeIntent(intent)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev?.action == MotionEvent.ACTION_DOWN) {
+            nightController.onTouchDown()
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onResume() {
         super.onResume()
-        applyImmersiveMode()
+        ScreenWakeHelper.applyImmersiveMode(this)
         mainHandler.removeCallbacks(clockTickRunnable)
         mainHandler.post(clockTickRunnable)
         if (panelState.displayMode == DisplayMode.SLEEPING) {
-            // User manually woke the screen: stop sleep monitor and try active host immediately.
-            HostWakeService.stop(this)
-            hosts
-                .firstOrNull { it.hostId == panelState.activeHostId }
-                ?.let { active ->
-                    sessionManager.connect(active, initialPage = panelState.desiredClientPage)
-                }
+            if (panelState.nightSleepActive) {
+                nightController.grantTemporaryWake()
+            } else {
+                // User manually woke the screen: stop sleep monitor and try active host
+                // immediately.
+                HostWakeService.stop(this)
+                hosts
+                    .firstOrNull { it.hostId == panelState.activeHostId }
+                    ?.let { active ->
+                        sessionManager.connect(active, initialPage = panelState.desiredClientPage)
+                    }
+            }
         } else if (panelState.displayMode == DisplayMode.PANEL) {
             sessionManager.updatePage(panelState.desiredClientPage)
         }
+        nightController.evaluate()
         reconcileFailoverProbe()
     }
 
@@ -249,7 +314,7 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            applyImmersiveMode()
+            ScreenWakeHelper.applyImmersiveMode(this)
         }
     }
 
@@ -267,7 +332,8 @@ class MainActivity : Activity() {
         super.onDestroy()
         unregisterHostWokeReceiver()
         HostWakeService.stop(this)
-        stopFailoverProbe()
+        failoverProbe.shutdown()
+        nightController.shutdown()
         stateTickRunnable?.let(mainHandler::removeCallbacks)
         toastHideRunnable?.let(mainHandler::removeCallbacks)
         mainHandler.removeCallbacks(clockTickRunnable)
@@ -275,7 +341,6 @@ class MainActivity : Activity() {
         sessionManager.shutdown()
         iconCache.shutdown()
         actionExecutor.shutdownNow()
-        probeScheduler.shutdownNow()
     }
 
     private fun buildRootUi() {
@@ -380,13 +445,45 @@ class MainActivity : Activity() {
             }
         panelContainer.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
+        val bottomChrome = FrameLayout(this)
         pageIndicator =
             PageIndicatorView(this).apply {
                 onSelectPage = { idx -> pager.setCurrentPage(idx, smooth = true) }
             }
-        panelContainer.addView(
+        bottomChrome.addView(
             pageIndicator,
-            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 16f)),
+            FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                OndeeTheme.dp(this, 18f),
+                Gravity.CENTER,
+            ),
+        )
+        val standbyBtnSize = OndeeTheme.dp(this, 22f)
+        val standbyBtn =
+            ImageView(this).apply {
+                setImageDrawable(SystemIconDrawable("display_off", OndeeTheme.TEXT_DIM))
+                val pad = OndeeTheme.dp(this@MainActivity, 4f)
+                setPadding(pad, pad, pad, pad)
+                contentDescription = getString(R.string.standby_manual)
+                setOnClickListener {
+                    ScreenWakeHelper.triggerHapticTick(this@MainActivity)
+                    applyTransition(stateMachine.enterManualStandby(panelState, nowMs()))
+                }
+            }
+        bottomChrome.addView(
+            standbyBtn,
+            FrameLayout.LayoutParams(
+                    standbyBtnSize,
+                    standbyBtnSize,
+                    Gravity.END or Gravity.CENTER_VERTICAL,
+                )
+                .apply {
+                    rightMargin = OndeeTheme.dp(this@MainActivity, 10f)
+                },
+        )
+        panelContainer.addView(
+            bottomChrome,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 22f)),
         )
 
         root.addView(
@@ -394,70 +491,25 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
 
-        // 2. Pure-black low-glare standby clock container
-        standbyContainer =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setBackgroundColor(OndeeTheme.STANDBY_BG)
-                visibility = View.GONE
-                isClickable = true
-                setOnClickListener { openHostSwitcherOrPairing() }
-            }
-        standbyTimeView =
-            TextView(this).apply {
-                setTextColor(OndeeTheme.STANDBY_TIME)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f)
-                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                fontFeatureSettings = "tnum"
-                includeFontPadding = false
-                gravity = Gravity.CENTER
-            }
-        standbyDateView =
-            TextView(this).apply {
-                setTextColor(OndeeTheme.STANDBY_SUB)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                gravity = Gravity.CENTER
-            }
-        val standbyOfflineRow =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-        val standbyDot =
-            View(this).apply {
-                background = OndeeTheme.circleDrawable(OndeeTheme.TEXT_DIM)
-            }
-        val standbyOfflineLabel =
-            TextView(this).apply {
-                text = getString(R.string.standby_offline)
-                setTextColor(OndeeTheme.STANDBY_SUB)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            }
-        val sDot = OndeeTheme.dp(this, 6f)
-        standbyOfflineRow.addView(
-            standbyDot,
-            LinearLayout.LayoutParams(sDot, sDot).apply {
-                rightMargin = OndeeTheme.dp(this@MainActivity, 6f)
-            },
-        )
-        standbyOfflineRow.addView(standbyOfflineLabel)
-
-        standbyContainer.addView(standbyTimeView)
-        standbyContainer.addView(
-            standbyDateView,
-            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(this@MainActivity, 4f)
-            },
-        )
-        standbyContainer.addView(
-            standbyOfflineRow,
-            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(this@MainActivity, 12f)
-            },
-        )
+        // 2. Pure-black multi-style fullscreen standby clock
+        standbyClockView =
+            StandbyClockView(
+                context = this,
+                onTapExit = {
+                    if (panelState.manualStandby) {
+                        applyTransition(stateMachine.exitManualStandby(panelState, nowMs()))
+                    } else {
+                        openHostSwitcherOrPairing()
+                    }
+                },
+                onCycleStyle = { nextStyle ->
+                    panelState.activeHostId?.let { id ->
+                        hostRepo.setLocalStandbyStyle(id, nextStyle)
+                    }
+                },
+            )
         root.addView(
-            standbyContainer,
+            standbyClockView,
             FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
 
@@ -502,6 +554,7 @@ class MainActivity : Activity() {
                     currentLauncherGrid = null
                     renderPages()
                     applyTransition(stateMachine.selectHost(panelState, selected.hostId, nowMs()))
+                    nightController.evaluate()
                 },
                 onRemoveHost = { removed ->
                     hosts = hostRepo.removeHost(removed.hostId)
@@ -601,11 +654,14 @@ class MainActivity : Activity() {
                 }
                 PanelEffect.WakeScreen -> {
                     ScreenWakeHelper.pulseScreenWake(this)
-                    applyWindowKeepOn(true)
-                    applyWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+                    ScreenWakeHelper.applyKeepScreenOn(this, true)
+                    ScreenWakeHelper.applyBrightness(
+                        this,
+                        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE,
+                    )
                 }
                 is PanelEffect.KeepScreenOn -> {
-                    applyWindowKeepOn(effect.enabled)
+                    ScreenWakeHelper.applyKeepScreenOn(this, effect.enabled)
                 }
                 is PanelEffect.SleepProbe -> {
                     if (effect.active) {
@@ -645,6 +701,9 @@ class MainActivity : Activity() {
                 }
                 currentActions = message.actions
                 currentLauncherGrid = message.launcherGrid
+                message.standby?.let { hostRepo.saveStandbySettings(hostId, it) }
+                nightController.evaluate()
+                updateUiChrome()
                 renderPages()
             }
             is ServerMessage.Frame -> {
@@ -655,6 +714,7 @@ class MainActivity : Activity() {
             is ServerMessage.Weather -> {
                 // Weather cache updates exclusively from WeatherMessage, keyed per host_id.
                 message.weather?.let { hostRepo.saveWeather(hostId, it) }
+                updateUiChrome()
             }
             is ServerMessage.Pong,
             is ServerMessage.Unknown -> Unit
@@ -799,7 +859,7 @@ class MainActivity : Activity() {
     }
 
     private fun executeAction(action: LayoutAction) {
-        triggerHapticTick()
+        ScreenWakeHelper.triggerHapticTick(this)
         val targetHost = hosts.firstOrNull { it.hostId == panelState.activeHostId } ?: return
         actionExecutor.execute {
             try {
@@ -832,7 +892,7 @@ class MainActivity : Activity() {
     }
 
     private fun executeVolumeOp(op: String) {
-        triggerHapticTick()
+        ScreenWakeHelper.triggerHapticTick(this)
         val targetHost = hosts.firstOrNull { it.hostId == panelState.activeHostId } ?: return
         actionExecutor.execute {
             try {
@@ -873,16 +933,31 @@ class MainActivity : Activity() {
         val showStandby =
             panelState.displayMode == DisplayMode.STANDBY_CLOCK ||
                 panelState.displayMode == DisplayMode.SLEEPING
-        standbyContainer.visibility = if (showStandby) View.VISIBLE else View.GONE
+        standbyClockView.visibility = if (showStandby) View.VISIBLE else View.GONE
         panelContainer.visibility = if (showStandby) View.GONE else View.VISIBLE
 
-        applyWindowBrightness(
-            if (panelState.displayMode == DisplayMode.STANDBY_CLOCK) {
-                0.10f
-            } else {
-                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        if (showStandby) {
+            val style = hostRepo.getEffectiveStandbyStyle(panelState.activeHostId)
+            val freshWx = hostRepo.getFreshWeather(panelState.activeHostId)
+            standbyClockView.updateState(
+                style = style,
+                weather = freshWx,
+                manualOnline = panelState.manualStandby && panelState.anyHostOnline,
+                hostName = activeHost?.name,
+            )
+        }
+
+        val targetBrightness =
+            when (val nightAct = nightController.currentAction) {
+                is NightAction.Dim -> nightAct.brightnessFraction
+                else ->
+                    if (panelState.displayMode == DisplayMode.STANDBY_CLOCK) {
+                        0.10f
+                    } else {
+                        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    }
             }
-        )
+        ScreenWakeHelper.applyBrightness(this, targetBrightness)
 
         hostSwitcherOverlay.updateIfVisible(
             hosts = hosts,
@@ -906,97 +981,13 @@ class MainActivity : Activity() {
     }
 
     private fun reconcileFailoverProbe() {
-        val needProbe =
-            hosts.isNotEmpty() &&
-                panelState.activeHostStatus != HostStatus.ONLINE &&
-                panelState.displayMode != DisplayMode.SLEEPING
-        if (needProbe && probeFuture == null) {
-            probeFuture =
-                probeScheduler.scheduleWithFixedDelay(
-                    { runSecondaryAndDiscoveryProbe() },
-                    2_000L,
-                    5_000L,
-                    TimeUnit.MILLISECONDS,
-                )
-        } else if (!needProbe && probeFuture != null) {
-            stopFailoverProbe()
-        }
-    }
-
-    private fun stopFailoverProbe() {
-        probeFuture?.cancel(false)
-        probeFuture = null
-    }
-
-    private fun runSecondaryAndDiscoveryProbe() {
-        val snapshotHosts = hostRepo.getHosts()
-        if (snapshotHosts.isEmpty()) return
-
-        // 1. Refresh DHCP IP changes via a quick UDP 9092 probe.
-        val discovered =
-            try {
-                discoveryClient.probeOnce(timeoutMs = 700)
-            } catch (_: Exception) {
-                emptyList()
-            }
-        val discoveredById = discovered.associateBy { it.hostId }
-
-        for (d in discovered) {
-            val updated =
-                hostRepo.mergeDiscoveredEndpoint(
-                    hostId = d.hostId,
-                    fingerprint = d.fingerprint,
-                    address = d.address,
-                    port = d.port,
-                    name = d.name,
-                    os = d.os,
-                )
-            if (updated != null) {
-                mainHandler.post {
-                    hosts = hostRepo.getHosts()
-                    sessionManager.updateHostAddresses(updated)
-                }
-            }
-        }
-
-        // 2. Check reachability of non-active hosts (or all hosts during standby clock) for
-        // failover/recovery.
-        val activeId = panelState.activeHostId
-        for (h in hostRepo.getHosts()) {
-            val isSecondary = h.hostId != activeId
-            val isStandby = panelState.displayMode == DisplayMode.STANDBY_CLOCK
-            if (!isSecondary && !isStandby) continue
-
-            val reachableByUdp =
-                discoveredById[h.hostId]?.fingerprint.equals(h.fingerprint, ignoreCase = true)
-            val reachable =
-                reachableByUdp ||
-                    h.addresses.any { addr ->
-                        apiClient.probeTcpReachable(addr, h.port, timeoutMs = 1_200)
-                    }
-            if (reachable) {
-                mainHandler.post {
-                    if (h.hostId != panelState.activeHostId) {
-                        applyTransition(
-                            stateMachine.onHostStatus(
-                                panelState,
-                                h.hostId,
-                                HostStatus.ONLINE,
-                                nowMs(),
-                            )
-                        )
-                    } else if (panelState.displayMode == DisplayMode.STANDBY_CLOCK) {
-                        sessionManager.connect(h, initialPage = panelState.desiredClientPage)
-                    }
-                }
-            } else if (isSecondary && panelState.hostStatuses[h.hostId] == HostStatus.ONLINE) {
-                mainHandler.post {
-                    applyTransition(
-                        stateMachine.onHostStatus(panelState, h.hostId, HostStatus.OFFLINE, nowMs())
-                    )
-                }
-            }
-        }
+        failoverProbe.reconcile(
+            hasHosts = hosts.isNotEmpty(),
+            activeHostId = panelState.activeHostId,
+            activeHostStatus = panelState.activeHostStatus,
+            displayMode = panelState.displayMode,
+            statuses = panelState.hostStatuses,
+        )
     }
 
     private fun scheduleStateTick(nextTickAtMs: Long?) {
@@ -1025,10 +1016,26 @@ class MainActivity : Activity() {
         val now = Date()
         val hhmm = timeFormat.format(now)
         topClockView.text = hhmm
-        standbyTimeView.text = hhmm
-        standbyDateView.text = dateFormat.format(now)
+        standbyClockView.tickClock(now)
         for (i in 0 until pager.childCount) {
             (pager.getChildAt(i) as? BentoPageView)?.tickClocks(now)
+        }
+    }
+
+    private fun handleNightActionChanged(action: NightAction) {
+        val wantNightSleep = action is NightAction.Sleep
+        if (panelState.nightSleepActive != wantNightSleep) {
+            val wasSleeping = panelState.displayMode == DisplayMode.SLEEPING
+            applyTransition(stateMachine.setNightSleepActive(panelState, wantNightSleep, nowMs()))
+            if (!wantNightSleep && wasSleeping) {
+                hosts
+                    .firstOrNull { it.hostId == panelState.activeHostId }
+                    ?.let { active ->
+                        sessionManager.connect(active, initialPage = panelState.desiredClientPage)
+                    }
+            }
+        } else {
+            updateUiChrome()
         }
     }
 
@@ -1051,66 +1058,6 @@ class MainActivity : Activity() {
         return ResponsiveLayout.computeSpec(widthDp, heightDp)
     }
 
-    private fun triggerHapticTick() {
-        try {
-            val vibrator =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)
-                        ?.defaultVibrator
-                } else {
-                    @Suppress("DEPRECATION")
-                    getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                }
-            if (vibrator?.hasVibrator() == true) {
-                vibrator.vibrate(
-                    VibrationEffect.createOneShot(18L, VibrationEffect.DEFAULT_AMPLITUDE)
-                )
-            }
-        } catch (_: Exception) {
-            // Gracefully ignore on devices without vibration support.
-        }
-    }
-
-    private fun applyWindowKeepOn(enabled: Boolean) {
-        if (enabled) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
-
-    private fun applyWindowBrightness(brightness: Float) {
-        val attrs = window.attributes
-        if (attrs.screenBrightness != brightness) {
-            attrs.screenBrightness = brightness
-            window.attributes = attrs
-        }
-    }
-
-    private fun enableShowWhenLockedAndTurnOn() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun applyImmersiveMode() {
-        window.decorView.systemUiVisibility =
-            (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
-    }
-
     private fun registerHostWokeReceiver() {
         if (wakeReceiverRegistered) return
         val filter = IntentFilter(HostWakeService.ACTION_HOST_WOKE)
@@ -1130,14 +1077,29 @@ class MainActivity : Activity() {
         wakeReceiverRegistered = false
     }
 
-    private fun handleHostWokeFromSleep(hostId: String) {
+    private fun handleWakeIntent(intent: Intent?) {
+        if (intent == null) return
+        val hostId = intent.getStringExtra(HostWakeService.EXTRA_HOST_ID).orEmpty()
+        val nightEnded = intent.getBooleanExtra(HostWakeService.EXTRA_NIGHT_ENDED, false)
+        if (hostId.isNotEmpty() || nightEnded) {
+            handleHostWokeFromSleep(hostId, nightEnded)
+        }
+    }
+
+    private fun handleHostWokeFromSleep(hostId: String, nightEnded: Boolean) {
         hosts = hostRepo.getHosts()
+        if (nightEnded) {
+            nightController.evaluate()
+        }
+        if (hostId.isEmpty()) return
         val wokeHost = hosts.firstOrNull { it.hostId == hostId } ?: return
         val wasSleeping = panelState.displayMode == DisplayMode.SLEEPING
         val prevActiveId = panelState.activeHostId
         applyTransition(stateMachine.onHostStatus(panelState, hostId, HostStatus.ONLINE, nowMs()))
         // If activeHostId stayed unchanged after sleep disconnect, explicitly reconnect WSS now.
-        if (wasSleeping && panelState.activeHostId == prevActiveId) {
+        if (
+            wasSleeping && panelState.activeHostId == prevActiveId && !panelState.nightSleepActive
+        ) {
             sessionManager.connect(wokeHost, initialPage = panelState.desiredClientPage)
         }
     }

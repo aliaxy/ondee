@@ -26,6 +26,11 @@
     <string name="volume_muted">Muted</string>
     <string name="volume_unavailable">N/A</string>
     <string name="standby_offline">All hosts offline</string>
+    <string name="standby_manual">Standby · Tap to return</string>
+    <string name="standby_manual_host">%1$s · Tap to return</string>
+    <string name="standby_style_minimal">Minimal</string>
+    <string name="standby_style_flip">Flip</string>
+    <string name="standby_style_info">Info</string>
     <string name="wake_service_channel">Standby Host Monitor</string>
     <string name="wake_service_title">ondee standby monitor</string>
     <string name="wake_service_text">Waiting for paired host to come online</string>
