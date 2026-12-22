@@ -652,7 +652,10 @@ class MainActivity : Activity() {
                 currentMonitorPages = message.pages
                 renderPages()
             }
-            is ServerMessage.Weather,
+            is ServerMessage.Weather -> {
+                // Weather cache updates exclusively from WeatherMessage, keyed per host_id.
+                message.weather?.let { hostRepo.saveWeather(hostId, it) }
+            }
             is ServerMessage.Pong,
             is ServerMessage.Unknown -> Unit
         }

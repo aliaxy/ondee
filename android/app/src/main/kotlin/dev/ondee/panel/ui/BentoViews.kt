@@ -3,7 +3,12 @@ package dev.ondee.panel.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.SuperscriptSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -15,24 +20,40 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.ondee.panel.R
 import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.WeatherInfo
 import dev.ondee.panel.protocol.Widget
 import dev.ondee.panel.protocol.WidgetKind
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
-/** Local zero-traffic Home Bento clock card with date, weekday, and optional seconds. */
+/**
+ * Local zero-traffic Home Bento clock card supporting borderless Hero typography (dimmed colon +
+ * superscript seconds), date/weekday, and optional weather summary (h==1: icon+temp; h>=2: full).
+ */
 class ClockCardView(
     context: Context,
     private val compact: Boolean,
     private val narrow: Boolean,
+    private val tall: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
+    private val cardBackground =
+        OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
     private val timeView: TextView
     private val dateView: TextView
+    private val weatherRow: LinearLayout
+    private val weatherIconView: ImageView
+    private val weatherIconDrawable = WeatherIconDrawable()
+    private val weatherTextView: TextView
     private val subView: TextView
-    private val hmFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val hmsFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    private val hhFmt = SimpleDateFormat("HH", Locale.getDefault())
+    private val mmFmt = SimpleDateFormat("mm", Locale.getDefault())
+    private val ssFmt = SimpleDateFormat("ss", Locale.getDefault())
     private val dateFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+
+    private var heroTypography = false
+    private var lastTimeKey = ""
 
     var wantsSeconds: Boolean = false
         private set
@@ -40,7 +61,7 @@ class ClockCardView(
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER_VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        background = cardBackground
         val padH = OndeeTheme.dp(context, if (compact) 11f else 14f)
         val padV = OndeeTheme.dp(context, if (compact) 8f else 10f)
         setPadding(padH, padV, padH, padV)
@@ -52,6 +73,8 @@ class ClockCardView(
                     TypedValue.COMPLEX_UNIT_SP,
                     when {
                         narrow -> 26f
+                        tall && compact -> 44f
+                        tall -> 54f
                         compact -> 38f
                         else -> 46f
                     },
@@ -71,6 +94,32 @@ class ClockCardView(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
+        weatherRow =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                visibility = GONE
+            }
+        val iconPx = OndeeTheme.dp(context, if (tall) 18f else 14f)
+        weatherIconView =
+            ImageView(context).apply {
+                setImageDrawable(weatherIconDrawable)
+            }
+        weatherTextView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.BADGE_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 12.5f else 11f)
+                fontFeatureSettings = "tnum"
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        weatherRow.addView(weatherIconView, LayoutParams(iconPx, iconPx))
+        weatherRow.addView(
+            weatherTextView,
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = OndeeTheme.dp(context, 5f)
+            },
+        )
         subView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_DIM)
@@ -88,6 +137,12 @@ class ClockCardView(
             },
         )
         addView(
+            weatherRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, if (tall) 6f else 3f)
+            },
+        )
+        addView(
             subView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = OndeeTheme.dp(context, 2f)
@@ -98,8 +153,32 @@ class ClockCardView(
 
     override fun bind(widget: Widget) {
         wantsSeconds = widget.showSeconds
+        val wantHero = widget.borderless || widget.weather != null
+        if (heroTypography != wantHero) {
+            heroTypography = wantHero
+            lastTimeKey = ""
+            timeView.typeface =
+                if (widget.borderless) {
+                    Typeface.create("sans-serif-light", Typeface.NORMAL)
+                } else {
+                    Typeface.create("sans-serif-medium", Typeface.BOLD)
+                }
+        }
+        background = if (widget.borderless) null else cardBackground
+
         val customColor = OndeeTheme.parseColorOrNull(widget.color)
         timeView.setTextColor(customColor ?: OndeeTheme.TEXT_PRIMARY)
+
+        val wx = widget.weather
+        if (wx != null) {
+            weatherRow.visibility = VISIBLE
+            weatherIconDrawable.setIcon(wx.icon)
+            val txt = formatClockWeatherText(wx, tall)
+            if (weatherTextView.text.toString() != txt) weatherTextView.text = txt
+        } else {
+            weatherRow.visibility = GONE
+        }
+
         if (widget.label.isNotEmpty()) {
             subView.text = widget.label
             subView.visibility = VISIBLE
@@ -110,10 +189,194 @@ class ClockCardView(
     }
 
     fun tickClock(now: Date) {
-        val text = if (wantsSeconds) hmsFmt.format(now) else hmFmt.format(now)
-        if (timeView.text.toString() != text) timeView.text = text
+        val hh = hhFmt.format(now)
+        val mm = mmFmt.format(now)
+        val ss = if (wantsSeconds) ssFmt.format(now) else ""
+        val key = "$hh:$mm:$ss:$heroTypography"
+        if (lastTimeKey != key) {
+            lastTimeKey = key
+            timeView.text = buildFormattedTime(hh, mm, ss, heroTypography)
+        }
         val dateText = dateFmt.format(now)
         if (dateView.text.toString() != dateText) dateView.text = dateText
+    }
+
+    private fun buildFormattedTime(
+        hh: String,
+        mm: String,
+        ss: String,
+        hero: Boolean,
+    ): CharSequence {
+        if (!hero) {
+            return if (ss.isNotEmpty()) "$hh:$mm:$ss" else "$hh:$mm"
+        }
+        val sb = SpannableStringBuilder()
+        sb.append(hh)
+        val colonStart = sb.length
+        sb.append(":")
+        sb.setSpan(
+            ForegroundColorSpan(COLON_DIM),
+            colonStart,
+            colonStart + 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        sb.append(mm)
+        if (ss.isNotEmpty()) {
+            val secStart = sb.length
+            sb.append(" ")
+            sb.append(ss)
+            sb.setSpan(SuperscriptSpan(), secStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(
+                RelativeSizeSpan(0.42f),
+                secStart,
+                sb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            sb.setSpan(
+                ForegroundColorSpan(OndeeTheme.TEXT_SECONDARY),
+                secStart,
+                sb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+        return sb
+    }
+
+    private fun formatClockWeatherText(wx: WeatherInfo, full: Boolean): String {
+        val unitSym = if (wx.unit == "f") "°F" else "°"
+        val tStr = "${wx.temp.roundToInt()}$unitSym"
+        if (!full) return tStr
+        val cond = if (wx.condition.isNotEmpty()) " ${wx.condition}" else ""
+        return "$tStr$cond · ${wx.lo.roundToInt()}°/${wx.hi.roundToInt()}°"
+    }
+
+    companion object {
+        private const val COLON_DIM = 0x77EDF2F9
+    }
+}
+
+/**
+ * Standalone native 'weather' primitive card (1x1 compact or 2x1 detailed with hi/lo & feels-like).
+ */
+class WeatherCardView(
+    context: Context,
+    compact: Boolean,
+    private val wide: Boolean,
+) : LinearLayout(context), WidgetBindable {
+    private val titleView: TextView
+    private val condView: TextView
+    private val iconDrawable = WeatherIconDrawable()
+    private val iconView: ImageView
+    private val tempView: TextView
+    private val detailView: TextView
+
+    init {
+        orientation = VERTICAL
+        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        val padH = OndeeTheme.dp(context, if (compact) 10f else 13f)
+        val padV = OndeeTheme.dp(context, if (compact) 7f else 10f)
+        setPadding(padH, padV, padH, padV)
+
+        val header =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        titleView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        condView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_DIM)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 11.5f)
+                gravity = Gravity.END
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                visibility = if (wide) VISIBLE else GONE
+            }
+        header.addView(titleView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(
+            condView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = OndeeTheme.dp(context, 4f)
+            },
+        )
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val mid =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        val iconPx = OndeeTheme.dp(context, if (wide) 28f else 22f)
+        iconView =
+            ImageView(context).apply {
+                setImageDrawable(iconDrawable)
+            }
+        tempView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 30f else 24f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                includeFontPadding = false
+                maxLines = 1
+            }
+        mid.addView(iconView, LayoutParams(iconPx, iconPx))
+        mid.addView(
+            tempView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = OndeeTheme.dp(context, if (wide) 8f else 5f)
+            },
+        )
+        addView(mid, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        detailView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10.5f else 12f)
+                fontFeatureSettings = "tnum"
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                visibility = if (wide) VISIBLE else GONE
+            }
+        addView(detailView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun bind(widget: Widget) {
+        val wx = widget.weather
+        val customColor = OndeeTheme.parseColorOrNull(widget.color)
+        tempView.setTextColor(customColor ?: OndeeTheme.TEXT_PRIMARY)
+        if (wx == null) {
+            titleView.text = widget.label.ifEmpty { "WEATHER" }
+            condView.text = ""
+            tempView.text = "—"
+            iconView.visibility = GONE
+            detailView.visibility = GONE
+            return
+        }
+        iconView.visibility = VISIBLE
+        iconDrawable.setIcon(wx.icon)
+        titleView.text = widget.label.ifEmpty { wx.city.ifEmpty { "WEATHER" } }
+        val unitSym = if (wx.unit == "f") "°F" else "°C"
+        val tempText = "${wx.temp.roundToInt()}$unitSym"
+        if (tempView.text.toString() != tempText) tempView.text = tempText
+        if (wide) {
+            condView.visibility = if (wx.condition.isEmpty()) GONE else VISIBLE
+            if (condView.text.toString() != wx.condition) condView.text = wx.condition
+            val det =
+                "${wx.lo.roundToInt()}° / ${wx.hi.roundToInt()}° · ${wx.feelsLike.roundToInt()}°"
+            detailView.visibility = VISIBLE
+            if (detailView.text.toString() != det) detailView.text = det
+        } else {
+            condView.visibility = GONE
+            detailView.visibility = GONE
+        }
     }
 }
 
@@ -707,8 +970,8 @@ class BentoPageView(
         val narrow = w.w == 1
         val hero = w.w >= 2 && w.h >= 2
         return when (w.kind) {
-            WidgetKind.CLOCK -> ClockCardView(context, compact, narrow)
-            WidgetKind.WEATHER -> TextCardView(context, compact || narrow)
+            WidgetKind.CLOCK -> ClockCardView(context, compact, narrow, tall = w.h >= 2)
+            WidgetKind.WEATHER -> WeatherCardView(context, compact, wide = w.w >= 2)
             WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
             WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact)
             WidgetKind.HOST -> HostCardView(context, compact)

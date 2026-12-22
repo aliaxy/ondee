@@ -275,5 +275,11 @@ class ProtocolCodecTest {
         assertEquals(WidgetKind.WEATHER, ws[3].kind)
         assertTrue(ws[3].borderless)
         assertEquals("moon", ws[3].weather!!.icon)
+
+        // 3-hour weather freshness boundary.
+        val t0 = 1_735_000_000L
+        assertTrue(dev.ondee.panel.data.HostRepository.isWeatherFresh(t0, t0 + 10_800L))
+        assertFalse(dev.ondee.panel.data.HostRepository.isWeatherFresh(t0, t0 + 10_801L))
+        assertFalse(dev.ondee.panel.data.HostRepository.isWeatherFresh(0L, t0))
     }
 }

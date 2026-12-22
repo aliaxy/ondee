@@ -792,7 +792,7 @@ class MetricsPageView(
             WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact || dense)
             WidgetKind.HOST -> HostCardView(context, compact || dense)
             WidgetKind.CLOCK -> ClockCardView(context, compact || dense, narrow = false)
-            WidgetKind.WEATHER -> TextCardView(context, compact || dense)
+            WidgetKind.WEATHER -> WeatherCardView(context, compact || dense, wide = hero || !dense)
             WidgetKind.VOLUME -> VolumeCardView(context, compact || dense) {}
             WidgetKind.TEXT -> TextCardView(context, compact || dense)
             WidgetKind.ACTION_GRID -> ActionGridCardView(context, compact || dense, onActionClick)

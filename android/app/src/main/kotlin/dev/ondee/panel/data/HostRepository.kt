@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import dev.ondee.panel.model.PairedHost
 import dev.ondee.panel.model.PairedHostCodec
+import dev.ondee.panel.protocol.ProtocolCodec
+import dev.ondee.panel.protocol.StandbySettings
+import dev.ondee.panel.protocol.WeatherInfo
 import java.util.UUID
 
 /**
@@ -48,6 +51,12 @@ class HostRepository(context: Context) {
     fun removeHost(hostId: String): List<PairedHost> {
         val updated = getHosts().filterNot { it.hostId == hostId }
         saveHosts(updated)
+        prefs
+            .edit()
+            .remove(weatherKey(hostId))
+            .remove(standbyKey(hostId))
+            .remove(standbyStyleOverrideKey(hostId))
+            .apply()
         if (getActiveHostId() == hostId) {
             setActiveHostId(updated.firstOrNull()?.hostId)
         }
@@ -101,11 +110,86 @@ class HostRepository(context: Context) {
         prefs.edit().putBoolean(KEY_KEEP_CLOCK_ALWAYS_ON, enabled).apply()
     }
 
+    @Synchronized
+    fun saveWeather(hostId: String, info: WeatherInfo) {
+        if (hostId.isBlank()) return
+        prefs.edit().putString(weatherKey(hostId), ProtocolCodec.encodeWeatherInfo(info)).apply()
+    }
+
+    @Synchronized
+    fun getFreshWeather(
+        hostId: String?,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+        maxAgeSec: Long = WEATHER_CACHE_TTL_SEC,
+    ): WeatherInfo? {
+        if (hostId.isNullOrBlank()) return null
+        val cached =
+            ProtocolCodec.decodeWeatherInfoJson(prefs.getString(weatherKey(hostId), null))
+                ?: return null
+        return if (isWeatherFresh(cached.fetchedAt, nowEpochSec, maxAgeSec)) cached else null
+    }
+
+    @Synchronized
+    fun saveStandbySettings(hostId: String, settings: StandbySettings) {
+        if (hostId.isBlank()) return
+        prefs
+            .edit()
+            .putString(standbyKey(hostId), ProtocolCodec.encodeStandbySettings(settings))
+            .apply()
+    }
+
+    @Synchronized
+    fun getStandbySettings(hostId: String?): StandbySettings {
+        if (hostId.isNullOrBlank()) return StandbySettings()
+        return ProtocolCodec.decodeStandbySettingsJson(prefs.getString(standbyKey(hostId), null))
+            ?: StandbySettings()
+    }
+
+    @Synchronized
+    fun getLocalStandbyStyle(hostId: String?): String? {
+        if (hostId.isNullOrBlank()) return null
+        return prefs.getString(standbyStyleOverrideKey(hostId), null)?.trim()?.ifEmpty { null }
+    }
+
+    @Synchronized
+    fun setLocalStandbyStyle(hostId: String, style: String?) {
+        if (hostId.isBlank()) return
+        val editor = prefs.edit()
+        if (style.isNullOrBlank()) {
+            editor.remove(standbyStyleOverrideKey(hostId))
+        } else {
+            editor.putString(standbyStyleOverrideKey(hostId), style.trim().lowercase())
+        }
+        editor.apply()
+    }
+
+    @Synchronized
+    fun getEffectiveStandbyStyle(hostId: String?): String =
+        getLocalStandbyStyle(hostId) ?: getStandbySettings(hostId).style
+
+    private fun weatherKey(hostId: String): String = "weather_cache_$hostId"
+
+    private fun standbyKey(hostId: String): String = "standby_cfg_$hostId"
+
+    private fun standbyStyleOverrideKey(hostId: String): String = "standby_style_override_$hostId"
+
     companion object {
+        const val WEATHER_CACHE_TTL_SEC = 3L * 3600L
+
         private const val PREFS_NAME = "ondee_panel_prefs"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_HOSTS = "paired_hosts_json"
         private const val KEY_ACTIVE_HOST_ID = "active_host_id"
         private const val KEY_KEEP_CLOCK_ALWAYS_ON = "keep_clock_always_on"
+
+        fun isWeatherFresh(
+            fetchedAtEpochSec: Long,
+            nowEpochSec: Long,
+            maxAgeSec: Long = WEATHER_CACHE_TTL_SEC,
+        ): Boolean {
+            if (fetchedAtEpochSec <= 0L) return false
+            val age = nowEpochSec - fetchedAtEpochSec
+            return age in 0L..maxAgeSec
+        }
     }
 }
