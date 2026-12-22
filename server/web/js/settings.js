@@ -14,6 +14,8 @@ export function renderSettings(root, ctx) {
     draft,
     status,
     uiState,
+    currentLang,
+    currentTheme,
     onSaveGeneral,
     onSaveWeather,
     onSaveStandby,
@@ -22,6 +24,8 @@ export function renderSettings(root, ctx) {
     toast,
     rerender,
   } = ctx;
+  const activeLang = currentLang || draft.ui?.lang || "zh";
+  const activeTheme = currentTheme || draft.ui?.theme || "dark";
   const tab = uiState.settingsTab || "general";
   const diag = uiState.diagnostics || null;
   const logsData = uiState.logsData || null;
@@ -61,16 +65,16 @@ export function renderSettings(root, ctx) {
           <label class="field">
             <span>${esc(t("settings.lang"))}</span>
             <select id="st-lang">
-              <option value="zh" ${(draft.ui?.lang || "zh") === "zh" ? "selected" : ""}>简体中文</option>
-              <option value="en" ${draft.ui?.lang === "en" ? "selected" : ""}>English</option>
+              <option value="zh" ${activeLang === "zh" ? "selected" : ""}>简体中文</option>
+              <option value="en" ${activeLang === "en" ? "selected" : ""}>English</option>
             </select>
           </label>
           <label class="field">
             <span>${esc(t("settings.theme"))}</span>
             <select id="st-theme">
-              <option value="dark" ${(draft.ui?.theme || "dark") === "dark" ? "selected" : ""}>${esc(t("theme.dark"))}</option>
-              <option value="light" ${draft.ui?.theme === "light" ? "selected" : ""}>${esc(t("theme.light"))}</option>
-              <option value="system" ${draft.ui?.theme === "system" ? "selected" : ""}>${esc(t("theme.system"))}</option>
+              <option value="dark" ${activeTheme === "dark" ? "selected" : ""}>${esc(t("theme.dark"))}</option>
+              <option value="light" ${activeTheme === "light" ? "selected" : ""}>${esc(t("theme.light"))}</option>
+              <option value="system" ${activeTheme === "system" ? "selected" : ""}>${esc(t("theme.system"))}</option>
             </select>
           </label>
         </div>
@@ -324,8 +328,8 @@ export function renderSettings(root, ctx) {
     const hostName = root.querySelector("#st-hostname")?.value.trim();
     const interval = Number(root.querySelector("#st-interval")?.value);
     const pingTarget = root.querySelector("#st-ping-target")?.value.trim() ?? "";
-    const lang = root.querySelector("#st-lang")?.value || "zh";
-    const theme = root.querySelector("#st-theme")?.value || "dark";
+    const lang = root.querySelector("#st-lang")?.value || activeLang;
+    const theme = root.querySelector("#st-theme")?.value || activeTheme;
     onSaveGeneral({
       host_name: hostName,
       interval_ms: interval,
@@ -351,8 +355,8 @@ export function renderSettings(root, ctx) {
       interval_ms: draft.interval_ms,
       ping_target: draft.ping_target ?? "",
       lhm_url: lhmURL,
-      lang: draft.ui?.lang || "zh",
-      theme: draft.ui?.theme || "dark",
+      lang: activeLang,
+      theme: activeTheme,
     });
   });
 

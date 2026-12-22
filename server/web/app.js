@@ -244,6 +244,13 @@ async function refreshServerState(preserveDraft = true) {
     if (!localStorage.getItem("ondee_theme") && cfg.ui?.theme) {
       applyTheme(cfg.ui.theme);
     }
+    if (state.draftConfig) {
+      state.draftConfig.ui = {
+        ...(state.draftConfig.ui || {}),
+        lang: getLang(),
+        theme: state.themePref,
+      };
+    }
     translateStaticChrome();
     renderActivePage();
   } catch (err) {
@@ -379,6 +386,8 @@ function renderActivePage() {
         draft: state.draftConfig,
         status: state.status,
         uiState: state.uiState,
+        currentLang: getLang(),
+        currentTheme: state.themePref,
         toast,
         rerender: renderActivePage,
         onLangChange: (lang) => {
@@ -449,6 +458,8 @@ el.themeSwitch.querySelectorAll(".seg-btn").forEach((btn) => {
     if (state.draftConfig) {
       state.draftConfig.ui = { ...(state.draftConfig.ui || {}), theme: next };
     }
+    const sel = el.workspace.querySelector("#st-theme");
+    if (sel) sel.value = next;
   });
 });
 
