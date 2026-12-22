@@ -954,6 +954,101 @@ function rectFree(occ, x, y, w, h, cols, rows) {
   return true;
 }
 
+function trySwapPair(cards, card, other, cols, rows) {
+  const occBoth = buildOccWithout(cards, cols, rows, card.id);
+  for (let r = other.y; r < other.y + other.h; r++) {
+    for (let col = other.x; col < other.x + other.w; col++) {
+      if (r >= 0 && r < rows && col >= 0 && col < cols) occBoth[r][col] = false;
+    }
+  }
+  const candidates = [];
+  // Adjacent horizontal slide-swap (supports different widths on same row band).
+  if (card.y === other.y && card.h === other.h) {
+    if (card.x + card.w === other.x) {
+      candidates.push({ cardX: card.x + other.w, cardY: card.y, otherX: card.x, otherY: other.y });
+    } else if (other.x + other.w === card.x) {
+      candidates.push({ cardX: other.x, cardY: card.y, otherX: other.x + card.w, otherY: other.y });
+    }
+  }
+  // Adjacent vertical slide-swap (supports different heights on same column band).
+  if (card.x === other.x && card.w === other.w) {
+    if (card.y + card.h === other.y) {
+      candidates.push({ cardX: card.x, cardY: card.y + other.h, otherX: other.x, otherY: card.y });
+    } else if (other.y + other.h === card.y) {
+      candidates.push({ cardX: card.x, cardY: other.y, otherX: other.x, otherY: other.y + card.h });
+    }
+  }
+  // Direct origin swap.
+  candidates.push({ cardX: other.x, cardY: other.y, otherX: card.x, otherY: card.y });
+
+  for (const cand of candidates) {
+    if (!rectFree(occBoth, cand.cardX, cand.cardY, card.w, card.h, cols, rows)) continue;
+    const occAfterCard = occBoth.map((row) => row.slice());
+    for (let r = cand.cardY; r < cand.cardY + card.h; r++) {
+      for (let col = cand.cardX; col < cand.cardX + card.w; col++) {
+        occAfterCard[r][col] = true;
+      }
+    }
+    if (rectFree(occAfterCard, cand.otherX, cand.otherY, other.w, other.h, cols, rows)) {
+      return { kind: "swap", otherId: other.id, ...cand };
+    }
+  }
+  return null;
+}
+
+function resolveDragSnap(cards, occ, card, rawX, rawY, ptrCol, ptrRow, cols, rows) {
+  const tx = Math.max(0, Math.min(cols - card.w, rawX));
+  const ty = Math.max(0, Math.min(rows - card.h, rawY));
+
+  // 1. Direct collision-free grid snap.
+  if (rectFree(occ, tx, ty, card.w, card.h, cols, rows)) {
+    return { kind: "move", x: tx, y: ty };
+  }
+
+  // 2. Hovering another card -> try direct or adjacent slide-swap.
+  const hovered = cards.find(
+    (other) =>
+      other.id !== card.id &&
+      ptrCol >= other.x &&
+      ptrCol < other.x + other.w &&
+      ptrRow >= other.y &&
+      ptrRow < other.y + other.h,
+  );
+  if (hovered) {
+    const swap = trySwapPair(cards, card, hovered, cols, rows);
+    if (swap) return swap;
+  }
+
+  // 3. Magnetic nearest free slot around obstacles (within 2.5 cells).
+  let best = null;
+  let bestDist = Infinity;
+  for (let y = 0; y <= rows - card.h; y++) {
+    for (let x = 0; x <= cols - card.w; x++) {
+      if (!rectFree(occ, x, y, card.w, card.h, cols, rows)) continue;
+      const d = Math.hypot(x - rawX, y - rawY);
+      if (d <= 2.5 && d < bestDist) {
+        bestDist = d;
+        best = { kind: "move", x, y };
+      }
+    }
+  }
+  if (best) return best;
+
+  // 4. Fallback: check any card overlapping target rect for swap.
+  for (const other of cards) {
+    if (other.id === card.id) continue;
+    const overlaps =
+      tx < other.x + other.w &&
+      tx + card.w > other.x &&
+      ty < other.y + other.h &&
+      ty + card.h > other.y;
+    if (!overlaps) continue;
+    const swap = trySwapPair(cards, card, other, cols, rows);
+    if (swap) return swap;
+  }
+  return null;
+}
+
 export function computeResizeEnvelope(cards, card, dir, cols = 12, rows = 4) {
   const occ = buildOccWithout(cards, cols, rows, card.id);
   const { minW, minH } = cardMinSize(card.type, card.style);
@@ -1337,7 +1432,7 @@ export function renderCanvasPreview(container, opts) {
     const handlesHTML = isPortrait
       ? ""
       : `<span class="resize-handle handle-se" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="se" title="Drag to resize"></span>`;
-    return `<div class="lx04-slot lx04-bento-card ${extraCls} ${sel}" ${isPortrait ? "" : 'draggable="true"'} data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${html}${handlesHTML}</div>`;
+    return `<div class="lx04-slot lx04-bento-card ${extraCls} ${sel}" data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${html}${handlesHTML}</div>`;
   });
 
   // Subtle background 12x4 guide cells for drop targets in landscape modes.
@@ -1381,39 +1476,141 @@ export function renderCanvasPreview(container, opts) {
   });
 
   const gridEl = container.querySelector(".lx04-canvas-grid");
-  let dragCardId = null;
 
-  container.querySelectorAll("[data-card-id]").forEach((el) => {
-    const id = el.dataset.cardId;
-    const x = Number(el.dataset.x);
-    const y = Number(el.dataset.y);
-    el.addEventListener("click", (e) => {
-      if (e.target.closest("[data-resize-dir]")) return;
-      onSelectCard?.(id);
-    });
-    if (!isPortrait) {
-      el.addEventListener("dragstart", (e) => {
-        if (e.target.closest("[data-resize-dir]")) {
-          e.preventDefault();
+  container.querySelectorAll("[data-card-id]").forEach((cardEl) => {
+    const id = cardEl.dataset.cardId;
+    if (isPortrait) {
+      cardEl.addEventListener("click", () => onSelectCard?.(id));
+      return;
+    }
+
+    // Pointer-based drag-move with live magnetic grid snapping and real-time swap preview.
+    cardEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest("[data-resize-dir]") || e.target.closest("[data-vol-op]")) return;
+      const card = cards.find((item) => item.id === id);
+      if (!card || !gridEl) return;
+
+      e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let dragging = false;
+      let occ = null;
+      let gridRect = null;
+      let cellW = 1;
+      let cellH = 1;
+      let originEl = null;
+      let pillEl = null;
+      let activeSwapEl = null;
+      let activeSwapOrig = null;
+      let curSnap = { kind: "move", x: card.x, y: card.y };
+
+      const restoreSwapped = () => {
+        if (activeSwapEl && activeSwapOrig) {
+          activeSwapEl.style.gridColumn = `${activeSwapOrig.x + 1} / span ${activeSwapOrig.w}`;
+          activeSwapEl.style.gridRow = `${activeSwapOrig.y + 1} / span ${activeSwapOrig.h}`;
+          activeSwapEl.classList.remove("swap-target");
+        }
+        activeSwapEl = null;
+        activeSwapOrig = null;
+      };
+
+      const startDrag = () => {
+        dragging = true;
+        onResizeStateChange?.(true);
+        occ = buildOccWithout(cards, cols, rows, card.id);
+        gridRect = gridEl.getBoundingClientRect();
+        cellW = Math.max(8, gridRect.width / cols);
+        cellH = Math.max(8, gridRect.height / rows);
+
+        container.querySelectorAll("[data-card-id].selected").forEach((el) => {
+          el.classList.remove("selected");
+        });
+        cardEl.classList.add("selected", "dragging");
+
+        originEl = document.createElement("div");
+        originEl.className = "lx04-drag-origin";
+        originEl.style.gridColumn = `${card.x + 1} / span ${card.w}`;
+        originEl.style.gridRow = `${card.y + 1} / span ${card.h}`;
+        gridEl.appendChild(originEl);
+
+        pillEl = document.createElement("div");
+        pillEl.className = "lx04-resize-pill mono";
+        pillEl.textContent = `(${card.x},${card.y})`;
+        cardEl.appendChild(pillEl);
+      };
+
+      const onMove = (mv) => {
+        if (!dragging) {
+          if (Math.hypot(mv.clientX - startX, mv.clientY - startY) < 5) return;
+          startDrag();
+        }
+        const rawX = card.x + Math.round((mv.clientX - startX) / cellW);
+        const rawY = card.y + Math.round((mv.clientY - startY) / cellH);
+        const ptrCol = Math.floor((mv.clientX - gridRect.left) / cellW);
+        const ptrRow = Math.floor((mv.clientY - gridRect.top) / cellH);
+
+        const next = resolveDragSnap(cards, occ, card, rawX, rawY, ptrCol, ptrRow, cols, rows);
+        if (!next) return;
+
+        const same =
+          next.kind === curSnap.kind &&
+          (next.kind === "move"
+            ? next.x === curSnap.x && next.y === curSnap.y
+            : next.otherId === curSnap.otherId &&
+              next.cardX === curSnap.cardX &&
+              next.cardY === curSnap.cardY);
+        if (same) return;
+
+        restoreSwapped();
+        curSnap = next;
+
+        if (next.kind === "move") {
+          cardEl.style.gridColumn = `${next.x + 1} / span ${card.w}`;
+          cardEl.style.gridRow = `${next.y + 1} / span ${card.h}`;
+          pillEl.textContent = `(${next.x},${next.y})`;
+        } else {
+          const other = cards.find((item) => item.id === next.otherId);
+          const otherEl = gridEl.querySelector(`[data-card-id="${CSS.escape(next.otherId)}"]`);
+          cardEl.style.gridColumn = `${next.cardX + 1} / span ${card.w}`;
+          cardEl.style.gridRow = `${next.cardY + 1} / span ${card.h}`;
+          if (other && otherEl) {
+            activeSwapEl = otherEl;
+            activeSwapOrig = other;
+            otherEl.style.gridColumn = `${next.otherX + 1} / span ${other.w}`;
+            otherEl.style.gridRow = `${next.otherY + 1} / span ${other.h}`;
+            otherEl.classList.add("swap-target");
+          }
+          pillEl.textContent = `⇄ (${next.cardX},${next.cardY})`;
+        }
+      };
+
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        if (!dragging) {
+          onSelectCard?.(id);
           return;
         }
-        dragCardId = id;
-        e.dataTransfer.effectAllowed = "move";
-      });
-      el.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        el.classList.add("drag-over");
-      });
-      el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
-      el.addEventListener("drop", (e) => {
-        e.preventDefault();
-        el.classList.remove("drag-over");
-        if (dragCardId && dragCardId !== id) {
-          onDropCard?.(dragCardId, x, y, id);
+        restoreSwapped();
+        originEl?.remove();
+        pillEl?.remove();
+        cardEl.classList.remove("dragging");
+        onResizeStateChange?.(false);
+
+        const moved = curSnap.kind === "swap" || curSnap.x !== card.x || curSnap.y !== card.y;
+        if (moved) {
+          onDropCard?.(card.id, curSnap);
+        } else if (id !== selectedCardId) {
+          onSelectCard?.(id);
         }
-        dragCardId = null;
-      });
-    }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
   });
 
   if (!isPortrait) {
@@ -1422,19 +1619,6 @@ export function renderCanvasPreview(container, opts) {
       const y = Number(el.dataset.dropY);
       el.addEventListener("click", () => {
         onClickEmptyCell?.(x, y);
-      });
-      el.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        el.classList.add("drag-over");
-      });
-      el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
-      el.addEventListener("drop", (e) => {
-        e.preventDefault();
-        el.classList.remove("drag-over");
-        if (dragCardId) {
-          onDropCard?.(dragCardId, x, y, null);
-        }
-        dragCardId = null;
       });
     });
 
@@ -1450,7 +1634,6 @@ export function renderCanvasPreview(container, opts) {
 
         // Defer selection rerender until pointerup so DOM stays mounted during live drag preview.
         onResizeStateChange?.(true);
-        cardEl.draggable = false;
         container.querySelectorAll("[data-card-id].selected").forEach((el) => {
           el.classList.remove("selected");
         });
@@ -1510,7 +1693,6 @@ export function renderCanvasPreview(container, opts) {
           guideEl.remove();
           pillEl.remove();
           cardEl.classList.remove("resizing");
-          cardEl.draggable = true;
           onResizeStateChange?.(false);
           if (curW !== card.w || curH !== card.h) {
             onResizeCard?.(card.id, curW, curH);

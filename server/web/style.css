@@ -2054,12 +2054,35 @@ body {
   background: rgba(52, 211, 153, 0.12);
 }
 
-.lx04-slot.resizing {
+.lx04-slot.resizing,
+.lx04-slot.dragging {
   z-index: 8;
   border-color: #38bdf8;
   box-shadow:
     0 0 0 2px rgba(56, 189, 248, 0.55),
     0 8px 24px rgba(2, 132, 199, 0.25);
+  cursor: grabbing;
+  user-select: none;
+}
+
+.lx04-slot.swap-target {
+  z-index: 6;
+  border-color: #34d399;
+  box-shadow: 0 0 0 1.5px rgba(52, 211, 153, 0.5);
+}
+
+.lx04-drag-origin {
+  pointer-events: none;
+  z-index: 2;
+  border: 1.5px dashed rgba(125, 211, 252, 0.35);
+  background: rgba(56, 189, 248, 0.05);
+  border-radius: 9px;
+}
+
+.lx04-canvas-grid:not(.portrait) .lx04-slot {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
 }
 
 .lx04-resize-guide {

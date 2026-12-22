@@ -131,47 +131,27 @@ function findFreeSlot(cards, prefW, prefH, minW, minH, preferCell = null) {
   return null;
 }
 
-function tryMoveOrSwap(cards, cardId, targetX, targetY, targetCardId) {
+function applyDragSnap(cards, cardId, snap) {
   const card = cards.find((c) => c.id === cardId);
-  if (!card) return false;
-
-  if (targetCardId && targetCardId !== cardId) {
-    const other = cards.find((c) => c.id === targetCardId);
+  if (!card || !snap) return false;
+  if (snap.kind === "swap") {
+    const other = cards.find((c) => c.id === snap.otherId);
     if (!other) return false;
-    const occBoth = buildOcc(cards);
-    for (const item of [card, other]) {
-      for (let r = item.y; r < item.y + item.h; r++) {
-        for (let col = item.x; col < item.x + item.w; col++) {
-          occBoth[r][col] = false;
-        }
-      }
-    }
-    if (fitsOcc(occBoth, other.x, other.y, card.w, card.h)) {
-      for (let r = other.y; r < other.y + card.h; r++) {
-        for (let col = other.x; col < other.x + card.w; col++) {
-          occBoth[r][col] = true;
-        }
-      }
-      if (fitsOcc(occBoth, card.x, card.y, other.w, other.h)) {
-        const ox = card.x;
-        const oy = card.y;
-        card.x = other.x;
-        card.y = other.y;
-        other.x = ox;
-        other.y = oy;
-        return true;
-      }
-    }
-    return false;
-  }
-
-  const clampedX = Math.max(0, Math.min(COLS - card.w, targetX));
-  const clampedY = Math.max(0, Math.min(ROWS - card.h, targetY));
-  const occ = buildOcc(cards, card.id);
-  if (fitsOcc(occ, clampedX, clampedY, card.w, card.h)) {
-    card.x = clampedX;
-    card.y = clampedY;
+    card.x = snap.cardX;
+    card.y = snap.cardY;
+    other.x = snap.otherX;
+    other.y = snap.otherY;
     return true;
+  }
+  if (snap.kind === "move") {
+    const clampedX = Math.max(0, Math.min(COLS - card.w, snap.x));
+    const clampedY = Math.max(0, Math.min(ROWS - card.h, snap.y));
+    const occ = buildOcc(cards, card.id);
+    if (fitsOcc(occ, clampedX, clampedY, card.w, card.h)) {
+      card.x = clampedX;
+      card.y = clampedY;
+      return true;
+    }
   }
   return false;
 }
@@ -531,11 +511,12 @@ function renderPreviewInto(root, ctx) {
         },
       });
     },
-    onDropCard: (cardId, tx, ty, targetCardId) => {
+    onDropCard: (cardId, snap) => {
+      uiState.selectedCardId = cardId;
       onMutate((d) => {
         const p = d.pages[pageIdx];
         if (!p) return;
-        const ok = tryMoveOrSwap(p.cards, cardId, tx, ty, targetCardId);
+        const ok = applyDragSnap(p.cards, cardId, snap);
         if (!ok) toast(t("home.moveNoSpace"), true);
       });
     },
