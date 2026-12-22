@@ -24,6 +24,8 @@ func (a *App) clientHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/ws", a.requireBearer(a.handleClientWS))
 	mux.HandleFunc("POST /api/v1/actions/exec", a.requireBearer(a.handleActionExec))
 	mux.HandleFunc("POST /api/v1/system/volume", a.requireBearer(a.handleClientVolumeControl))
+	mux.HandleFunc("POST /api/v1/media/control", a.requireBearer(a.handleClientMediaControl))
+	mux.HandleFunc("GET /api/v1/media/art/{file}", a.requireBearer(a.handleClientMediaArtGet))
 	mux.HandleFunc("POST /api/v1/notifications/read", a.requireBearer(a.handleClientNotificationsRead))
 	mux.HandleFunc("POST /api/v1/notifications/clear", a.requireBearer(a.handleClientNotificationsClear))
 	mux.HandleFunc("GET /api/v1/icons/{file}", a.requireBearer(a.handleIconGet))
@@ -179,6 +181,71 @@ func (a *App) handleClientVolumeControl(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	a.executeVolumeControl(w, r)
+}
+
+func (a *App) handleClientMediaControl(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
+	cfg := a.getConfig()
+	if !cfg.AllowsMediaControl() {
+		writeJSON(w, http.StatusForbidden, protocol.MediaControlResponse{
+			OK:    false,
+			Error: "media control is not enabled on this host",
+		})
+		return
+	}
+	a.executeMediaControl(w, r)
+}
+
+func (a *App) executeMediaControl(w http.ResponseWriter, r *http.Request) {
+	if a.plat == nil || a.plat.Media == nil {
+		writeJSON(w, http.StatusNotImplemented, protocol.MediaControlResponse{
+			OK:    false,
+			Error: "media control unavailable",
+		})
+		return
+	}
+	var req protocol.MediaControlRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, protocol.MediaControlResponse{OK: false, Error: err.Error()})
+		return
+	}
+	op := strings.TrimSpace(req.Op)
+	switch op {
+	case protocol.MediaOpPrev, protocol.MediaOpPlayPause, protocol.MediaOpNext:
+	default:
+		writeJSON(w, http.StatusBadRequest, protocol.MediaControlResponse{OK: false, Error: "unsupported media op"})
+		return
+	}
+	if err := a.plat.Media.ControlMedia(r.Context(), op); err != nil {
+		writeJSON(w, http.StatusInternalServerError, protocol.MediaControlResponse{OK: false, Error: err.Error()})
+		return
+	}
+	a.hub.TriggerMediaRefresh()
+	writeJSON(w, http.StatusOK, protocol.MediaControlResponse{OK: true})
+}
+
+func (a *App) handleClientMediaArtGet(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
+	a.serveMediaArt(w, r, r.PathValue("file"))
+}
+
+func (a *App) serveMediaArt(w http.ResponseWriter, r *http.Request, file string) {
+	if a.plat == nil || a.plat.Media == nil {
+		writeJSONError(w, http.StatusNotFound, "artwork not found")
+		return
+	}
+	hash, ok := strings.CutSuffix(file, ".jpg")
+	if !ok || hash == "" {
+		writeJSONError(w, http.StatusNotFound, "artwork not found")
+		return
+	}
+	data, found := a.plat.Media.GetMediaArt(hash)
+	if !found || len(data) == 0 {
+		writeJSONError(w, http.StatusNotFound, "artwork not found")
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeContent(w, r, hash+".jpg", time.Time{}, bytes.NewReader(data))
 }
 
 func (a *App) executeVolumeControl(w http.ResponseWriter, r *http.Request) {

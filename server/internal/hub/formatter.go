@@ -48,6 +48,7 @@ type FrameContext struct {
 	Hist                *HistorySnapshot
 	Audio               *platform.AudioState
 	Weather             *protocol.WeatherInfo
+	Media               *platform.MediaState
 	Notifications       []protocol.NotificationItem
 	UnreadNotifications int
 	PhotoManifest       func(dir string) ([]protocol.PhotoItem, string)
@@ -428,14 +429,44 @@ func buildCanvasCardWidget(
 			UnreadCount:   fc.UnreadNotifications,
 		}
 	case config.CanvasCardMedia:
-		avail := false
+		ms := fc.Media
+		if ms == nil || !ms.Available {
+			avail := false
+			canCtrl := true
+			if ms != nil {
+				canCtrl = ms.CanControl
+			}
+			return protocol.Widget{
+				ID:        card.ID,
+				Kind:      protocol.WidgetKindMedia,
+				Label:     card.Title,
+				Color:     card.Color,
+				Available: &avail,
+				Media:     &protocol.MediaInfo{CanControl: canCtrl},
+			}
+		}
+		avail := true
+		artHash := ""
+		if card.ShowArtEnabled() {
+			artHash = ms.ArtHash
+		}
 		return protocol.Widget{
 			ID:        card.ID,
 			Kind:      protocol.WidgetKindMedia,
 			Label:     card.Title,
+			Meta:      ms.App,
+			Value:     ms.Title,
+			Sub:       ms.Artist,
 			Color:     card.Color,
 			Available: &avail,
-			Media:     &protocol.MediaInfo{CanControl: true},
+			Media: &protocol.MediaInfo{
+				Playing:     ms.Playing,
+				PositionMS:  ms.PositionMS,
+				DurationMS:  ms.DurationMS,
+				UpdatedAtMS: ms.UpdatedAtMS,
+				Art:         artHash,
+				CanControl:  ms.CanControl,
+			},
 		}
 	default:
 		return protocol.Widget{ID: card.ID, Kind: protocol.WidgetKindEmpty}

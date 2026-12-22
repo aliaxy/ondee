@@ -191,6 +191,7 @@ func New(opts Options) (*App, error) {
 		},
 	)
 	a.hub.SetSystemController(plat.System)
+	a.hub.SetMediaController(plat.Media)
 	a.hub.SetWeatherFetcher(wClient)
 	a.hub.SetNotificationProvider(a.notifyStore)
 	a.hub.SetPhotoProvider(a.photoMgr)

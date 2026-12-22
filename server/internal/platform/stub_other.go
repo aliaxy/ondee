@@ -12,6 +12,7 @@ func newPlatform(icons *IconCache, _ *slog.Logger, _ platformOptions) (*Provider
 		Collector: stubCollector{},
 		Launcher:  stubLauncher{},
 		System:    stubSystemController{},
+		Media:     stubMediaController{},
 		Autostart: stubAutostart{},
 		Icons:     icons,
 	}, nil
@@ -60,3 +61,12 @@ func (stubSystemController) ToggleMute(context.Context) (AudioState, error) {
 }
 
 func (stubSystemController) ExecuteSystemAction(context.Context, string) error { return ErrUnsupported }
+
+type stubMediaController struct{}
+
+func (stubMediaController) GetMediaState(context.Context) (MediaState, error) {
+	return MediaState{Available: false, CanControl: false}, nil
+}
+
+func (stubMediaController) ControlMedia(context.Context, string) error { return ErrUnsupported }
+func (stubMediaController) GetMediaArt(string) ([]byte, bool)          { return nil, false }

@@ -169,6 +169,7 @@ type Provider struct {
 	Collector Collector
 	Launcher  Launcher
 	System    SystemController
+	Media     MediaController
 	Autostart Autostart
 	Icons     *IconCache
 }

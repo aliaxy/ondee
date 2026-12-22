@@ -55,6 +55,7 @@ type PreviewPayload struct {
 	Snapshot *platform.Snapshot    `json:"snapshot"`
 	Audio    *platform.AudioState  `json:"audio,omitempty"`
 	Weather  *protocol.WeatherInfo `json:"weather,omitempty"`
+	Media    *platform.MediaState  `json:"media,omitempty"`
 	History  HistorySnapshot       `json:"history"`
 	Frame    protocol.FrameMessage `json:"frame"`
 }
@@ -81,6 +82,7 @@ type Hub struct {
 	hostID           string
 	collector        platform.Collector
 	system           platform.SystemController
+	media            platform.MediaController
 	weatherFetcher   WeatherFetcher
 	notifyProvider   NotificationProvider
 	photoProvider    PhotoManifestProvider
@@ -99,6 +101,7 @@ type Hub struct {
 	frameRev        uint64
 	lastSnap        *platform.Snapshot
 	lastAudio       *platform.AudioState
+	lastMedia       *platform.MediaState
 	lastWeather     *protocol.WeatherInfo
 	lastWeatherKey  weatherQueryKey
 	lastWeatherAt   time.Time
@@ -110,6 +113,10 @@ type Hub struct {
 	collectorCancel context.CancelFunc
 	collectorDone   chan struct{}
 	intervalChanged chan struct{}
+	mediaCancel     context.CancelFunc
+	mediaDone       chan struct{}
+	mediaRefresh    chan struct{}
+	mediaActive     atomic.Int32
 	weatherCancel   context.CancelFunc
 	weatherDone     chan struct{}
 	weatherChanged  chan struct{}
@@ -147,6 +154,7 @@ func New(
 		ping:             newPingProber(initialCfg.PingTarget),
 		layoutRev:        1,
 		intervalChanged:  make(chan struct{}, 1),
+		mediaRefresh:     make(chan struct{}, 1),
 		weatherChanged:   make(chan struct{}, 1),
 	}
 }
@@ -201,6 +209,27 @@ func (h *Hub) SetSystemController(sys platform.SystemController) {
 	h.mu.Lock()
 	h.system = sys
 	h.mu.Unlock()
+}
+
+// SetMediaController attaches a platform MediaController for per-page zero-poll Now Playing state.
+func (h *Hub) SetMediaController(mc platform.MediaController) {
+	h.mu.Lock()
+	h.media = mc
+	h.recomputeMediaLocked()
+	h.mu.Unlock()
+}
+
+// MediaGoroutineCount returns the live number of Hub media polling goroutines (0 or 1).
+func (h *Hub) MediaGoroutineCount() int {
+	return int(h.mediaActive.Load())
+}
+
+// TriggerMediaRefresh wakes an active media loop (e.g. right after a play/pause/skip button press).
+func (h *Hub) TriggerMediaRefresh() {
+	select {
+	case h.mediaRefresh <- struct{}{}:
+	default:
+	}
 }
 
 // SetNotificationProvider attaches a persistent Notification Center store for frame rendering.
@@ -403,6 +432,10 @@ func (h *Hub) Close() {
 	wDone := h.weatherDone
 	h.weatherCancel = nil
 	h.weatherDone = nil
+	mCancel := h.mediaCancel
+	mDone := h.mediaDone
+	h.mediaCancel = nil
+	h.mediaDone = nil
 	h.mu.Unlock()
 
 	for _, fn := range cancels {
@@ -413,6 +446,12 @@ func (h *Hub) Close() {
 	}
 	if collDone != nil {
 		<-collDone
+	}
+	if mCancel != nil {
+		mCancel()
+	}
+	if mDone != nil {
+		<-mDone
 	}
 	if wCancel != nil {
 		wCancel()
@@ -586,6 +625,7 @@ func (h *Hub) writeLoop(ctx context.Context, conn *websocket.Conn, c *clientConn
 }
 
 func (h *Hub) recomputeCollectorLocked() {
+	h.recomputeMediaLocked()
 	need := !h.closed && h.needCollectorLoopLocked()
 	if need && h.collectorCancel == nil {
 		ctx, cancel := context.WithCancel(h.baseCtx)
@@ -721,6 +761,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		Hist:                &histSnap,
 		Audio:               h.lastAudio,
 		Weather:             weatherSnap,
+		Media:               h.lastMedia,
 		Notifications:       notifs,
 		UnreadNotifications: unread,
 		PhotoManifest:       photoFn,
@@ -733,6 +774,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 			Snapshot: h.lastSnap,
 			Audio:    h.lastAudio,
 			Weather:  weatherSnap,
+			Media:    h.lastMedia,
 			History:  histSnap,
 			Frame: protocol.FrameMessage{
 				Type:                "frame",
@@ -884,6 +926,134 @@ func (h *Hub) needAudioLocked() bool {
 
 func (h *Hub) needCollectorLoopLocked() bool {
 	return h.needTelemetryLocked() || h.needAudioLocked()
+}
+
+func (h *Hub) clientNeedsMediaLocked(c *clientConn) bool {
+	switch c.page {
+	case protocol.PageCanvas:
+		if c.pageID != "" {
+			if p := h.cfg.PageByID(c.pageID); p != nil {
+				return p.NeedsMedia()
+			}
+			if strings.HasPrefix(c.pageID, "push-") {
+				return false
+			}
+		}
+		return h.cfg.AnyPageNeedsMedia()
+	case protocol.PageHome:
+		if len(h.cfg.Pages) > 0 {
+			return h.cfg.Pages[0].NeedsMedia()
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func (h *Hub) needMediaLocked() bool {
+	if h.closed || h.media == nil {
+		return false
+	}
+	if len(h.previewSubs) > 0 && h.cfg.AnyPageNeedsMedia() {
+		return true
+	}
+	for c := range h.clients {
+		if h.clientNeedsMediaLocked(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Hub) recomputeMediaLocked() {
+	need := h.needMediaLocked()
+	if need && h.mediaCancel == nil {
+		ctx, cancel := context.WithCancel(h.baseCtx)
+		done := make(chan struct{})
+		h.mediaCancel = cancel
+		h.mediaDone = done
+		go h.runMedia(ctx, done)
+		return
+	}
+	if !need && h.mediaCancel != nil {
+		h.mediaCancel()
+		h.mediaCancel = nil
+		h.mediaDone = nil
+		h.lastMedia = nil
+	}
+}
+
+func (h *Hub) runMedia(ctx context.Context, done chan struct{}) {
+	h.mediaActive.Add(1)
+	defer func() {
+		h.mediaActive.Add(-1)
+		close(done)
+	}()
+
+	interval := 3 * time.Second
+	if runtime.GOOS == "windows" {
+		interval = 2 * time.Second
+	}
+
+	h.sampleAndEmitMedia(ctx)
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.mediaRefresh:
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+			h.sampleAndEmitMedia(ctx)
+			ticker.Reset(interval)
+		case <-ticker.C:
+			h.sampleAndEmitMedia(ctx)
+		}
+	}
+}
+
+func (h *Hub) sampleAndEmitMedia(ctx context.Context) {
+	h.mu.Lock()
+	mc := h.media
+	h.mu.Unlock()
+	if mc == nil {
+		return
+	}
+	st, err := mc.GetMediaState(ctx)
+	if err != nil {
+		return
+	}
+
+	h.mu.Lock()
+	if h.closed || h.frameViewerCountLocked() == 0 {
+		h.mu.Unlock()
+		return
+	}
+	// Preserve UpdatedAtMS when paused or unchanged so diff-only frames emit 0 redundant updates.
+	if h.lastMedia != nil &&
+		!st.Playing && !h.lastMedia.Playing &&
+		st.Available == h.lastMedia.Available &&
+		st.Title == h.lastMedia.Title &&
+		st.Artist == h.lastMedia.Artist &&
+		st.App == h.lastMedia.App &&
+		st.PositionMS == h.lastMedia.PositionMS &&
+		st.DurationMS == h.lastMedia.DurationMS &&
+		st.ArtHash == h.lastMedia.ArtHash {
+		st.UpdatedAtMS = h.lastMedia.UpdatedAtMS
+	}
+	cp := st
+	h.lastMedia = &cp
+	snap := h.lastSnap
+	audio := h.lastAudio
+	h.mu.Unlock()
+
+	h.emitFrame(snap, audio)
 }
 
 func (h *Hub) needWeatherLocked() bool {

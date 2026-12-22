@@ -126,6 +126,7 @@ func newPlatform(icons *IconCache, logger *slog.Logger, opts platformOptions) (*
 		Collector: newWindowsCollector(opts.lhmURL, logger),
 		Launcher:  launcher,
 		System:    sysCtrl,
+		Media:     newWindowsMediaController(logger),
 		Autostart: newWindowsAutostart(),
 		Icons:     icons,
 	}, nil
