@@ -106,7 +106,14 @@ class CanvasPageView(
         val h4 = ((w.h * 4f) / rows).roundToInt().coerceIn(1, 4)
 
         return when (w.kind) {
-            WidgetKind.CLOCK -> ClockCardView(context, compact, narrow, tall = tall)
+            WidgetKind.CLOCK ->
+                ClockCardView(
+                    context,
+                    compact,
+                    narrow,
+                    tall = tall,
+                    hero = widthFrac >= 0.75f && tall,
+                )
             WidgetKind.WEATHER -> WeatherCardView(context, compact, wide = wide)
             WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
             WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact)

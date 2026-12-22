@@ -32,6 +32,7 @@ class ClockCardView(
     private val compact: Boolean,
     private val narrow: Boolean,
     private val tall: Boolean = false,
+    private val hero: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val cardBackground =
         OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
@@ -67,6 +68,8 @@ class ClockCardView(
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
                     when {
+                        hero && compact -> 64f
+                        hero -> 78f
                         narrow -> 26f
                         tall && compact -> 44f
                         tall -> 54f

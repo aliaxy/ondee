@@ -127,7 +127,8 @@ class CanvasActionGridCardView(
 
         val actualRows = ceil(items.size.toDouble() / cols).toInt().coerceIn(1, maxRows)
         val gap = OndeeTheme.dp(context, if (compact) 5f else 7f)
-        val dense = actualRows >= 3 || (cols >= 4 && h4 <= 2) || h4 <= 1
+        val dense =
+            actualRows >= 3 || (cols >= 4 && h4 <= 2) || h4 <= 1 || (w12 <= 6 && actualRows >= 2)
 
         var itemIdx = 0
         for (r in 0 until actualRows) {
