@@ -17,15 +17,35 @@ const (
 	CanvasGridRows = 4
 	maxCanvasPages = 8
 
-	CanvasCardClock      = "clock"
-	CanvasCardWeather    = "weather"
-	CanvasCardStatsQuad  = "stats_quad"
-	CanvasCardHost       = "host"
-	CanvasCardVolume     = "volume"
-	CanvasCardActionGrid = "action_grid"
-	CanvasCardActionTile = "action_tile"
-	CanvasCardMetric     = "metric"
-	CanvasCardPush       = "push"
+	CanvasCardClock              = "clock"
+	CanvasCardWeather            = "weather"
+	CanvasCardStatsQuad          = "stats_quad"
+	CanvasCardHost               = "host"
+	CanvasCardVolume             = "volume"
+	CanvasCardActionGrid         = "action_grid"
+	CanvasCardActionTile         = "action_tile"
+	CanvasCardMetric             = "metric"
+	CanvasCardPush               = "push"
+	CanvasCardMedia              = "media"
+	CanvasCardPomodoro           = "pomodoro"
+	CanvasCardNote               = "note"
+	CanvasCardPhoto              = "photo"
+	CanvasCardNotificationCenter = "notification_center"
+
+	NoteAlignLeft   = "left"
+	NoteAlignCenter = "center"
+	NoteFontSM      = "sm"
+	NoteFontMD      = "md"
+	NoteFontLG      = "lg"
+
+	PhotoFitCover   = "cover"
+	PhotoFitContain = "contain"
+
+	DefaultPomodoroFocusMin = 25
+	DefaultPomodoroBreakMin = 5
+	DefaultPhotoIntervalSec = 15
+	DefaultNotifyMaxItems   = 15
+	MaxNotifyMaxItems       = 30
 
 	ActionDensityAuto        = "auto"
 	ActionDensityComfortable = "comfortable"
@@ -64,6 +84,25 @@ type CanvasCard struct {
 	ActionIDs   []string `yaml:"action_ids,omitempty" json:"action_ids,omitempty"`
 	ActionID    string   `yaml:"action_id,omitempty" json:"action_id,omitempty"`
 	Density     string   `yaml:"density,omitempty" json:"density,omitempty"`
+	ShowArt     *bool    `yaml:"show_art,omitempty" json:"show_art,omitempty"`
+	FocusMin    int      `yaml:"focus_min,omitempty" json:"focus_min,omitempty"`
+	BreakMin    int      `yaml:"break_min,omitempty" json:"break_min,omitempty"`
+	Body        string   `yaml:"body,omitempty" json:"body,omitempty"`
+	Align       string   `yaml:"align,omitempty" json:"align,omitempty"`
+	FontSize    string   `yaml:"font_size,omitempty" json:"font_size,omitempty"`
+	PhotoDir    string   `yaml:"photo_dir,omitempty" json:"photo_dir,omitempty"`
+	IntervalSec int      `yaml:"interval_sec,omitempty" json:"interval_sec,omitempty"`
+	Fit         string   `yaml:"fit,omitempty" json:"fit,omitempty"`
+	Shuffle     bool     `yaml:"shuffle,omitempty" json:"shuffle,omitempty"`
+	MaxItems    int      `yaml:"max_items,omitempty" json:"max_items,omitempty"`
+}
+
+// ShowArtEnabled returns true when album artwork should be displayed for a media card (default true).
+func (c *CanvasCard) ShowArtEnabled() bool {
+	if c == nil || c.ShowArt == nil {
+		return true
+	}
+	return *c.ShowArt
 }
 
 // CanvasPage defines one 12x4 logical grid page on connected panels.
@@ -88,13 +127,16 @@ func CardMinSize(cardType, style string) (int, int) {
 		default:
 			return 3, 2
 		}
-	case CanvasCardStatsQuad, CanvasCardHost, CanvasCardClock, CanvasCardWeather:
+	case CanvasCardStatsQuad, CanvasCardHost, CanvasCardClock, CanvasCardWeather,
+		CanvasCardPomodoro, CanvasCardPhoto:
 		return 3, 2
-	case CanvasCardVolume:
+	case CanvasCardVolume, CanvasCardMedia:
 		return 4, 1
+	case CanvasCardNotificationCenter:
+		return 4, 2
 	case CanvasCardActionTile:
 		return 2, 1
-	case CanvasCardActionGrid, CanvasCardPush:
+	case CanvasCardActionGrid, CanvasCardPush, CanvasCardNote:
 		return 3, 1
 	default:
 		return 3, 1
@@ -169,6 +211,19 @@ func (p *CanvasPage) NeedsAudio() bool {
 	return false
 }
 
+// NeedsMedia reports whether any card on this canvas page displays live Now Playing media state.
+func (p *CanvasPage) NeedsMedia() bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.Cards {
+		if p.Cards[i].Type == CanvasCardMedia {
+			return true
+		}
+	}
+	return false
+}
+
 // PageByID looks up a configured canvas page by its ID.
 func (c *Config) PageByID(id string) *CanvasPage {
 	if c == nil || id == "" {
@@ -206,6 +261,61 @@ func (c *Config) AnyPageNeedsAudio() bool {
 		}
 	}
 	return false
+}
+
+// AnyPageNeedsMedia reports whether any configured canvas page contains a media card.
+func (c *Config) AnyPageNeedsMedia() bool {
+	if c == nil {
+		return false
+	}
+	for i := range c.Pages {
+		if c.Pages[i].NeedsMedia() {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsMediaControl reports whether connected panels are authorized to call /api/v1/media/control.
+func (c *Config) AllowsMediaControl() bool {
+	return c.AnyPageNeedsMedia()
+}
+
+// HasNotificationCenter reports whether any configured canvas page contains a notification_center card.
+func (c *Config) HasNotificationCenter() bool {
+	if c == nil {
+		return false
+	}
+	for i := range c.Pages {
+		for j := range c.Pages[i].Cards {
+			if c.Pages[i].Cards[j].Type == CanvasCardNotificationCenter {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// PhotoDirs returns the deduplicated list of configured local photo directories across all canvas pages.
+func (c *Config) PhotoDirs() []string {
+	if c == nil {
+		return nil
+	}
+	seen := make(map[string]struct{})
+	var out []string
+	for i := range c.Pages {
+		for j := range c.Pages[i].Cards {
+			card := &c.Pages[i].Cards[j]
+			if card.Type != CanvasCardPhoto || card.PhotoDir == "" {
+				continue
+			}
+			if _, ok := seen[card.PhotoDir]; !ok {
+				seen[card.PhotoDir] = struct{}{}
+				out = append(out, card.PhotoDir)
+			}
+		}
+	}
+	return out
 }
 
 // MountedPushIDs returns the set of push widget IDs explicitly mounted on any canvas page.
@@ -738,6 +848,10 @@ func cloneCanvasPages(src []CanvasPage) []CanvasPage {
 				card.Fields = slices.Clone(card.Fields)
 				card.Metrics = slices.Clone(card.Metrics)
 				card.ActionIDs = slices.Clone(card.ActionIDs)
+				if card.ShowArt != nil {
+					v := *card.ShowArt
+					card.ShowArt = &v
+				}
 				p.Cards[j] = card
 			}
 		}
@@ -804,6 +918,27 @@ func normalizeCanvasCard(card *CanvasCard, pageID string, idx int) {
 	}
 	if card.Type != CanvasCardActionGrid {
 		card.Density = ""
+	}
+	if card.Type != CanvasCardMedia {
+		card.ShowArt = nil
+	}
+	if card.Type != CanvasCardPomodoro {
+		card.FocusMin = 0
+		card.BreakMin = 0
+	}
+	if card.Type != CanvasCardNote {
+		card.Body = ""
+		card.Align = ""
+		card.FontSize = ""
+	}
+	if card.Type != CanvasCardPhoto {
+		card.PhotoDir = ""
+		card.IntervalSec = 0
+		card.Fit = ""
+		card.Shuffle = false
+	}
+	if card.Type != CanvasCardNotificationCenter {
+		card.MaxItems = 0
 	}
 
 	switch card.Type {
@@ -872,6 +1007,63 @@ func normalizeCanvasCard(card *CanvasCard, pageID string, idx int) {
 		card.Fields = nil
 		card.Unit = ""
 		card.Metrics = nil
+	case CanvasCardPomodoro:
+		if card.FocusMin <= 0 {
+			card.FocusMin = DefaultPomodoroFocusMin
+		}
+		if card.BreakMin <= 0 {
+			card.BreakMin = DefaultPomodoroBreakMin
+		}
+		card.Metric = ""
+		card.Style = ""
+		card.Fields = nil
+		card.Unit = ""
+		card.Metrics = nil
+		card.ActionIDs = nil
+	case CanvasCardNote:
+		card.Body = strings.TrimSpace(card.Body)
+		card.Align = strings.ToLower(strings.TrimSpace(card.Align))
+		if card.Align == "" {
+			card.Align = NoteAlignLeft
+		}
+		card.FontSize = strings.ToLower(strings.TrimSpace(card.FontSize))
+		if card.FontSize == "" {
+			card.FontSize = NoteFontMD
+		}
+		card.Metric = ""
+		card.Style = ""
+		card.Fields = nil
+		card.Unit = ""
+		card.Metrics = nil
+		card.ActionIDs = nil
+	case CanvasCardPhoto:
+		card.PhotoDir = StripWrappingQuotes(card.PhotoDir)
+		if card.IntervalSec <= 0 {
+			card.IntervalSec = DefaultPhotoIntervalSec
+		}
+		card.Fit = strings.ToLower(strings.TrimSpace(card.Fit))
+		if card.Fit == "" {
+			card.Fit = PhotoFitCover
+		}
+		card.Metric = ""
+		card.Style = ""
+		card.Fields = nil
+		card.Unit = ""
+		card.Metrics = nil
+		card.ActionIDs = nil
+	case CanvasCardNotificationCenter:
+		if card.MaxItems <= 0 {
+			card.MaxItems = DefaultNotifyMaxItems
+		}
+		if card.MaxItems > MaxNotifyMaxItems {
+			card.MaxItems = MaxNotifyMaxItems
+		}
+		card.Metric = ""
+		card.Style = ""
+		card.Fields = nil
+		card.Unit = ""
+		card.Metrics = nil
+		card.ActionIDs = nil
 	default:
 		card.Metric = ""
 		card.Style = ""
@@ -1001,6 +1193,37 @@ func validateCanvasCardPayload(pageIdx, cardIdx int, c *CanvasCard) error {
 				return fmt.Errorf("%w: pages[%d].cards[%d] (%s) unknown system action %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.ActionID)
 			}
 		}
+	case CanvasCardPomodoro:
+		if c.FocusMin < 1 || c.FocusMin > 180 {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) focus_min must be 1..180", ErrInvalidConfig, pageIdx, cardIdx, c.ID)
+		}
+		if c.BreakMin < 1 || c.BreakMin > 60 {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) break_min must be 1..60", ErrInvalidConfig, pageIdx, cardIdx, c.ID)
+		}
+	case CanvasCardNote:
+		switch c.Align {
+		case "", NoteAlignLeft, NoteAlignCenter:
+		default:
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid align %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.Align)
+		}
+		switch c.FontSize {
+		case "", NoteFontSM, NoteFontMD, NoteFontLG:
+		default:
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid font_size %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.FontSize)
+		}
+	case CanvasCardPhoto:
+		if c.IntervalSec < 5 || c.IntervalSec > 3600 {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) interval_sec must be 5..3600", ErrInvalidConfig, pageIdx, cardIdx, c.ID)
+		}
+		switch c.Fit {
+		case "", PhotoFitCover, PhotoFitContain:
+		default:
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid fit %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.Fit)
+		}
+	case CanvasCardNotificationCenter:
+		if c.MaxItems < 1 || c.MaxItems > MaxNotifyMaxItems {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) max_items must be 1..%d", ErrInvalidConfig, pageIdx, cardIdx, c.ID, MaxNotifyMaxItems)
+		}
 	}
 	return nil
 }
@@ -1008,7 +1231,8 @@ func validateCanvasCardPayload(pageIdx, cardIdx int, c *CanvasCard) error {
 func isValidCanvasCardType(kind string) bool {
 	switch kind {
 	case CanvasCardClock, CanvasCardWeather, CanvasCardStatsQuad, CanvasCardHost,
-		CanvasCardVolume, CanvasCardActionGrid, CanvasCardActionTile, CanvasCardMetric, CanvasCardPush:
+		CanvasCardVolume, CanvasCardActionGrid, CanvasCardActionTile, CanvasCardMetric, CanvasCardPush,
+		CanvasCardMedia, CanvasCardPomodoro, CanvasCardNote, CanvasCardPhoto, CanvasCardNotificationCenter:
 		return true
 	default:
 		return false

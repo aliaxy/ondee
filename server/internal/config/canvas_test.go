@@ -438,3 +438,49 @@ actions:
 		t.Fatalf("expected 5 pages after reload, got %d", len(reloaded.Pages))
 	}
 }
+
+func TestCanvasV060CardTypesNormalizeAndValidate(t *testing.T) {
+	cfg := Default()
+	showArt := false
+	cfg.Pages = []CanvasPage{
+		{
+			ID:    "desk",
+			Title: "Desk",
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: "m1", Type: CanvasCardMedia, X: 0, Y: 0, W: 4, H: 1, ShowArt: &showArt},
+				{ID: "n1", Type: CanvasCardNote, X: 4, Y: 0, W: 4, H: 1, Body: "Hello"},
+				{ID: "p1", Type: CanvasCardPomodoro, X: 0, Y: 1, W: 3, H: 2},
+				{ID: "ph1", Type: CanvasCardPhoto, X: 3, Y: 1, W: 3, H: 2, PhotoDir: `"/tmp/photos"`},
+				{ID: "nc1", Type: CanvasCardNotificationCenter, X: 6, Y: 1, W: 6, H: 2},
+			},
+		},
+	}
+	cfg.Normalize()
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("expected v0.6.0 canvas cards to validate, got %v", err)
+	}
+	if !cfg.AnyPageNeedsMedia() || !cfg.AllowsMediaControl() {
+		t.Fatal("expected AnyPageNeedsMedia and AllowsMediaControl to be true")
+	}
+	if !cfg.HasNotificationCenter() {
+		t.Fatal("expected HasNotificationCenter to be true")
+	}
+	c := cfg.Pages[0].Cards
+	if c[0].ShowArtEnabled() {
+		t.Fatal("expected explicit ShowArt=false preserved")
+	}
+	if c[1].Align != NoteAlignLeft || c[1].FontSize != NoteFontMD {
+		t.Fatalf("unexpected note defaults: align=%q font=%q", c[1].Align, c[1].FontSize)
+	}
+	if c[2].FocusMin != DefaultPomodoroFocusMin || c[2].BreakMin != DefaultPomodoroBreakMin {
+		t.Fatalf("unexpected pomodoro defaults: %d/%d", c[2].FocusMin, c[2].BreakMin)
+	}
+	if c[3].PhotoDir != "/tmp/photos" || c[3].IntervalSec != DefaultPhotoIntervalSec || c[3].Fit != PhotoFitCover {
+		t.Fatalf("unexpected photo defaults: dir=%q interval=%d fit=%q", c[3].PhotoDir, c[3].IntervalSec, c[3].Fit)
+	}
+	if c[4].MaxItems != DefaultNotifyMaxItems {
+		t.Fatalf("unexpected notification max_items default: %d", c[4].MaxItems)
+	}
+}

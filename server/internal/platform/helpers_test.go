@@ -63,6 +63,7 @@ func TestSimplifyHardwareModel(t *testing.T) {
 		{"Apple M3 Pro", "Apple M3 Pro"},
 		{"AMD Ryzen 7 7800X3D 8-Core Processor", "Ryzen 7 7800X3D"},
 		{"Intel(R) Core(TM) i7-13700K CPU @ 3.40GHz", "Core i7-13700K"},
+		{"13th Gen Intel(R) Core(TM) i7-13700K", "Core i7-13700K"},
 		{"NVIDIA GeForce RTX 4070 Ti SUPER", "RTX 4070 Ti SUPER"},
 		{"AMD Radeon(TM) RX 7800 XT", "Radeon RX 7800 XT"},
 		{"AMD Ryzen 5 5600G with Radeon Graphics", "Ryzen 5 5600G"},

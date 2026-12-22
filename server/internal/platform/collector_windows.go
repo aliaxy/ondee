@@ -3,10 +3,12 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -148,6 +150,7 @@ type windowsCollector struct {
 	hasNet        bool
 	prevRx        uint64
 	prevTx        uint64
+	prevIfNet     map[string][2]uint64
 	prevNetAt     time.Time
 	diskSpaceAt   time.Time
 	diskUsedGB    float64
@@ -195,6 +198,7 @@ func (c *windowsCollector) Reset() {
 	c.mu.Lock()
 	c.hasCPU = false
 	c.hasNet = false
+	c.prevIfNet = nil
 	c.mu.Unlock()
 
 	c.lhm.Reset()
@@ -278,9 +282,10 @@ func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
 		snap.SwapPercent = &swPct
 	}
 
-	if rxPS, txPS, netErr := c.readNetLocked(); netErr == nil {
+	if rxPS, txPS, ifaces, netErr := c.readNetLocked(); netErr == nil {
 		snap.NetRxBytesPS = rxPS
 		snap.NetTxBytesPS = txPS
+		snap.NetInterfaces = ifaces
 	}
 
 	ext := c.fallback.Sample(ctx)
@@ -392,18 +397,23 @@ func readWindowsRAMAndSwap() (usedGB, totalGB, pct, swUsedGB, swTotalGB, swPct f
 	return usedGB, totalGB, pct, swUsedGB, swTotalGB, swPct, hasSwap, nil
 }
 
-func (c *windowsCollector) readNetLocked() (rxPS, txPS float64, err error) {
-	rxTotal, txTotal, err := readWindowsNetTotals()
+func (c *windowsCollector) readNetLocked() (rxPS, txPS float64, ifaces []NetInterface, err error) {
+	rxTotal, txTotal, perIf, err := readWindowsNetTotals()
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	now := time.Now()
 	if !c.hasNet {
 		c.prevRx = rxTotal
 		c.prevTx = txTotal
+		c.prevIfNet = perIf
 		c.prevNetAt = now
 		c.hasNet = true
-		return 0, 0, nil
+		for name := range perIf {
+			ifaces = append(ifaces, NetInterface{ID: name, Label: name})
+		}
+		slices.SortFunc(ifaces, func(a, b NetInterface) int { return cmp.Compare(a.ID, b.ID) })
+		return 0, 0, ifaces, nil
 	}
 
 	elapsed := now.Sub(c.prevNetAt).Seconds()
@@ -414,21 +424,43 @@ func (c *windowsCollector) readNetLocked() (rxPS, txPS float64, err error) {
 	if txTotal >= c.prevTx {
 		dTx = txTotal - c.prevTx
 	}
+	if elapsed > 0 {
+		ifaces = make([]NetInterface, 0, len(perIf))
+		for name, cur := range perIf {
+			var iRx, iTx float64
+			if prev, ok := c.prevIfNet[name]; ok {
+				if cur[0] >= prev[0] {
+					iRx = float64(cur[0]-prev[0]) / elapsed
+				}
+				if cur[1] >= prev[1] {
+					iTx = float64(cur[1]-prev[1]) / elapsed
+				}
+			}
+			ifaces = append(ifaces, NetInterface{
+				ID:        name,
+				Label:     name,
+				RxBytesPS: iRx,
+				TxBytesPS: iTx,
+			})
+		}
+		slices.SortFunc(ifaces, func(a, b NetInterface) int { return cmp.Compare(a.ID, b.ID) })
+	}
 	c.prevRx = rxTotal
 	c.prevTx = txTotal
+	c.prevIfNet = perIf
 	c.prevNetAt = now
 
 	if elapsed <= 0 {
-		return 0, 0, nil
+		return 0, 0, ifaces, nil
 	}
-	return float64(dRx) / elapsed, float64(dTx) / elapsed, nil
+	return float64(dRx) / elapsed, float64(dTx) / elapsed, ifaces, nil
 }
 
-func readWindowsNetTotals() (rxBytes, txBytes uint64, err error) {
+func readWindowsNetTotals() (rxBytes, txBytes uint64, perIf map[string][2]uint64, err error) {
 	var table *mibIfTable2
 	r, _, _ := procGetIfTable2.Call(uintptr(unsafe.Pointer(&table)))
 	if r != 0 || table == nil {
-		return 0, 0, fmt.Errorf("GetIfTable2 failed: error code %d", r)
+		return 0, 0, nil, fmt.Errorf("GetIfTable2 failed: error code %d", r)
 	}
 	defer func() {
 		_, _, _ = procFreeMibTable.Call(uintptr(unsafe.Pointer(table)))
@@ -436,9 +468,10 @@ func readWindowsNetTotals() (rxBytes, txBytes uint64, err error) {
 
 	count := int(table.NumEntries)
 	if count <= 0 {
-		return 0, 0, nil
+		return 0, 0, nil, nil
 	}
 
+	perIf = make(map[string][2]uint64)
 	rows := unsafe.Slice(&table.Table[0], count)
 	for i := range rows {
 		row := &rows[i]
@@ -447,9 +480,19 @@ func readWindowsNetTotals() (rxBytes, txBytes uint64, err error) {
 		if winsys.IsPhysicalWindowsAdapter(row.Type, row.InterfaceAndOperStatusFlags, row.OperStatus, desc, alias) {
 			rxBytes += row.InOctets
 			txBytes += row.OutOctets
+			name := strings.TrimSpace(alias)
+			if name == "" {
+				name = strings.TrimSpace(desc)
+			}
+			if name != "" {
+				cur := perIf[name]
+				cur[0] += row.InOctets
+				cur[1] += row.OutOctets
+				perIf[name] = cur
+			}
 		}
 	}
-	return rxBytes, txBytes, nil
+	return rxBytes, txBytes, perIf, nil
 }
 
 func filetimeToUint64(ft windows.Filetime) uint64 {

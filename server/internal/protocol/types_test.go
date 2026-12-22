@@ -134,3 +134,18 @@ func TestWidgetValidateV050CanvasPrimitives(t *testing.T) {
 		}
 	}
 }
+
+func TestWidgetValidateV060Primitives(t *testing.T) {
+	valid := []Widget{
+		{ID: "m1", Kind: WidgetKindMedia, Value: "Song", Sub: "Artist", Media: &MediaInfo{Playing: true, CanControl: true}},
+		{ID: "p1", Kind: WidgetKindPomodoro, Pomodoro: &PomodoroInfo{FocusMin: 25, BreakMin: 5}},
+		{ID: "n1", Kind: WidgetKindNote, Body: "- [ ] Ship v0.6.0", Align: "left", FontSize: "md"},
+		{ID: "ph1", Kind: WidgetKindPhoto, Photo: &PhotoInfo{Items: []PhotoItem{{Hash: "abc", W: 400, H: 300}}, IntervalSec: 15, Fit: "cover"}},
+		{ID: "nc1", Kind: WidgetKindNotificationCenter, UnreadCount: 1, Notifications: []NotificationItem{{ID: "1", Title: "Build Done", TS: 1735000000}}},
+	}
+	for _, w := range valid {
+		if err := w.Validate(); err != nil {
+			t.Fatalf("expected v0.6.0 widget %+v to validate, got %v", w, err)
+		}
+	}
+}

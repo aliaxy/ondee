@@ -23,20 +23,39 @@ const (
 
 // Widget primitive kind constants.
 const (
-	WidgetKindMetric     = "metric"
-	WidgetKindRing       = "ring"
-	WidgetKindSparkline  = "sparkline"
-	WidgetKindStatPair   = "stat_pair"
-	WidgetKindStatsQuad  = "stats_quad"
-	WidgetKindHost       = "host"
-	WidgetKindVolume     = "volume"
-	WidgetKindClock      = "clock"
-	WidgetKindStorageRAM = "storage_ram"
-	WidgetKindWeather    = "weather"
-	WidgetKindActionGrid = "action_grid"
-	WidgetKindActionTile = "action_tile"
-	WidgetKindText       = "text"
-	WidgetKindEmpty      = "empty"
+	WidgetKindMetric             = "metric"
+	WidgetKindRing               = "ring"
+	WidgetKindSparkline          = "sparkline"
+	WidgetKindStatPair           = "stat_pair"
+	WidgetKindStatsQuad          = "stats_quad"
+	WidgetKindHost               = "host"
+	WidgetKindVolume             = "volume"
+	WidgetKindClock              = "clock"
+	WidgetKindStorageRAM         = "storage_ram"
+	WidgetKindWeather            = "weather"
+	WidgetKindActionGrid         = "action_grid"
+	WidgetKindActionTile         = "action_tile"
+	WidgetKindMedia              = "media"
+	WidgetKindPomodoro           = "pomodoro"
+	WidgetKindNote               = "note"
+	WidgetKindPhoto              = "photo"
+	WidgetKindNotificationCenter = "notification_center"
+	WidgetKindText               = "text"
+	WidgetKindEmpty              = "empty"
+)
+
+// Media playback control operations accepted by POST /api/v1/media/control.
+const (
+	MediaOpPrev      = "prev"
+	MediaOpPlayPause = "play_pause"
+	MediaOpNext      = "next"
+)
+
+// Notification severity levels accepted by POST /api/notify.
+const (
+	NotifyLevelInfo = "info"
+	NotifyLevelWarn = "warn"
+	NotifyLevelCrit = "crit"
 )
 
 // Monitor page template constants.
@@ -142,6 +161,80 @@ type VolumeControlResponse struct {
 	Muted     bool   `json:"muted"`
 	Available bool   `json:"available"`
 	Error     string `json:"error,omitempty"`
+}
+
+// MediaControlRequest requests a host media playback control operation.
+type MediaControlRequest struct {
+	Op string `json:"op"`
+}
+
+// MediaControlResponse reports the result of a host media control command.
+type MediaControlResponse struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// MediaInfo holds live host Now Playing metadata and timing for local progress interpolation.
+type MediaInfo struct {
+	Playing     bool   `json:"playing"`
+	PositionMS  int64  `json:"position_ms"`
+	DurationMS  int64  `json:"duration_ms"`
+	UpdatedAtMS int64  `json:"updated_at_ms"`
+	Art         string `json:"art,omitempty"`
+	CanControl  bool   `json:"can_control"`
+}
+
+// PomodoroInfo configures a pure-local Android focus/break timer card.
+type PomodoroInfo struct {
+	FocusMin int `json:"focus_min"`
+	BreakMin int `json:"break_min"`
+}
+
+// PhotoItem identifies one downscaled, content-hashed photo served by the host.
+type PhotoItem struct {
+	Hash string `json:"hash"`
+	W    int    `json:"w"`
+	H    int    `json:"h"`
+}
+
+// PhotoInfo carries the photo manifest and display settings for a photo carousel card.
+type PhotoInfo struct {
+	Items       []PhotoItem `json:"items"`
+	IntervalSec int         `json:"interval_sec"`
+	Fit         string      `json:"fit,omitempty"`
+	Shuffle     bool        `json:"shuffle,omitempty"`
+	Error       string      `json:"error,omitempty"`
+}
+
+// NotificationItem represents one pushed notification entry in the Notification Center.
+type NotificationItem struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Body   string `json:"body,omitempty"`
+	Source string `json:"source,omitempty"`
+	Level  string `json:"level,omitempty"`
+	TS     int64  `json:"ts"`
+	Read   bool   `json:"read"`
+}
+
+// NotifyRequest is the loopback POST /api/notify payload.
+type NotifyRequest struct {
+	ID     string `json:"id,omitempty"`
+	Title  string `json:"title"`
+	Body   string `json:"body,omitempty"`
+	Source string `json:"source,omitempty"`
+	Level  string `json:"level,omitempty"`
+}
+
+// NotificationReadRequest marks one notification or all notifications as read.
+type NotificationReadRequest struct {
+	ID  string `json:"id,omitempty"`
+	All bool   `json:"all,omitempty"`
+}
+
+// NotificationClearRequest deletes one notification (if ID set) or clears all notifications.
+type NotificationClearRequest struct {
+	ID string `json:"id,omitempty"`
 }
 
 // ClientMessage represents inbound WebSocket messages from an Android client.
@@ -253,47 +346,55 @@ type StatTile struct {
 
 // FrameMessage carries a diff-checked telemetry and custom widget snapshot.
 type FrameMessage struct {
-	Type    string             `json:"type"`
-	Rev     uint64             `json:"rev"`
-	TS      int64              `json:"ts"`
-	Widgets []Widget           `json:"widgets"`
-	Pages   []MonitorPageFrame `json:"pages,omitempty"`
+	Type                string             `json:"type"`
+	Rev                 uint64             `json:"rev"`
+	TS                  int64              `json:"ts"`
+	UnreadNotifications int                `json:"unread_notifications,omitempty"`
+	Widgets             []Widget           `json:"widgets"`
+	Pages               []MonitorPageFrame `json:"pages,omitempty"`
 }
 
 // Widget represents a Server-Driven UI primitive rendered by native clients.
 type Widget struct {
-	ID          string         `json:"id"`
-	Kind        string         `json:"kind"`
-	X           int            `json:"x,omitempty"`
-	Y           int            `json:"y,omitempty"`
-	W           int            `json:"w,omitempty"`
-	H           int            `json:"h,omitempty"`
-	Label       string         `json:"label,omitempty"`
-	Meta        string         `json:"meta,omitempty"`
-	Badge       string         `json:"badge,omitempty"`
-	Value       string         `json:"value,omitempty"`
-	Unit        string         `json:"unit,omitempty"`
-	Sub         string         `json:"sub,omitempty"`
-	Progress    *float64       `json:"progress,omitempty"`
-	Level       string         `json:"level,omitempty"`
-	Color       string         `json:"color,omitempty"`
-	ColorB      string         `json:"color_b,omitempty"`
-	Borderless  bool           `json:"borderless,omitempty"`
-	ALabel      string         `json:"a_label,omitempty"`
-	AValue      string         `json:"a_value,omitempty"`
-	BLabel      string         `json:"b_label,omitempty"`
-	BValue      string         `json:"b_value,omitempty"`
-	Body        string         `json:"body,omitempty"`
-	Items       []LayoutAction `json:"items,omitempty"`
-	Density     string         `json:"density,omitempty"`
-	Stats       []StatTile     `json:"stats,omitempty"`
-	Bars        []CapacityBar  `json:"bars,omitempty"`
-	Weather     *WeatherInfo   `json:"weather,omitempty"`
-	Series      []int          `json:"series,omitempty"`
-	SeriesB     []int          `json:"series_b,omitempty"`
-	ShowSeconds bool           `json:"show_seconds,omitempty"`
-	Muted       bool           `json:"muted,omitempty"`
-	Available   *bool          `json:"available,omitempty"`
+	ID            string             `json:"id"`
+	Kind          string             `json:"kind"`
+	X             int                `json:"x,omitempty"`
+	Y             int                `json:"y,omitempty"`
+	W             int                `json:"w,omitempty"`
+	H             int                `json:"h,omitempty"`
+	Label         string             `json:"label,omitempty"`
+	Meta          string             `json:"meta,omitempty"`
+	Badge         string             `json:"badge,omitempty"`
+	Value         string             `json:"value,omitempty"`
+	Unit          string             `json:"unit,omitempty"`
+	Sub           string             `json:"sub,omitempty"`
+	Progress      *float64           `json:"progress,omitempty"`
+	Level         string             `json:"level,omitempty"`
+	Color         string             `json:"color,omitempty"`
+	ColorB        string             `json:"color_b,omitempty"`
+	Borderless    bool               `json:"borderless,omitempty"`
+	ALabel        string             `json:"a_label,omitempty"`
+	AValue        string             `json:"a_value,omitempty"`
+	BLabel        string             `json:"b_label,omitempty"`
+	BValue        string             `json:"b_value,omitempty"`
+	Body          string             `json:"body,omitempty"`
+	Align         string             `json:"align,omitempty"`
+	FontSize      string             `json:"font_size,omitempty"`
+	Items         []LayoutAction     `json:"items,omitempty"`
+	Density       string             `json:"density,omitempty"`
+	Stats         []StatTile         `json:"stats,omitempty"`
+	Bars          []CapacityBar      `json:"bars,omitempty"`
+	Weather       *WeatherInfo       `json:"weather,omitempty"`
+	Media         *MediaInfo         `json:"media,omitempty"`
+	Pomodoro      *PomodoroInfo      `json:"pomodoro,omitempty"`
+	Photo         *PhotoInfo         `json:"photo,omitempty"`
+	Notifications []NotificationItem `json:"notifications,omitempty"`
+	UnreadCount   int                `json:"unread_count,omitempty"`
+	Series        []int              `json:"series,omitempty"`
+	SeriesB       []int              `json:"series_b,omitempty"`
+	ShowSeconds   bool               `json:"show_seconds,omitempty"`
+	Muted         bool               `json:"muted,omitempty"`
+	Available     *bool              `json:"available,omitempty"`
 }
 
 // Validate checks that the widget conforms to the v1 primitive schema.
@@ -301,7 +402,9 @@ func (w *Widget) Validate() error {
 	if strings.TrimSpace(w.ID) == "" {
 		return fmt.Errorf("%w: missing id", ErrInvalidWidget)
 	}
-	if w.Kind == WidgetKindEmpty || w.Kind == WidgetKindClock || w.Kind == WidgetKindWeather {
+	if w.Kind == WidgetKindEmpty || w.Kind == WidgetKindClock || w.Kind == WidgetKindWeather ||
+		w.Kind == WidgetKindMedia || w.Kind == WidgetKindPomodoro || w.Kind == WidgetKindNote ||
+		w.Kind == WidgetKindPhoto || w.Kind == WidgetKindNotificationCenter {
 		return nil
 	}
 	if w.Kind != WidgetKindStatsQuad && w.Kind != WidgetKindActionGrid && w.Kind != WidgetKindActionTile && strings.TrimSpace(w.Label) == "" {

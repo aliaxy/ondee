@@ -122,6 +122,14 @@ func SimplifyHardwareModel(raw string) string {
 	if fields := strings.Fields(s); len(fields) >= 2 && strings.HasSuffix(strings.ToLower(fields[len(fields)-1]), "-core") {
 		s = strings.Join(fields[:len(fields)-1], " ")
 	}
+	// Trim leading "<N>th Gen " Intel prefix (e.g. "13th Gen Intel Core i7-13700K").
+	if fields := strings.Fields(s); len(fields) >= 3 && strings.EqualFold(fields[1], "gen") {
+		f0 := strings.ToLower(fields[0])
+		if strings.HasSuffix(f0, "th") || strings.HasSuffix(f0, "nd") ||
+			strings.HasSuffix(f0, "rd") || strings.HasSuffix(f0, "st") {
+			s = strings.Join(fields[2:], " ")
+		}
+	}
 	for _, prefix := range []string{"NVIDIA GeForce ", "NVIDIA ", "AMD ", "Intel "} {
 		if len(s) > len(prefix) && strings.HasPrefix(s, prefix) {
 			rest := strings.TrimSpace(s[len(prefix):])

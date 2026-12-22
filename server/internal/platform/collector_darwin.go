@@ -3,11 +3,13 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -121,6 +123,7 @@ type darwinCollector struct {
 	hasNet        bool
 	prevRx        uint64
 	prevTx        uint64
+	prevIfNet     map[string][2]uint64
 	prevNetAt     time.Time
 	netBuf        []byte
 	hasDiskIO     bool
@@ -236,6 +239,7 @@ func (c *darwinCollector) Reset() {
 	c.mu.Lock()
 	c.hasCPU = false
 	c.hasNet = false
+	c.prevIfNet = nil
 	c.hasDiskIO = false
 	c.mu.Unlock()
 }
@@ -297,10 +301,11 @@ func (c *darwinCollector) Collect(ctx context.Context) (Snapshot, error) {
 	snap.RAMTotalGB = totalGB
 	snap.RAMPercent = ramPct
 
-	rxPS, txPS, err := c.readNetLocked()
+	rxPS, txPS, ifaces, err := c.readNetLocked()
 	if err == nil {
 		snap.NetRxBytesPS = rxPS
 		snap.NetTxBytesPS = txPS
+		snap.NetInterfaces = ifaces
 	}
 
 	if gpuPct, vramUsedGB, model, ok := c.readGPU(c.gpuModel == ""); ok {
@@ -402,18 +407,23 @@ func (c *darwinCollector) readRAM() (usedGB, totalGB, pct float64, err error) {
 	return usedGB, totalGB, pct, nil
 }
 
-func (c *darwinCollector) readNetLocked() (rxPS, txPS float64, err error) {
-	rxTotal, txTotal, err := c.readNetTotalsLocked()
+func (c *darwinCollector) readNetLocked() (rxPS, txPS float64, ifaces []NetInterface, err error) {
+	rxTotal, txTotal, perIf, err := c.readNetTotalsLocked()
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	now := time.Now()
 	if !c.hasNet {
 		c.prevRx = rxTotal
 		c.prevTx = txTotal
+		c.prevIfNet = perIf
 		c.prevNetAt = now
 		c.hasNet = true
-		return 0, 0, nil
+		for name := range perIf {
+			ifaces = append(ifaces, NetInterface{ID: name, Label: name})
+		}
+		slices.SortFunc(ifaces, func(a, b NetInterface) int { return cmp.Compare(a.ID, b.ID) })
+		return 0, 0, ifaces, nil
 	}
 
 	elapsed := now.Sub(c.prevNetAt).Seconds()
@@ -424,17 +434,39 @@ func (c *darwinCollector) readNetLocked() (rxPS, txPS float64, err error) {
 	if txTotal >= c.prevTx {
 		dTx = txTotal - c.prevTx
 	}
+	if elapsed > 0 {
+		ifaces = make([]NetInterface, 0, len(perIf))
+		for name, cur := range perIf {
+			var iRx, iTx float64
+			if prev, ok := c.prevIfNet[name]; ok {
+				if cur[0] >= prev[0] {
+					iRx = float64(cur[0]-prev[0]) / elapsed
+				}
+				if cur[1] >= prev[1] {
+					iTx = float64(cur[1]-prev[1]) / elapsed
+				}
+			}
+			ifaces = append(ifaces, NetInterface{
+				ID:        name,
+				Label:     name,
+				RxBytesPS: iRx,
+				TxBytesPS: iTx,
+			})
+		}
+		slices.SortFunc(ifaces, func(a, b NetInterface) int { return cmp.Compare(a.ID, b.ID) })
+	}
 	c.prevRx = rxTotal
 	c.prevTx = txTotal
+	c.prevIfNet = perIf
 	c.prevNetAt = now
 
 	if elapsed <= 0 {
-		return 0, 0, nil
+		return 0, 0, ifaces, nil
 	}
-	return float64(dRx) / elapsed, float64(dTx) / elapsed, nil
+	return float64(dRx) / elapsed, float64(dTx) / elapsed, ifaces, nil
 }
 
-func (c *darwinCollector) readNetTotalsLocked() (rxBytes, txBytes uint64, err error) {
+func (c *darwinCollector) readNetTotalsLocked() (rxBytes, txBytes uint64, perIf map[string][2]uint64, err error) {
 	mib := [6]int32{ctlNet, pfRoute, 0, 0, netRTIfList2, 0}
 	var need uintptr
 	_, _, errno := unix.Syscall6(
@@ -447,10 +479,10 @@ func (c *darwinCollector) readNetTotalsLocked() (rxBytes, txBytes uint64, err er
 		0,
 	)
 	if errno != 0 {
-		return 0, 0, errno
+		return 0, 0, nil, errno
 	}
 	if need == 0 {
-		return 0, 0, nil
+		return 0, 0, nil, nil
 	}
 	if cap(c.netBuf) < int(need) {
 		c.netBuf = make([]byte, need+1024)
@@ -466,9 +498,10 @@ func (c *darwinCollector) readNetTotalsLocked() (rxBytes, txBytes uint64, err er
 		0,
 	)
 	if errno != 0 {
-		return 0, 0, errno
+		return 0, 0, nil, errno
 	}
 	buf = buf[:need]
+	perIf = make(map[string][2]uint64)
 
 	for off := 0; off+4 <= len(buf); {
 		msgLen := int(binary.LittleEndian.Uint16(buf[off+ifOffMsgLen : off+ifOffMsgLen+2]))
@@ -480,15 +513,21 @@ func (c *darwinCollector) readNetTotalsLocked() (rxBytes, txBytes uint64, err er
 			const activeMask = unix.IFF_UP | unix.IFF_RUNNING
 			if flags&activeMask == activeMask && flags&unix.IFF_LOOPBACK == 0 {
 				name := parseInterfaceName(buf[off+ifMsghdr2Size : off+msgLen])
-				if !isVirtualInterface(name) {
-					rxBytes += binary.LittleEndian.Uint64(buf[off+ifOffIBytes : off+ifOffIBytes+8])
-					txBytes += binary.LittleEndian.Uint64(buf[off+ifOffOBytes : off+ifOffOBytes+8])
+				if name != "" && !isVirtualInterface(name) {
+					ib := binary.LittleEndian.Uint64(buf[off+ifOffIBytes : off+ifOffIBytes+8])
+					ob := binary.LittleEndian.Uint64(buf[off+ifOffOBytes : off+ifOffOBytes+8])
+					rxBytes += ib
+					txBytes += ob
+					cur := perIf[name]
+					cur[0] += ib
+					cur[1] += ob
+					perIf[name] = cur
 				}
 			}
 		}
 		off += msgLen
 	}
-	return rxBytes, txBytes, nil
+	return rxBytes, txBytes, perIf, nil
 }
 
 func (c *darwinCollector) readGPU(wantModel bool) (utilPct, vramUsedGB float64, model string, ok bool) {

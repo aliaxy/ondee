@@ -53,42 +53,51 @@ type DiskVolume struct {
 	Percent float64 `json:"percent"`
 }
 
+// NetInterface summarizes instantaneous throughput for one active physical network adapter.
+type NetInterface struct {
+	ID        string  `json:"id"`
+	Label     string  `json:"label"`
+	RxBytesPS float64 `json:"rx_bytes_ps"`
+	TxBytesPS float64 `json:"tx_bytes_ps"`
+}
+
 // Snapshot contains one instantaneous sample of host telemetry.
 type Snapshot struct {
-	CPUModel         string       `json:"cpu_model,omitempty"`
-	GPUModel         string       `json:"gpu_model,omitempty"`
-	CPUPercent       float64      `json:"cpu_percent"`
-	CPUTempC         *float64     `json:"cpu_temp_c,omitempty"`
-	CPUClockMHz      *float64     `json:"cpu_clock_mhz,omitempty"`
-	CPUPowerW        *float64     `json:"cpu_power_w,omitempty"`
-	GPUPercent       *float64     `json:"gpu_percent,omitempty"`
-	GPUTempC         *float64     `json:"gpu_temp_c,omitempty"`
-	GPUClockMHz      *float64     `json:"gpu_clock_mhz,omitempty"`
-	GPUPowerW        *float64     `json:"gpu_power_w,omitempty"`
-	GPUFanPct        *float64     `json:"gpu_fan_pct,omitempty"`
-	FanRPM           *float64     `json:"fan_rpm,omitempty"`
-	VRAMUsedGB       *float64     `json:"vram_used_gb,omitempty"`
-	VRAMTotalGB      *float64     `json:"vram_total_gb,omitempty"`
-	RAMUsedGB        float64      `json:"ram_used_gb"`
-	RAMTotalGB       float64      `json:"ram_total_gb"`
-	RAMPercent       float64      `json:"ram_percent"`
-	SwapUsedGB       *float64     `json:"swap_used_gb,omitempty"`
-	SwapTotalGB      *float64     `json:"swap_total_gb,omitempty"`
-	SwapPercent      *float64     `json:"swap_percent,omitempty"`
-	NetRxBytesPS     float64      `json:"net_rx_bytes_ps"`
-	NetTxBytesPS     float64      `json:"net_tx_bytes_ps"`
-	PingMs           *float64     `json:"ping_ms,omitempty"`
-	PingLossPct      *float64     `json:"ping_loss_pct,omitempty"`
-	PingTarget       string       `json:"ping_target,omitempty"`
-	DiskReadBytesPS  *float64     `json:"disk_read_bytes_ps,omitempty"`
-	DiskWriteBytesPS *float64     `json:"disk_write_bytes_ps,omitempty"`
-	DiskUsedGB       *float64     `json:"disk_used_gb,omitempty"`
-	DiskTotalGB      *float64     `json:"disk_total_gb,omitempty"`
-	DiskPercent      *float64     `json:"disk_percent,omitempty"`
-	DiskVolumes      []DiskVolume `json:"disk_volumes,omitempty"`
-	BatteryPct       *float64     `json:"battery_pct,omitempty"`
-	BatteryCharging  *bool        `json:"battery_charging,omitempty"`
-	UptimeSec        *uint64      `json:"uptime_sec,omitempty"`
+	CPUModel         string         `json:"cpu_model,omitempty"`
+	GPUModel         string         `json:"gpu_model,omitempty"`
+	CPUPercent       float64        `json:"cpu_percent"`
+	CPUTempC         *float64       `json:"cpu_temp_c,omitempty"`
+	CPUClockMHz      *float64       `json:"cpu_clock_mhz,omitempty"`
+	CPUPowerW        *float64       `json:"cpu_power_w,omitempty"`
+	GPUPercent       *float64       `json:"gpu_percent,omitempty"`
+	GPUTempC         *float64       `json:"gpu_temp_c,omitempty"`
+	GPUClockMHz      *float64       `json:"gpu_clock_mhz,omitempty"`
+	GPUPowerW        *float64       `json:"gpu_power_w,omitempty"`
+	GPUFanPct        *float64       `json:"gpu_fan_pct,omitempty"`
+	FanRPM           *float64       `json:"fan_rpm,omitempty"`
+	VRAMUsedGB       *float64       `json:"vram_used_gb,omitempty"`
+	VRAMTotalGB      *float64       `json:"vram_total_gb,omitempty"`
+	RAMUsedGB        float64        `json:"ram_used_gb"`
+	RAMTotalGB       float64        `json:"ram_total_gb"`
+	RAMPercent       float64        `json:"ram_percent"`
+	SwapUsedGB       *float64       `json:"swap_used_gb,omitempty"`
+	SwapTotalGB      *float64       `json:"swap_total_gb,omitempty"`
+	SwapPercent      *float64       `json:"swap_percent,omitempty"`
+	NetRxBytesPS     float64        `json:"net_rx_bytes_ps"`
+	NetTxBytesPS     float64        `json:"net_tx_bytes_ps"`
+	NetInterfaces    []NetInterface `json:"net_interfaces,omitempty"`
+	PingMs           *float64       `json:"ping_ms,omitempty"`
+	PingLossPct      *float64       `json:"ping_loss_pct,omitempty"`
+	PingTarget       string         `json:"ping_target,omitempty"`
+	DiskReadBytesPS  *float64       `json:"disk_read_bytes_ps,omitempty"`
+	DiskWriteBytesPS *float64       `json:"disk_write_bytes_ps,omitempty"`
+	DiskUsedGB       *float64       `json:"disk_used_gb,omitempty"`
+	DiskTotalGB      *float64       `json:"disk_total_gb,omitempty"`
+	DiskPercent      *float64       `json:"disk_percent,omitempty"`
+	DiskVolumes      []DiskVolume   `json:"disk_volumes,omitempty"`
+	BatteryPct       *float64       `json:"battery_pct,omitempty"`
+	BatteryCharging  *bool          `json:"battery_charging,omitempty"`
+	UptimeSec        *uint64        `json:"uptime_sec,omitempty"`
 }
 
 // SensorSourceStatus describes the active telemetry backend for one hardware domain.
