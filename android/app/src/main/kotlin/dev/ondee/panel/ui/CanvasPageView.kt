@@ -2,6 +2,7 @@ package dev.ondee.panel.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import dev.ondee.panel.protocol.LayoutAction
@@ -10,15 +11,34 @@ import dev.ondee.panel.protocol.WidgetKind
 import java.util.Date
 import kotlin.math.roundToInt
 
+/** Bundled interaction callbacks for all interactive cards mounted on a [CanvasPageView]. */
+interface CanvasCallbacks {
+    fun onActionClick(action: LayoutAction)
+
+    fun onVolumeOp(op: String)
+
+    fun onRequestIcon(hash: String, cb: (Bitmap?) -> Unit)
+
+    fun onMediaOp(op: String) = Unit
+
+    fun onRequestMediaArt(hash: String, cb: (Bitmap?) -> Unit) = cb(null)
+
+    fun onRequestPhoto(id: String, cb: (Bitmap?) -> Unit) = cb(null)
+
+    fun onMarkNotificationRead(id: String) = Unit
+
+    fun onClearNotifications(id: String?) = Unit
+
+    fun onLocalTickNeedChanged() = Unit
+}
+
 /**
  * Generic multi-device 12x4 (and legacy 4x2 Bento) canvas ViewGroup laying out heterogeneous cards
  * proportionally in landscape and reflowing them in reading order (y, x) in portrait mode.
  */
 class CanvasPageView(
     context: Context,
-    private val onActionClick: (LayoutAction) -> Unit,
-    private val onVolumeOp: (String) -> Unit,
-    private val onRequestIcon: (String, (Bitmap?) -> Unit) -> Unit,
+    private val callbacks: CanvasCallbacks,
 ) : ViewGroup(context) {
     private var cols = 12
     private var rows = 4
@@ -97,14 +117,26 @@ class CanvasPageView(
     }
 
     fun tickClocks(now: Date) {
+        val nowMs = now.time
+        val elapsedMs = SystemClock.elapsedRealtime()
         for (i in 0 until childCount) {
-            (getChildAt(i) as? ClockCardView)?.tickClock(now)
+            when (val child = getChildAt(i)) {
+                is ClockCardView -> child.tickClock(now)
+                is CanvasMediaCardView -> child.tickProgress(nowMs)
+                is CanvasPomodoroCardView -> child.tickPomodoro()
+                is CanvasPhotoCardView -> child.tickSlideshow(elapsedMs)
+            }
         }
     }
 
     fun wantsSecondTicks(): Boolean {
         for (i in 0 until childCount) {
-            if ((getChildAt(i) as? ClockCardView)?.wantsSeconds == true) return true
+            when (val child = getChildAt(i)) {
+                is ClockCardView -> if (child.wantsSeconds) return true
+                is CanvasMediaCardView -> if (child.isPlayingLive) return true
+                is CanvasPomodoroCardView -> if (child.isRunning) return true
+                is CanvasPhotoCardView -> if (child.hasSlideshow) return true
+            }
         }
         return false
     }
@@ -140,17 +172,54 @@ class CanvasPageView(
             WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
             WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact)
             WidgetKind.HOST -> HostCardView(context, compact)
-            WidgetKind.VOLUME -> VolumeCardView(context, compact, onVolumeOp, short = short)
+            WidgetKind.VOLUME ->
+                VolumeCardView(context, compact, callbacks::onVolumeOp, short = short)
             WidgetKind.ACTION_GRID ->
-                CanvasActionGridCardView(context, compact, w12, h4, onActionClick, onRequestIcon)
+                CanvasActionGridCardView(
+                    context,
+                    compact,
+                    w12,
+                    h4,
+                    callbacks::onActionClick,
+                    callbacks::onRequestIcon,
+                )
             WidgetKind.ACTION_TILE ->
                 CanvasActionTileCardView(
                     context = context,
                     compact = compact,
                     short = short,
-                    onActionClick = onActionClick,
-                    onRequestIcon = onRequestIcon,
+                    onActionClick = callbacks::onActionClick,
+                    onRequestIcon = callbacks::onRequestIcon,
                     narrow = w12 <= 2,
+                )
+            WidgetKind.MEDIA ->
+                CanvasMediaCardView(
+                    context = context,
+                    compact = compact,
+                    short = short,
+                    onMediaOp = callbacks::onMediaOp,
+                    onRequestArt = callbacks::onRequestMediaArt,
+                )
+            WidgetKind.POMODORO ->
+                CanvasPomodoroCardView(
+                    context = context,
+                    compact = compact,
+                    narrow = narrow,
+                    onStateToggled = callbacks::onLocalTickNeedChanged,
+                )
+            WidgetKind.NOTE -> CanvasNoteCardView(context, compact, short = short)
+            WidgetKind.PHOTO ->
+                CanvasPhotoCardView(
+                    context = context,
+                    compact = compact,
+                    onRequestPhoto = callbacks::onRequestPhoto,
+                )
+            WidgetKind.NOTIFICATION_CENTER ->
+                CanvasNotificationCardView(
+                    context = context,
+                    compact = compact,
+                    onMarkRead = callbacks::onMarkNotificationRead,
+                    onClear = callbacks::onClearNotifications,
                 )
             WidgetKind.METRIC -> MetricCardView(context, compact || narrow, short = short)
             WidgetKind.RING -> RingCardView(context, compact, hero, narrow)

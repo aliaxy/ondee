@@ -188,10 +188,68 @@ class OndeApiClient(
         throw lastError ?: IOException("No addresses configured for host ${host.name}")
     }
 
-    fun fetchIconPng(host: PairedHost, iconHash: String): ByteArray? {
-        if (!isSafeIconHash(iconHash)) return null
+    fun fetchIconPng(host: PairedHost, iconHash: String): ByteArray? =
+        fetchPinnedBytes(host, "/api/v1/icons/$iconHash.png", iconHash, MAX_ICON_BYTES)
+
+    fun fetchMediaArtJpg(host: PairedHost, artHash: String): ByteArray? =
+        fetchPinnedBytes(host, "/api/v1/media/art/$artHash.jpg", artHash, MAX_ART_BYTES)
+
+    fun fetchPhotoJpg(host: PairedHost, photoHash: String): ByteArray? =
+        fetchPinnedBytes(host, "/api/v1/photos/$photoHash.jpg", photoHash, MAX_PHOTO_BYTES)
+
+    fun controlMedia(host: PairedHost, op: String): Boolean =
+        postPinnedJson(host, "/api/v1/media/control", ProtocolCodec.encodeMediaControl(op))
+
+    fun markNotificationRead(host: PairedHost, id: String? = null, all: Boolean = false): Boolean =
+        postPinnedJson(
+            host,
+            "/api/v1/notifications/read",
+            ProtocolCodec.encodeNotificationRead(id, all),
+        )
+
+    fun clearNotifications(host: PairedHost, id: String? = null): Boolean =
+        postPinnedJson(
+            host,
+            "/api/v1/notifications/clear",
+            ProtocolCodec.encodeNotificationClear(id),
+        )
+
+    private fun postPinnedJson(host: PairedHost, path: String, jsonBody: String): Boolean {
+        val payload = jsonBody.toByteArray(Charsets.UTF_8)
         for (address in host.addresses) {
-            val url = buildUrl(address, host.port, "/api/v1/icons/$iconHash.png")
+            val url = buildUrl(address, host.port, path)
+            val conn =
+                openPinnedConnection(
+                    url,
+                    method = "POST",
+                    fingerprint = host.fingerprint,
+                    token = host.token,
+                )
+            try {
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.doOutput = true
+                conn.outputStream.use { it.write(payload) }
+                val code = conn.responseCode
+                readResponseText(conn, code)
+                return code in 200..299
+            } catch (_: IOException) {
+                // Try next address.
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return false
+    }
+
+    private fun fetchPinnedBytes(
+        host: PairedHost,
+        path: String,
+        hash: String,
+        maxBytes: Int,
+    ): ByteArray? {
+        if (!isSafeIconHash(hash)) return null
+        for (address in host.addresses) {
+            val url = buildUrl(address, host.port, path)
             val conn =
                 openPinnedConnection(
                     url,
@@ -203,9 +261,9 @@ class OndeApiClient(
                 val code = conn.responseCode
                 if (code == 404) return null
                 if (code !in 200..299) {
-                    throw ApiException(code, "Icon fetch failed: HTTP $code")
+                    throw ApiException(code, "Binary fetch failed: HTTP $code")
                 }
-                return conn.inputStream.use { readBoundedBytes(it, MAX_ICON_BYTES) }
+                return conn.inputStream.use { readBoundedBytes(it, maxBytes) }
             } catch (_: IOException) {
                 // Try next address if available.
             } finally {
@@ -304,5 +362,7 @@ class OndeApiClient(
         const val DEFAULT_PROBE_TIMEOUT_MS = 1_500
         private const val MAX_JSON_BYTES = 128 * 1024
         private const val MAX_ICON_BYTES = 256 * 1024
+        private const val MAX_ART_BYTES = 256 * 1024
+        private const val MAX_PHOTO_BYTES = 512 * 1024
     }
 }

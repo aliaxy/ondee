@@ -200,8 +200,26 @@ object ProtocolCodec {
             ts = obj.optLong("ts", 0L),
             widgets = widgets,
             pages = pages,
+            unreadNotifications = obj.optInt("unread_notifications", 0).coerceAtLeast(0),
         )
     }
+
+    fun encodeMediaControl(op: String): String = JSONObject().put("op", op).toString()
+
+    fun encodeNotificationRead(id: String? = null, all: Boolean = false): String =
+        JSONObject()
+            .apply {
+                if (!id.isNullOrBlank()) put("id", id)
+                if (all) put("all", true)
+            }
+            .toString()
+
+    fun encodeNotificationClear(id: String? = null): String =
+        JSONObject()
+            .apply {
+                if (!id.isNullOrBlank()) put("id", id)
+            }
+            .toString()
 
     private fun decodeWidgets(arr: JSONArray?): List<Widget> {
         if (arr == null || arr.length() == 0) return emptyList()
@@ -226,7 +244,12 @@ object ProtocolCodec {
                 kind == WidgetKind.WEATHER ||
                 kind == WidgetKind.STATS_QUAD ||
                 kind == WidgetKind.ACTION_GRID ||
-                kind == WidgetKind.ACTION_TILE
+                kind == WidgetKind.ACTION_TILE ||
+                kind == WidgetKind.MEDIA ||
+                kind == WidgetKind.POMODORO ||
+                kind == WidgetKind.NOTE ||
+                kind == WidgetKind.PHOTO ||
+                kind == WidgetKind.NOTIFICATION_CENTER
         if (!allowEmptyLabel && label.isEmpty()) return null
 
         val progress: Float? =
@@ -260,11 +283,18 @@ object ProtocolCodec {
             bLabel = obj.optString("b_label"),
             bValue = obj.optString("b_value"),
             body = obj.optString("body"),
+            align = obj.optString("align").trim().lowercase(),
+            fontSize = obj.optString("font_size").trim().lowercase(),
             items = decodeActions(obj.optJSONArray("items")),
             density = obj.optString("density").trim().lowercase(),
             stats = decodeStatTiles(obj.optJSONArray("stats")),
             bars = decodeCapacityBars(obj.optJSONArray("bars")),
             weather = decodeWeatherInfo(obj.optJSONObject("weather")),
+            media = decodeMediaInfo(obj.optJSONObject("media")),
+            pomodoro = decodePomodoroInfo(obj.optJSONObject("pomodoro")),
+            photo = decodePhotoInfo(obj.optJSONObject("photo")),
+            notifications = decodeNotifications(obj.optJSONArray("notifications")),
+            unreadCount = obj.optInt("unread_count", 0).coerceAtLeast(0),
             series = decodeIntSeries(obj.optJSONArray("series")),
             seriesB = decodeIntSeries(obj.optJSONArray("series_b")),
             showSeconds = obj.optBoolean("show_seconds", false),
@@ -387,6 +417,78 @@ object ProtocolCodec {
                     label = label,
                     icon = item.optString("icon").trim(),
                     color = item.optString("color").trim(),
+                )
+            )
+        }
+        return out
+    }
+
+    private fun decodeMediaInfo(obj: JSONObject?): MediaInfo? {
+        if (obj == null) return null
+        return MediaInfo(
+            playing = obj.optBoolean("playing", false),
+            positionMs = obj.optLong("position_ms", 0L).coerceAtLeast(0L),
+            durationMs = obj.optLong("duration_ms", 0L).coerceAtLeast(0L),
+            updatedAtMs = obj.optLong("updated_at_ms", 0L).coerceAtLeast(0L),
+            art = obj.optString("art").trim(),
+            canControl = obj.optBoolean("can_control", true),
+        )
+    }
+
+    private fun decodePomodoroInfo(obj: JSONObject?): PomodoroInfo? {
+        if (obj == null) return null
+        return PomodoroInfo(
+            focusMin = obj.optInt("focus_min", 25).coerceIn(1, 180),
+            breakMin = obj.optInt("break_min", 5).coerceIn(1, 60),
+        )
+    }
+
+    private fun decodePhotoInfo(obj: JSONObject?): PhotoInfo? {
+        if (obj == null) return null
+        val arr = obj.optJSONArray("items")
+        val items = ArrayList<PhotoItem>(arr?.length() ?: 0)
+        if (arr != null) {
+            val limit = arr.length().coerceAtMost(60)
+            for (i in 0 until limit) {
+                val it = arr.optJSONObject(i) ?: continue
+                val hash = it.optString("hash").trim()
+                if (hash.isEmpty()) continue
+                items.add(
+                    PhotoItem(
+                        hash = hash,
+                        w = it.optInt("w", 0).coerceAtLeast(0),
+                        h = it.optInt("h", 0).coerceAtLeast(0),
+                    )
+                )
+            }
+        }
+        return PhotoInfo(
+            items = items,
+            intervalSec = obj.optInt("interval_sec", 15).coerceIn(5, 3600),
+            fit = obj.optString("fit").trim().lowercase().ifEmpty { "cover" },
+            shuffle = obj.optBoolean("shuffle", false),
+            error = obj.optString("error").trim(),
+        )
+    }
+
+    private fun decodeNotifications(arr: JSONArray?): List<NotificationItem> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val limit = arr.length().coerceAtMost(30)
+        val out = ArrayList<NotificationItem>(limit)
+        for (i in 0 until limit) {
+            val it = arr.optJSONObject(i) ?: continue
+            val id = it.optString("id").trim()
+            val title = it.optString("title").trim()
+            if (id.isEmpty() || title.isEmpty()) continue
+            out.add(
+                NotificationItem(
+                    id = id,
+                    title = title,
+                    body = it.optString("body").trim(),
+                    source = it.optString("source").trim(),
+                    level = it.optString("level").trim().lowercase().ifEmpty { "info" },
+                    ts = it.optLong("ts", 0L).coerceAtLeast(0L),
+                    read = it.optBoolean("read", false),
                 )
             )
         }

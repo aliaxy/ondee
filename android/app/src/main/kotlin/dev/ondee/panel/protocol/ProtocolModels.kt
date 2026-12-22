@@ -29,6 +29,11 @@ enum class WidgetKind(val wireValue: String) {
     WEATHER("weather"),
     ACTION_GRID("action_grid"),
     ACTION_TILE("action_tile"),
+    MEDIA("media"),
+    POMODORO("pomodoro"),
+    NOTE("note"),
+    PHOTO("photo"),
+    NOTIFICATION_CENTER("notification_center"),
     TEXT("text"),
     EMPTY("empty");
 
@@ -163,6 +168,44 @@ data class WeatherInfo(
     val fetchedAt: Long = 0L,
 )
 
+data class MediaInfo(
+    val playing: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
+    val art: String = "",
+    val canControl: Boolean = true,
+)
+
+data class PomodoroInfo(
+    val focusMin: Int = 25,
+    val breakMin: Int = 5,
+)
+
+data class PhotoItem(
+    val hash: String,
+    val w: Int = 0,
+    val h: Int = 0,
+)
+
+data class PhotoInfo(
+    val items: List<PhotoItem> = emptyList(),
+    val intervalSec: Int = 15,
+    val fit: String = "cover",
+    val shuffle: Boolean = false,
+    val error: String = "",
+)
+
+data class NotificationItem(
+    val id: String,
+    val title: String,
+    val body: String = "",
+    val source: String = "",
+    val level: String = "info",
+    val ts: Long = 0L,
+    val read: Boolean = false,
+)
+
 data class NightSchedule(
     val enabled: Boolean = false,
     val start: String = "23:00",
@@ -199,11 +242,18 @@ data class Widget(
     val bLabel: String = "",
     val bValue: String = "",
     val body: String = "",
+    val align: String = "",
+    val fontSize: String = "",
     val items: List<LayoutAction> = emptyList(),
     val density: String = "",
     val stats: List<StatTile> = emptyList(),
     val bars: List<CapacityBar> = emptyList(),
     val weather: WeatherInfo? = null,
+    val media: MediaInfo? = null,
+    val pomodoro: PomodoroInfo? = null,
+    val photo: PhotoInfo? = null,
+    val notifications: List<NotificationItem> = emptyList(),
+    val unreadCount: Int = 0,
     val series: List<Int> = emptyList(),
     val seriesB: List<Int> = emptyList(),
     val showSeconds: Boolean = false,
@@ -234,6 +284,7 @@ sealed interface ServerMessage {
         val ts: Long,
         val widgets: List<Widget>,
         val pages: List<MonitorPageData> = emptyList(),
+        val unreadNotifications: Int = 0,
     ) : ServerMessage
 
     data class Weather(val weather: WeatherInfo?) : ServerMessage

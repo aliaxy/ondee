@@ -819,26 +819,31 @@ class MetricsPageView(
         }
     }
 
-    private fun createCardView(w: Widget, hero: Boolean, dense: Boolean): View =
-        when (w.kind) {
-            WidgetKind.METRIC -> MetricCardView(context, compact || dense)
+    private fun createCardView(w: Widget, hero: Boolean, dense: Boolean): View {
+        val tight = compact || dense
+        return when (w.kind) {
+            WidgetKind.METRIC -> MetricCardView(context, tight)
             WidgetKind.RING -> RingCardView(context, compact, hero, dense)
             WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, dense)
             WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, dense)
-            WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || dense)
-            WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact || dense)
-            WidgetKind.HOST -> HostCardView(context, compact || dense)
-            WidgetKind.CLOCK -> ClockCardView(context, compact || dense, narrow = false)
-            WidgetKind.WEATHER -> WeatherCardView(context, compact || dense, wide = hero || !dense)
-            WidgetKind.VOLUME -> VolumeCardView(context, compact || dense, onVolumeOp = {})
-            WidgetKind.TEXT -> TextCardView(context, compact || dense)
-            WidgetKind.ACTION_GRID -> ActionGridCardView(context, compact || dense, onActionClick)
+            WidgetKind.STAT_PAIR -> StatPairCardView(context, tight)
+            WidgetKind.STATS_QUAD -> StatsQuadCardView(context, tight)
+            WidgetKind.HOST -> HostCardView(context, tight)
+            WidgetKind.CLOCK -> ClockCardView(context, tight, narrow = false)
+            WidgetKind.WEATHER -> WeatherCardView(context, tight, wide = hero || !dense)
+            WidgetKind.VOLUME -> VolumeCardView(context, tight, onVolumeOp = {})
+            WidgetKind.TEXT -> TextCardView(context, tight)
+            WidgetKind.ACTION_GRID -> ActionGridCardView(context, tight, onActionClick)
             WidgetKind.ACTION_TILE ->
-                CanvasActionTileCardView(context, compact || dense, false, onActionClick) { _, cb ->
-                    cb(null)
-                }
+                CanvasActionTileCardView(context, tight, false, onActionClick) { _, cb -> cb(null) }
+            WidgetKind.MEDIA -> CanvasMediaCardView(context, tight, false, {}) { _, cb -> cb(null) }
+            WidgetKind.POMODORO -> CanvasPomodoroCardView(context, tight, dense) {}
+            WidgetKind.NOTE -> CanvasNoteCardView(context, tight, short = false)
+            WidgetKind.PHOTO -> CanvasPhotoCardView(context, tight) { _, cb -> cb(null) }
+            WidgetKind.NOTIFICATION_CENTER -> CanvasNotificationCardView(context, tight, {}, {})
             WidgetKind.EMPTY -> EmptySlotView(context, compact)
         }
+    }
 
     private fun isHeroSlot(index: Int): Boolean =
         when (template) {

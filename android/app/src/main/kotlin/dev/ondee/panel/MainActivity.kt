@@ -35,6 +35,7 @@ import dev.ondee.panel.protocol.MonitorPageData
 import dev.ondee.panel.protocol.PageState
 import dev.ondee.panel.protocol.ServerMessage
 import dev.ondee.panel.protocol.Widget
+import dev.ondee.panel.protocol.WidgetKind
 import dev.ondee.panel.service.HostWakeService
 import dev.ondee.panel.service.ScreenWakeHelper
 import dev.ondee.panel.state.DisplayMode
@@ -71,6 +72,7 @@ class MainActivity : Activity() {
     private lateinit var sessionManager: HostSessionManager
     private lateinit var failoverProbe: FailoverProbeController
     private lateinit var nightController: NightScheduleController
+    private lateinit var canvasDispatcher: CanvasActionDispatcher
 
     private val stateMachine = PanelStateMachine()
     private var panelState = PanelState()
@@ -83,11 +85,13 @@ class MainActivity : Activity() {
     private var currentLauncherGrid: LauncherGrid? = null
     private var currentPages: List<PanelPage> = emptyList()
     private var lastPageTypes: List<String> = emptyList()
+    private var currentUnreadNotifications: Int = 0
 
     // UI views
     private lateinit var panelContainer: LinearLayout
     private lateinit var hostPillNameView: TextView
     private lateinit var hostPillDotView: View
+    private lateinit var unreadPillView: TextView
     private lateinit var pager: HorizontalPagerView
     private lateinit var pageIndicator: PageIndicatorView
     private lateinit var toastView: TextView
@@ -138,6 +142,39 @@ class MainActivity : Activity() {
         discoveryClient = UdpDiscoveryClient()
         iconCache = IconCache(this, apiClient)
         layoutSpec = computeCurrentLayoutSpec()
+        canvasDispatcher =
+            CanvasActionDispatcher(
+                context = this,
+                apiClient = apiClient,
+                iconCache = iconCache,
+                executor = actionExecutor,
+                mainHandler = mainHandler,
+                host =
+                    object : CanvasDispatchHost {
+                        override fun activeHost(): PairedHost? = hosts.firstOrNull {
+                            it.hostId == panelState.activeHostId
+                        }
+
+                        override fun showToast(message: String, isError: Boolean) =
+                            this@MainActivity.showToast(message, isError)
+
+                        override fun applyVolumeState(
+                            volume: Int,
+                            muted: Boolean,
+                            available: Boolean,
+                        ) {
+                            for (i in 0 until pager.childCount) {
+                                (pager.getChildAt(i) as? CanvasPageView)?.applyVolumeState(
+                                    volume,
+                                    muted,
+                                    available,
+                                )
+                            }
+                        }
+
+                        override fun onLocalTickNeedChanged() = rescheduleClockTicks()
+                    },
+            )
 
         sessionManager =
             HostSessionManager(
@@ -365,10 +402,21 @@ class MainActivity : Activity() {
                     ScreenWakeHelper.triggerHapticTick(this)
                     applyTransition(stateMachine.enterManualStandby(panelState, nowMs()))
                 },
+                onTapUnread = {
+                    val targetIdx = currentPages.indexOfFirst { page ->
+                        page is PanelPage.Canvas &&
+                            page.widgets.any { it.kind == WidgetKind.NOTIFICATION_CENTER }
+                    }
+                    if (targetIdx >= 0) {
+                        ScreenWakeHelper.triggerHapticTick(this)
+                        pager.setCurrentPage(targetIdx, smooth = true)
+                    }
+                },
             )
         pageIndicator = topHandles.pageIndicator
         hostPillDotView = topHandles.hostDot
         hostPillNameView = topHandles.hostName
+        unreadPillView = topHandles.unreadPill
         panelContainer.addView(
             topHandles.container,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 28f)),
@@ -394,6 +442,7 @@ class MainActivity : Activity() {
                     applyTransition(
                         stateMachine.onPanelPageChanged(panelState, pageState, nowMs(), pageId)
                     )
+                    updateUnreadPill()
                     rescheduleClockTicks()
                 }
             }
@@ -626,6 +675,7 @@ class MainActivity : Activity() {
             is ServerMessage.Frame -> {
                 currentWidgets = message.widgets
                 currentMonitorPages = message.pages
+                currentUnreadNotifications = message.unreadNotifications
                 renderPages()
             }
             is ServerMessage.Weather -> {
@@ -673,19 +723,7 @@ class MainActivity : Activity() {
             for (page in pages) {
                 when (page) {
                     is PanelPage.Canvas -> {
-                        val view =
-                            CanvasPageView(
-                                context = this,
-                                onActionClick = ::executeAction,
-                                onVolumeOp = ::executeVolumeOp,
-                                onRequestIcon = { hash, cb ->
-                                    if (activeHost != null) {
-                                        iconCache.loadIcon(activeHost, hash, cb)
-                                    } else {
-                                        cb(null)
-                                    }
-                                },
-                            )
+                        val view = CanvasPageView(context = this, callbacks = canvasDispatcher)
                         view.update(
                             widgets = page.widgets,
                             cols = page.cols,
@@ -696,7 +734,7 @@ class MainActivity : Activity() {
                         pager.addView(view)
                     }
                     is PanelPage.Metrics -> {
-                        val view = MetricsPageView(this, ::executeAction)
+                        val view = MetricsPageView(this, canvasDispatcher::onActionClick)
                         view.update(
                             widgets = page.widgets,
                             cols = layoutSpec.metricCols,
@@ -712,14 +750,8 @@ class MainActivity : Activity() {
                         val view =
                             LauncherPageView(
                                 context = this,
-                                onTapAction = ::executeAction,
-                                onRequestIcon = { hash, cb ->
-                                    if (activeHost != null) {
-                                        iconCache.loadIcon(activeHost, hash, cb)
-                                    } else {
-                                        cb(null)
-                                    }
-                                },
+                                onTapAction = canvasDispatcher::onActionClick,
+                                onRequestIcon = canvasDispatcher::onRequestIcon,
                             )
                         view.update(
                             page.actions,
@@ -775,72 +807,26 @@ class MainActivity : Activity() {
                 DisplayMode.PANEL,
             )
         applyTransition(stateMachine.onPanelPageChanged(panelState, pageState, nowMs(), pageId))
+        updateUnreadPill()
         rescheduleClockTicks()
     }
 
-    private fun executeAction(action: LayoutAction) {
-        ScreenWakeHelper.triggerHapticTick(this)
-        val targetHost = hosts.firstOrNull { it.hostId == panelState.activeHostId } ?: return
-        actionExecutor.execute {
-            try {
-                val resp = apiClient.execAction(targetHost, action.id)
-                mainHandler.post {
-                    if (resp.ok) {
-                        val msg =
-                            when (resp.mode) {
-                                "focused" -> getString(R.string.action_focused, action.label)
-                                "executed" -> getString(R.string.action_executed, action.label)
-                                else -> getString(R.string.action_launched, action.label)
-                            }
-                        showToast(msg, isError = false)
-                    } else {
-                        showToast(
-                            getString(R.string.action_failed, resp.error.ifEmpty { "error" }),
-                            isError = true,
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                mainHandler.post {
-                    showToast(
-                        getString(R.string.action_failed, e.message ?: "network"),
-                        isError = true,
-                    )
-                }
-            }
+    private fun updateUnreadPill() {
+        val activePage = currentPages.getOrNull(pager.currentPage)
+        val onNotifPage =
+            activePage is PanelPage.Canvas &&
+                activePage.widgets.any { it.kind == WidgetKind.NOTIFICATION_CENTER }
+        val hasNotifPage = currentPages.any {
+            it is PanelPage.Canvas &&
+                it.widgets.any { w -> w.kind == WidgetKind.NOTIFICATION_CENTER }
         }
-    }
-
-    private fun executeVolumeOp(op: String) {
-        ScreenWakeHelper.triggerHapticTick(this)
-        val targetHost = hosts.firstOrNull { it.hostId == panelState.activeHostId } ?: return
-        actionExecutor.execute {
-            try {
-                val resp = apiClient.controlVolume(targetHost, op)
-                mainHandler.post {
-                    if (resp.ok) {
-                        for (i in 0 until pager.childCount) {
-                            (pager.getChildAt(i) as? CanvasPageView)?.applyVolumeState(
-                                resp.volume,
-                                resp.muted,
-                                resp.available,
-                            )
-                        }
-                    } else {
-                        showToast(
-                            getString(R.string.action_failed, resp.error.ifEmpty { "volume" }),
-                            isError = true,
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                mainHandler.post {
-                    showToast(
-                        getString(R.string.action_failed, e.message ?: "network"),
-                        isError = true,
-                    )
-                }
-            }
+        if (currentUnreadNotifications > 0 && hasNotifPage && !onNotifPage) {
+            unreadPillView.text =
+                if (currentUnreadNotifications > 99) "99+"
+                else currentUnreadNotifications.toString()
+            unreadPillView.visibility = View.VISIBLE
+        } else {
+            unreadPillView.visibility = View.GONE
         }
     }
 

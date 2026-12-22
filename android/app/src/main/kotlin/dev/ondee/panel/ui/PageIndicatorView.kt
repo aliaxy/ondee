@@ -118,12 +118,14 @@ internal data class TopChromeHandles(
     val pageIndicator: PageIndicatorView,
     val hostDot: View,
     val hostName: TextView,
+    val unreadPill: TextView,
 )
 
 /**
- * Builds the single unified 28dp top chrome (host pill · page dots · standby pill). Placing all
- * chrome at the top avoids LX04's bottom 20dp (30px) SystemUI home-gesture strip with zero wasted
- * bottom clearance, while 20dp/22dp horizontal insets stay clear of the left/right edge strips.
+ * Builds the single unified 28dp top chrome (host pill · page dots · unread pill + standby pill).
+ * Placing all chrome at the top avoids LX04's bottom 20dp (30px) SystemUI home-gesture strip with
+ * zero wasted bottom clearance, while 20dp/22dp horizontal insets stay clear of the left/right edge
+ * strips.
  */
 internal fun createTopChrome(
     context: Context,
@@ -131,6 +133,7 @@ internal fun createTopChrome(
     onSelectPage: (Int) -> Unit,
     onTapHost: () -> Unit,
     onTapStandby: () -> Unit,
+    onTapUnread: () -> Unit = {},
 ): TopChromeHandles {
     val bar =
         FrameLayout(context).apply {
@@ -207,10 +210,41 @@ internal fun createTopChrome(
         ),
     )
 
+    val rightGroup =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+
+    val unreadPill =
+        TextView(context).apply {
+            visibility = View.GONE
+            setTextColor(0xFF0A0E14.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 10.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minWidth = OndeeTheme.dp(context, 22f)
+            background =
+                OndeeTheme.roundedCardDrawable(
+                    context,
+                    OndeeTheme.ACCENT_SKY,
+                    OndeeTheme.ACCENT_SKY,
+                    11f,
+                )
+            setPadding(OndeeTheme.dp(context, 7f), pillPadV, OndeeTheme.dp(context, 7f), pillPadV)
+            setOnClickListener { onTapUnread() }
+        }
+    rightGroup.addView(
+        unreadPill,
+        LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            rightMargin = OndeeTheme.dp(context, 6f)
+        },
+    )
+
     val standbyWrap =
         FrameLayout(context).apply {
             contentDescription = context.getString(R.string.standby_manual)
-            setPadding(OndeeTheme.dp(context, 14f), 0, 0, 0)
+            setPadding(OndeeTheme.dp(context, 4f), 0, 0, 0)
             setOnClickListener { onTapStandby() }
         }
     val standbyPill =
@@ -233,13 +267,17 @@ internal fun createTopChrome(
             Gravity.END or Gravity.CENTER_VERTICAL,
         ),
     )
-    bar.addView(
+    rightGroup.addView(
         standbyWrap,
+        LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT),
+    )
+    bar.addView(
+        rightGroup,
         FrameLayout.LayoutParams(
             LayoutParams.WRAP_CONTENT,
             LayoutParams.MATCH_PARENT,
             Gravity.END or Gravity.CENTER_VERTICAL,
         ),
     )
-    return TopChromeHandles(bar, indicator, dotView, nameView)
+    return TopChromeHandles(bar, indicator, dotView, nameView, unreadPill)
 }

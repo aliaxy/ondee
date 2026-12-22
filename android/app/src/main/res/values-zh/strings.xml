@@ -26,4 +26,16 @@
     <string name="wake_service_channel">待机主机探活</string>
     <string name="wake_service_title">ondee 待机监听</string>
     <string name="wake_service_text">正在等待已配对主机上线</string>
+    <string name="media_idle">暂无播放</string>
+    <string name="media_controls_ready">媒体控制就绪</string>
+    <string name="pomo_title">番茄钟</string>
+    <string name="pomo_focus">专注中</string>
+    <string name="pomo_break">休息中</string>
+    <string name="pomo_done">已完成</string>
+    <string name="photo_no_dir">请在桌面控制台配置照片目录</string>
+    <string name="photo_invalid_dir">照片目录不可用</string>
+    <string name="photo_empty">目录中暂无照片</string>
+    <string name="notify_title">通知中心</string>
+    <string name="notify_clear">清空</string>
+    <string name="notify_empty">暂无通知</string>
 </resources>

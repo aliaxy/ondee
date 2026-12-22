@@ -34,4 +34,16 @@
     <string name="wake_service_channel">Standby Host Monitor</string>
     <string name="wake_service_title">ondee standby monitor</string>
     <string name="wake_service_text">Waiting for paired host to come online</string>
+    <string name="media_idle">Nothing playing</string>
+    <string name="media_controls_ready">Media controls ready</string>
+    <string name="pomo_title">POMODORO</string>
+    <string name="pomo_focus">FOCUS</string>
+    <string name="pomo_break">BREAK</string>
+    <string name="pomo_done">DONE</string>
+    <string name="photo_no_dir">Set photo folder in desktop console</string>
+    <string name="photo_invalid_dir">Photo folder unavailable</string>
+    <string name="photo_empty">No photos found</string>
+    <string name="notify_title">NOTIFICATIONS</string>
+    <string name="notify_clear">Clear</string>
+    <string name="notify_empty">All caught up</string>
 </resources>

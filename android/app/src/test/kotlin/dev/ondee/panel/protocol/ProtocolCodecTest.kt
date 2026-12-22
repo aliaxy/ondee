@@ -317,4 +317,75 @@ class ProtocolCodecTest {
         assertEquals(WidgetKind.ACTION_TILE, p.widgets[1].kind)
         assertEquals("sys:lock_screen", p.widgets[1].items[0].icon)
     }
+
+    @Test
+    fun v060MediaPomodoroNotePhotoAndNotificationCodecs() {
+        val mediaCtrl = JSONObject(ProtocolCodec.encodeMediaControl("play_pause"))
+        assertEquals("play_pause", mediaCtrl.getString("op"))
+
+        val readOne = JSONObject(ProtocolCodec.encodeNotificationRead(id = "n-1", all = false))
+        assertEquals("n-1", readOne.getString("id"))
+        assertFalse(readOne.has("all"))
+
+        val readAll = JSONObject(ProtocolCodec.encodeNotificationRead(id = null, all = true))
+        assertTrue(readAll.getBoolean("all"))
+
+        val clearAll = JSONObject(ProtocolCodec.encodeNotificationClear(null))
+        assertFalse(clearAll.has("id"))
+
+        val clearOne = JSONObject(ProtocolCodec.encodeNotificationClear("n-2"))
+        assertEquals("n-2", clearOne.getString("id"))
+
+        val frame =
+            ProtocolCodec.decodeServerMessage(
+                """{
+                "type":"frame","rev":40,"ts":1736000000,"unread_notifications":2,"widgets":[],
+                "pages":[{
+                    "id":"desk","title":"Desk","template":"canvas","cols":12,"rows":4,
+                    "widgets":[
+                        {"id":"m1","kind":"media","x":0,"y":0,"w":6,"h":2,"label":"Midnight City","sub":"M83","available":true,"media":{"playing":true,"position_ms":95000,"duration_ms":243000,"updated_at_ms":1736000000000,"art":"abcdef012345","can_control":true}},
+                        {"id":"p1","kind":"pomodoro","x":6,"y":0,"w":3,"h":2,"label":"FOCUS","pomodoro":{"focus_min":25,"break_min":5}},
+                        {"id":"nt1","kind":"note","x":9,"y":0,"w":3,"h":2,"label":"TODO","body":"- [x] Ship\n- [ ] Test","align":"center","font_size":"lg"},
+                        {"id":"ph1","kind":"photo","x":0,"y":2,"w":6,"h":2,"photo":{"interval_sec":20,"fit":"contain","shuffle":true,"items":[{"hash":"0123456789ab","w":400,"h":300}]}},
+                        {"id":"nc1","kind":"notification_center","x":6,"y":2,"w":6,"h":2,"label":"INBOX","unread_count":2,"notifications":[{"id":"n-1","title":"Build OK","body":"All green","source":"ci","level":"ok","ts":1736000000,"read":false}]}
+                    ]
+                }]
+            }"""
+            ) as ServerMessage.Frame
+        assertEquals(2, frame.unreadNotifications)
+        val ws = frame.pages[0].widgets
+        assertEquals(5, ws.size)
+
+        assertEquals(WidgetKind.MEDIA, ws[0].kind)
+        assertEquals("Midnight City", ws[0].label)
+        assertEquals("M83", ws[0].sub)
+        assertTrue(ws[0].media!!.playing)
+        assertEquals("abcdef012345", ws[0].media!!.art)
+        assertEquals(243_000L, ws[0].media!!.durationMs)
+        assertEquals(95_000L, ws[0].media!!.positionMs)
+        assertTrue(ws[0].media!!.canControl)
+
+        assertEquals(WidgetKind.POMODORO, ws[1].kind)
+        assertEquals(25, ws[1].pomodoro!!.focusMin)
+        assertEquals(5, ws[1].pomodoro!!.breakMin)
+
+        assertEquals(WidgetKind.NOTE, ws[2].kind)
+        assertEquals("center", ws[2].align)
+        assertEquals("lg", ws[2].fontSize)
+        assertTrue(ws[2].body.contains("- [x] Ship"))
+
+        assertEquals(WidgetKind.PHOTO, ws[3].kind)
+        assertEquals(20, ws[3].photo!!.intervalSec)
+        assertEquals("contain", ws[3].photo!!.fit)
+        assertTrue(ws[3].photo!!.shuffle)
+        assertEquals(1, ws[3].photo!!.items.size)
+        assertEquals("0123456789ab", ws[3].photo!!.items[0].hash)
+
+        assertEquals(WidgetKind.NOTIFICATION_CENTER, ws[4].kind)
+        assertEquals(2, ws[4].unreadCount)
+        assertEquals(1, ws[4].notifications.size)
+        assertEquals("Build OK", ws[4].notifications[0].title)
+        assertEquals("ok", ws[4].notifications[0].level)
+        assertFalse(ws[4].notifications[0].read)
+    }
 }

@@ -1,0 +1,249 @@
+package dev.ondee.panel.ui
+
+import android.content.Context
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import dev.ondee.panel.R
+import dev.ondee.panel.protocol.Widget
+import dev.ondee.panel.service.ScreenWakeHelper
+
+/**
+ * Pure-local zero-traffic Pomodoro focus/break timer backed by [PomodoroStateStore] so active
+ * countdowns survive off-screen page dematerialization. Highlights gently on completion without
+ * audio interruption.
+ */
+class CanvasPomodoroCardView(
+    context: Context,
+    private val compact: Boolean,
+    private val narrow: Boolean,
+    private val onStateToggled: () -> Unit,
+) : LinearLayout(context), WidgetBindable {
+    private val titleView: TextView
+    private val phasePill: TextView
+    private val timeView: TextView
+    private val progressBar: MetricProgressBar
+    private val playDrawable = MediaIconDrawable("play", OndeeTheme.TEXT_PRIMARY)
+    private var cardId: String = ""
+    private var focusColor = DEFAULT_FOCUS_COLOR
+    private var breakColor = OndeeTheme.LEVEL_OK
+
+    val isRunning: Boolean
+        get() = cardId.isNotEmpty() && PomodoroStateStore.hasRunning(cardId)
+
+    init {
+        orientation = VERTICAL
+        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        val padH = OndeeTheme.dp(context, if (narrow) 8f else if (compact) 10f else 13f)
+        val padV = OndeeTheme.dp(context, if (compact) 7f else 10f)
+        setPadding(padH, padV, padH, padV)
+
+        val header =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        titleView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (narrow) 10f else if (compact) 11f else 12.5f,
+                )
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        phasePill =
+            TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (narrow) 9.5f else 10.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                val ph = OndeeTheme.dp(context, 6f)
+                val pv = OndeeTheme.dp(context, 1.5f)
+                setPadding(ph, pv, ph, pv)
+                isClickable = true
+                setOnClickListener {
+                    if (cardId.isNotEmpty()) {
+                        ScreenWakeHelper.triggerHapticTick(context)
+                        PomodoroStateStore.switchPhase(cardId)?.let(::renderSnapshot)
+                        onStateToggled()
+                    }
+                }
+            }
+        header.addView(titleView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(
+            phasePill,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        timeView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (narrow) 24f else if (compact) 32f else 38f,
+                )
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }
+        addView(timeView, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        progressBar = MetricProgressBar(context)
+        addView(
+            progressBar,
+            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 4.5f)).apply {
+                bottomMargin = OndeeTheme.dp(context, 6f)
+            },
+        )
+
+        val btnRow =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        val gap = OndeeTheme.dp(context, 6f)
+        val iconPx = OndeeTheme.dp(context, if (narrow) 14f else 16f)
+        val toggleBtn =
+            createBtn(context, playDrawable, iconPx) {
+                if (cardId.isNotEmpty()) {
+                    ScreenWakeHelper.triggerHapticTick(context)
+                    PomodoroStateStore.toggleRun(cardId)?.let(::renderSnapshot)
+                    onStateToggled()
+                }
+            }
+        val resetBtn =
+            createBtn(context, MediaIconDrawable("reset", OndeeTheme.TEXT_SECONDARY), iconPx) {
+                if (cardId.isNotEmpty()) {
+                    ScreenWakeHelper.triggerHapticTick(context)
+                    PomodoroStateStore.reset(cardId)?.let(::renderSnapshot)
+                    onStateToggled()
+                }
+            }
+        btnRow.addView(
+            toggleBtn,
+            LayoutParams(0, OndeeTheme.dp(context, if (compact) 28f else 34f), 2f),
+        )
+        btnRow.addView(
+            resetBtn,
+            LayoutParams(0, OndeeTheme.dp(context, if (compact) 28f else 34f), 1f).apply {
+                leftMargin = gap
+            },
+        )
+        addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun createBtn(
+        context: Context,
+        drawable: MediaIconDrawable,
+        iconPx: Int,
+        onClick: () -> Unit,
+    ): FrameLayout {
+        val normalBg = OndeeTheme.glassTileDrawable(context, null, pressed = false, radiusDp = 7f)
+        val pressedBg =
+            OndeeTheme.glassTileDrawable(context, focusColor, pressed = true, radiusDp = 7f)
+        val iv = ImageView(context).apply { setImageDrawable(drawable) }
+        return FrameLayout(context).apply {
+            background = normalBg
+            isClickable = true
+            addView(iv, FrameLayout.LayoutParams(iconPx, iconPx, Gravity.CENTER))
+            setOnClickListener { onClick() }
+            setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.background = pressedBg
+                        v.scaleX = 0.96f
+                        v.scaleY = 0.96f
+                    }
+                    MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.background = normalBg
+                        v.scaleX = 1f
+                        v.scaleY = 1f
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    override fun bind(widget: Widget) {
+        cardId = widget.id
+        focusColor = OndeeTheme.parseColorOrNull(widget.color) ?: DEFAULT_FOCUS_COLOR
+        val lbl = widget.label.ifEmpty { context.getString(R.string.pomo_title) }
+        if (titleView.text.toString() != lbl) titleView.text = lbl
+        val cfg = widget.pomodoro
+        val snap = PomodoroStateStore.configure(cardId, cfg?.focusMin ?: 25, cfg?.breakMin ?: 5)
+        renderSnapshot(snap)
+    }
+
+    fun tickPomodoro() {
+        if (cardId.isEmpty()) return
+        val (snap, justCompleted) = PomodoroStateStore.tick(cardId, SystemClock.elapsedRealtime())
+        if (snap != null) {
+            renderSnapshot(snap)
+        }
+        if (justCompleted) {
+            ScreenWakeHelper.triggerHapticTick(context)
+            onStateToggled()
+        }
+    }
+
+    private fun renderSnapshot(snap: PomodoroStateStore.Snapshot) {
+        val activeCol = if (snap.phase == PomodoroStateStore.Phase.FOCUS) focusColor else breakColor
+        val mins = snap.remainingSec / 60
+        val secs = snap.remainingSec % 60
+        val timeText = "%02d:%02d".format(mins, secs)
+        if (timeView.text.toString() != timeText) timeView.text = timeText
+        timeView.setTextColor(if (snap.completed) activeCol else OndeeTheme.TEXT_PRIMARY)
+
+        val pillText =
+            when {
+                snap.completed -> context.getString(R.string.pomo_done)
+                snap.phase == PomodoroStateStore.Phase.FOCUS ->
+                    context.getString(R.string.pomo_focus)
+                else -> context.getString(R.string.pomo_break)
+            }
+        if (phasePill.text.toString() != pillText) phasePill.text = pillText
+        phasePill.setTextColor(activeCol)
+        phasePill.background =
+            OndeeTheme.roundedCardDrawable(
+                context = context,
+                fillColor = OndeeTheme.blendColor(OndeeTheme.SURFACE_ELEVATED, activeCol, 0.22f),
+                strokeColor = OndeeTheme.blendColor(OndeeTheme.BORDER, activeCol, 0.45f),
+                radiusDp = 8f,
+                strokeWidthDp = 0.8f,
+            )
+
+        val elapsedRatio = 1f - (snap.remainingSec.toFloat() / snap.totalSec.toFloat())
+        progressBar.setProgress(if (snap.completed) 1f else elapsedRatio, activeCol)
+        playDrawable.setIcon(
+            if (snap.running) "pause" else "play",
+            if (snap.running) activeCol else OndeeTheme.TEXT_PRIMARY,
+        )
+
+        val borderCol = if (snap.completed) activeCol else OndeeTheme.BORDER
+        background =
+            OndeeTheme.roundedCardDrawable(
+                context = context,
+                fillColor = OndeeTheme.SURFACE,
+                strokeColor = borderCol,
+                radiusDp = if (compact) 9f else 11f,
+                strokeWidthDp = if (snap.completed) 1.5f else 1f,
+            )
+    }
+
+    companion object {
+        private const val DEFAULT_FOCUS_COLOR = 0xFFF43F5E.toInt()
+    }
+}
