@@ -54,3 +54,23 @@ func TestSharedPlatformHelpers(t *testing.T) {
 		t.Fatal("expected blank command to fail")
 	}
 }
+
+func TestSimplifyHardwareModel(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"Apple M3 Pro", "Apple M3 Pro"},
+		{"AMD Ryzen 7 7800X3D 8-Core Processor", "Ryzen 7 7800X3D"},
+		{"Intel(R) Core(TM) i7-13700K CPU @ 3.40GHz", "Core i7-13700K"},
+		{"NVIDIA GeForce RTX 4070 Ti SUPER", "RTX 4070 Ti SUPER"},
+		{"AMD Radeon(TM) RX 7800 XT", "Radeon RX 7800 XT"},
+		{"AMD Ryzen 5 5600G with Radeon Graphics", "Ryzen 5 5600G"},
+		{"  ", ""},
+	}
+	for _, tc := range cases {
+		if got := SimplifyHardwareModel(tc.in); got != tc.want {
+			t.Fatalf("SimplifyHardwareModel(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

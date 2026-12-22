@@ -2,9 +2,12 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
+
+var validHomePushIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 
 // Built-in safe system action targets supported by ActionKindSystem.
 const (
@@ -31,6 +34,8 @@ const (
 	HomeCardVolume    = "volume"
 	HomeCardActions   = "actions"
 	HomeCardMetric    = "metric"
+	HomeCardWeather   = "weather"
+	HomeCardPush      = "push"
 
 	maxHomeActionIDs = 4
 )
@@ -138,6 +143,9 @@ type HomeCard struct {
 	Title       string   `yaml:"title,omitempty" json:"title,omitempty"`
 	Color       string   `yaml:"color,omitempty" json:"color,omitempty"`
 	ShowSeconds bool     `yaml:"show_seconds,omitempty" json:"show_seconds,omitempty"`
+	Borderless  bool     `yaml:"borderless,omitempty" json:"borderless,omitempty"`
+	ShowWeather bool     `yaml:"show_weather,omitempty" json:"show_weather,omitempty"`
+	PushID      string   `yaml:"push_id,omitempty" json:"push_id,omitempty"`
 	Metric      string   `yaml:"metric,omitempty" json:"metric,omitempty"`
 	Style       string   `yaml:"style,omitempty" json:"style,omitempty"`
 	Fields      []string `yaml:"fields" json:"fields"`
@@ -185,6 +193,23 @@ func (h *HomeConfig) NeedsAudio() bool {
 		}
 	}
 	return false
+}
+
+// MountedPushIDs returns the set of push widget IDs explicitly mounted on an enabled Home page.
+func (h *HomeConfig) MountedPushIDs() map[string]struct{} {
+	if !h.IsEnabled() {
+		return nil
+	}
+	var out map[string]struct{}
+	for i := range h.Cards {
+		if h.Cards[i].Type == HomeCardPush && h.Cards[i].PushID != "" {
+			if out == nil {
+				out = make(map[string]struct{})
+			}
+			out[h.Cards[i].PushID] = struct{}{}
+		}
+	}
+	return out
 }
 
 // HasSystemActionID reports whether an enabled Home actions card references actionID (e.g. "sys:lock_screen").
@@ -330,6 +355,16 @@ func normalizeHomeCard(card *HomeCard, idx int) {
 	card.Style = strings.TrimSpace(card.Style)
 	card.Unit = strings.TrimSpace(card.Unit)
 	card.Target = strings.TrimSpace(card.Target)
+	card.PushID = strings.TrimSpace(card.PushID)
+
+	if card.Type != HomeCardClock {
+		card.ShowSeconds = false
+		card.Borderless = false
+		card.ShowWeather = false
+	}
+	if card.Type != HomeCardPush {
+		card.PushID = ""
+	}
 
 	switch card.Type {
 	case HomeCardMetric:
@@ -459,8 +494,16 @@ func validateHomeCardPayload(idx int, c *HomeCard) error {
 		if c.Metric == "" || !isValidMetricKey(c.Metric) {
 			return fmt.Errorf("%w: home.cards[%d] (%s) invalid metric %q", ErrInvalidConfig, idx, c.ID, c.Metric)
 		}
-		if c.Style != "" && c.Style != SlotStyleSparkline && c.Style != SlotStyleRing && c.Style != SlotStyleMetric && c.Style != SlotStyleStatPair {
+		if c.Style != "" && c.Style != SlotStyleSparkline && c.Style != SlotStyleRing && c.Style != SlotStyleMetric && c.Style != SlotStyleStatPair && c.Style != SlotStyleStorageRAM {
 			return fmt.Errorf("%w: home.cards[%d] (%s) invalid style %q", ErrInvalidConfig, idx, c.ID, c.Style)
+		}
+	case HomeCardPush:
+		if !validHomePushIDPattern.MatchString(c.PushID) {
+			return fmt.Errorf("%w: home.cards[%d] (%s) invalid push_id %q", ErrInvalidConfig, idx, c.ID, c.PushID)
+		}
+		switch c.PushID {
+		case MetricCPU, MetricGPU, MetricRAM, MetricNet:
+			return fmt.Errorf("%w: home.cards[%d] (%s) reserved push_id %q", ErrInvalidConfig, idx, c.ID, c.PushID)
 		}
 	case HomeCardStatsQuad:
 		if len(c.Metrics) == 0 || len(c.Metrics) > 4 {
@@ -488,7 +531,7 @@ func validateHomeCardPayload(idx int, c *HomeCard) error {
 
 func isValidHomeCardType(kind string) bool {
 	switch kind {
-	case HomeCardClock, HomeCardStatsQuad, HomeCardHost, HomeCardVolume, HomeCardActions, HomeCardMetric:
+	case HomeCardClock, HomeCardStatsQuad, HomeCardHost, HomeCardVolume, HomeCardActions, HomeCardMetric, HomeCardWeather, HomeCardPush:
 		return true
 	default:
 		return false

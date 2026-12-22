@@ -261,6 +261,126 @@ func TestHomeConfigAndSystemActions(t *testing.T) {
 	}
 }
 
+func TestV040ConfigWeatherStandbyStorageRAMAndPush(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Default()
+
+	// Fresh default monitor config places storage_ram in bottom-left slot (index 2).
+	if got := cfg.Monitor.Pages[0].Slots[2].Metric; got != MetricStorageRAM {
+		t.Fatalf("expected default slot[2] metric %q, got %q", MetricStorageRAM, got)
+	}
+
+	// Default weather is disabled (zero-cost) and standby defaults to minimal + 5% dim.
+	if cfg.Weather.Enabled || cfg.Weather.Unit != WeatherUnitC || cfg.Weather.IntervalMin != DefaultWeatherIntervalMin {
+		t.Fatalf("unexpected default weather config: %+v", cfg.Weather)
+	}
+	if cfg.Standby.Style != StandbyStyleMinimal || cfg.Standby.Night.Enabled || cfg.Standby.Night.BrightnessValue() != DefaultNightBrightness {
+		t.Fatalf("unexpected default standby config: %+v", cfg.Standby)
+	}
+
+	// Home with only clock + weather + push must NOT start hardware telemetry collectors.
+	enabled := true
+	nonTelHome := cfg.Clone()
+	nonTelHome.Home = HomeConfig{
+		Enabled: &enabled,
+		Cols:    HomeGridCols,
+		Rows:    HomeGridRows,
+		Cards: []HomeCard{
+			{ID: "c", Type: HomeCardClock, X: 0, Y: 0, W: 2, H: 2, Borderless: true, ShowWeather: true},
+			{ID: "w", Type: HomeCardWeather, X: 2, Y: 0, W: 1, H: 1},
+			{ID: "p", Type: HomeCardPush, X: 3, Y: 0, W: 1, H: 1, PushID: "ai_quota"},
+		},
+	}
+	nonTelHome.Normalize()
+	if err := nonTelHome.Validate(); err != nil {
+		t.Fatalf("valid v0.4.0 home failed: %v", err)
+	}
+	if nonTelHome.Home.NeedsTelemetry() {
+		t.Fatal("clock/weather/push-only home must NOT require hardware telemetry")
+	}
+	mounted := nonTelHome.Home.MountedPushIDs()
+	if _, ok := mounted["ai_quota"]; !ok || len(mounted) != 1 {
+		t.Fatalf("unexpected mounted push IDs: %+v", mounted)
+	}
+
+	// Home with embedded storage_ram metric card MUST require telemetry.
+	srHome := cfg.Clone()
+	srHome.Home.Cards = []HomeCard{
+		{ID: "sr", Type: HomeCardMetric, X: 0, Y: 0, W: 2, H: 1, Metric: MetricStorageRAM},
+	}
+	srHome.Normalize()
+	if err := srHome.Validate(); err != nil {
+		t.Fatalf("storage_ram home metric failed: %v", err)
+	}
+	if !srHome.Home.NeedsTelemetry() {
+		t.Fatal("home with storage_ram card must require hardware telemetry")
+	}
+
+	// Reserved or malformed push_id fails validation.
+	for _, badPush := range []string{"", "cpu", "gpu", "ram", "net", "bad id!"} {
+		bad := nonTelHome.Clone()
+		bad.Home.Cards[2].PushID = badPush
+		if err := bad.Validate(); err == nil {
+			t.Fatalf("expected push_id %q to fail validation", badPush)
+		}
+	}
+
+	// Night schedule validation: start == end rejected; explicit brightness 0 or 101 rejected; nil defaults to 5.
+	sameTime := cfg.Clone()
+	sameTime.Standby.Night.Start = "23:00"
+	sameTime.Standby.Night.End = "23:00"
+	if err := sameTime.Validate(); err == nil {
+		t.Fatal("expected start == end to fail validation")
+	}
+
+	zeroBright := 0
+	badZero := cfg.Clone()
+	badZero.Standby.Night.Brightness = &zeroBright
+	badZero.Normalize()
+	if err := badZero.Validate(); err == nil {
+		t.Fatal("expected explicit brightness 0 to fail validation")
+	}
+
+	overBright := 101
+	badOver := cfg.Clone()
+	badOver.Standby.Night.Brightness = &overBright
+	if err := badOver.Validate(); err == nil {
+		t.Fatal("expected brightness 101 to fail validation")
+	}
+
+	nilBright := cfg.Clone()
+	nilBright.Standby.Night.Brightness = nil
+	nilBright.Normalize()
+	if nilBright.Standby.Night.BrightnessValue() != DefaultNightBrightness {
+		t.Fatalf("expected nil brightness to normalize to %d, got %d", DefaultNightBrightness, nilBright.Standby.Night.BrightnessValue())
+	}
+
+	// Weather bounds validation & persistence roundtrip.
+	customBright := 8
+	valid := cfg.Clone()
+	valid.Weather = WeatherConfig{Enabled: true, City: "Shanghai", Lat: 31.23, Lon: 121.47, Unit: WeatherUnitC, IntervalMin: 30}
+	valid.Standby = StandbyConfig{
+		Style: StandbyStyleInfo,
+		Night: NightScheduleConfig{Enabled: true, Start: "23:00", End: "07:00", Mode: NightModeSleep, Brightness: &customBright},
+	}
+	if err := SaveAtomic(dir, &valid); err != nil {
+		t.Fatalf("SaveAtomic v0.4.0 config: %v", err)
+	}
+	reloaded, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load v0.4.0 config: %v", err)
+	}
+	if !Equal(&valid, &reloaded) {
+		t.Fatalf("roundtrip mismatch:\ngot  %+v\nwant %+v", reloaded, valid)
+	}
+
+	badWeather := valid.Clone()
+	badWeather.Weather.IntervalMin = 5
+	if err := badWeather.Validate(); err == nil {
+		t.Fatal("expected weather.interval_min < 15 to fail validation")
+	}
+}
+
 func TestStateStoreAuthAndRevoke(t *testing.T) {
 	dir := t.TempDir()
 	store, err := LoadOrCreateState(dir)

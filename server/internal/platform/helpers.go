@@ -94,3 +94,42 @@ func slugifyAppID(label string) string {
 	}
 	return out
 }
+
+// SimplifyHardwareModel trims noisy vendor trademarks and boilerplate from CPU/GPU
+// model names so they fit cleanly on compact 533x320 dp desk displays.
+func SimplifyHardwareModel(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	for _, token := range []string{"(R)", "(TM)", "(C)", "®", "™"} {
+		s = strings.ReplaceAll(s, token, "")
+	}
+	s = strings.Join(strings.Fields(s), " ")
+
+	if idx := strings.Index(s, " @ "); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	if idx := strings.Index(strings.ToLower(s), " with radeon"); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	for _, suffix := range []string{" CPU", " Processor"} {
+		if trimmed, ok := strings.CutSuffix(s, suffix); ok {
+			s = strings.TrimSpace(trimmed)
+		}
+	}
+	// Trim trailing "<N>-Core" (e.g. "AMD Ryzen 7 7800X3D 8-Core").
+	if fields := strings.Fields(s); len(fields) >= 2 && strings.HasSuffix(strings.ToLower(fields[len(fields)-1]), "-core") {
+		s = strings.Join(fields[:len(fields)-1], " ")
+	}
+	for _, prefix := range []string{"NVIDIA GeForce ", "NVIDIA ", "AMD ", "Intel "} {
+		if len(s) > len(prefix) && strings.HasPrefix(s, prefix) {
+			rest := strings.TrimSpace(s[len(prefix):])
+			if rest != "" {
+				s = rest
+				break
+			}
+		}
+	}
+	return strings.TrimSpace(s)
+}

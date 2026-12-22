@@ -88,15 +88,21 @@ type darwinCollector struct {
 	cfDictGetVal  func(dict uintptr, key uintptr) uintptr
 	cfNumGetVal   func(number uintptr, theType int32, valuePtr unsafe.Pointer) bool
 	cfBoolGetVal  func(boolean uintptr) bool
+	cfStrGetCStr  func(str uintptr, buf unsafe.Pointer, bufSize int64, encoding uint32) bool
+	cfDataGetLen  func(data uintptr) int64
+	cfDataGetByte func(data uintptr, loc int64, length int64, buf unsafe.Pointer)
 	cfGetTypeID   func(cf uintptr) uintptr
 	cfDictTypeID  uintptr
 	cfNumTypeID   uintptr
 	cfBoolTypeID  uintptr
+	cfStrTypeID   uintptr
+	cfDataTypeID  uintptr
 	cfRelease     func(cf uintptr)
 	cfKeyPerfStat uintptr
 	cfKeyDevUtil  uintptr
 	cfKeyRendUtil uintptr
 	cfKeyInUseMem uintptr
+	cfKeyModel    uintptr
 
 	cfKeyDiskStats     uintptr
 	cfKeyBytesRead     uintptr
@@ -108,6 +114,8 @@ type darwinCollector struct {
 	cfKeyBatExternal   uintptr
 
 	mu            sync.Mutex
+	cpuModel      string
+	gpuModel      string
 	hasCPU        bool
 	prevCPU       [4]uint32
 	hasNet        bool
@@ -152,6 +160,9 @@ func newDarwinCollector(logger *slog.Logger) (*darwinCollector, error) {
 		return nil, fmt.Errorf("sysctl hw.memsize: %w", err)
 	}
 	c.totalRAMBytes = totalRAM
+	if brand, err := unix.Sysctl("machdep.cpu.brand_string"); err == nil {
+		c.cpuModel = SimplifyHardwareModel(brand)
+	}
 
 	c.initIOKit()
 	return c, nil
@@ -174,6 +185,8 @@ func (c *darwinCollector) initIOKit() {
 		cfDictGetTypeID func() uintptr
 		cfNumGetTypeID  func() uintptr
 		cfBoolGetTypeID func() uintptr
+		cfStrGetTypeID  func() uintptr
+		cfDataGetTypeID func() uintptr
 	)
 	purego.RegisterLibFunc(&c.ioMatching, ioKit, "IOServiceMatching")
 	purego.RegisterLibFunc(&c.ioGetSvcs, ioKit, "IOServiceGetMatchingServices")
@@ -185,19 +198,27 @@ func (c *darwinCollector) initIOKit() {
 	purego.RegisterLibFunc(&c.cfDictGetVal, cf, "CFDictionaryGetValue")
 	purego.RegisterLibFunc(&c.cfNumGetVal, cf, "CFNumberGetValue")
 	purego.RegisterLibFunc(&c.cfBoolGetVal, cf, "CFBooleanGetValue")
+	purego.RegisterLibFunc(&c.cfStrGetCStr, cf, "CFStringGetCString")
+	purego.RegisterLibFunc(&c.cfDataGetLen, cf, "CFDataGetLength")
+	purego.RegisterLibFunc(&c.cfDataGetByte, cf, "CFDataGetBytes")
 	purego.RegisterLibFunc(&c.cfGetTypeID, cf, "CFGetTypeID")
 	purego.RegisterLibFunc(&cfDictGetTypeID, cf, "CFDictionaryGetTypeID")
 	purego.RegisterLibFunc(&cfNumGetTypeID, cf, "CFNumberGetTypeID")
 	purego.RegisterLibFunc(&cfBoolGetTypeID, cf, "CFBooleanGetTypeID")
+	purego.RegisterLibFunc(&cfStrGetTypeID, cf, "CFStringGetTypeID")
+	purego.RegisterLibFunc(&cfDataGetTypeID, cf, "CFDataGetTypeID")
 	purego.RegisterLibFunc(&c.cfRelease, cf, "CFRelease")
 
 	c.cfDictTypeID = cfDictGetTypeID()
 	c.cfNumTypeID = cfNumGetTypeID()
 	c.cfBoolTypeID = cfBoolGetTypeID()
+	c.cfStrTypeID = cfStrGetTypeID()
+	c.cfDataTypeID = cfDataGetTypeID()
 	c.cfKeyPerfStat = cfStrCreate(0, "PerformanceStatistics", cfStringEncodingUTF8)
 	c.cfKeyDevUtil = cfStrCreate(0, "Device Utilization %", cfStringEncodingUTF8)
 	c.cfKeyRendUtil = cfStrCreate(0, "Renderer Utilization %", cfStringEncodingUTF8)
 	c.cfKeyInUseMem = cfStrCreate(0, "In use system memory", cfStringEncodingUTF8)
+	c.cfKeyModel = cfStrCreate(0, "model", cfStringEncodingUTF8)
 
 	c.cfKeyDiskStats = cfStrCreate(0, "Statistics", cfStringEncodingUTF8)
 	c.cfKeyBytesRead = cfStrCreate(0, "Bytes (Read)", cfStringEncodingUTF8)
@@ -260,6 +281,7 @@ func (c *darwinCollector) Collect(ctx context.Context) (Snapshot, error) {
 	defer c.mu.Unlock()
 
 	var snap Snapshot
+	snap.CPUModel = c.cpuModel
 
 	cpuPct, err := c.readCPULocked()
 	if err != nil {
@@ -281,13 +303,17 @@ func (c *darwinCollector) Collect(ctx context.Context) (Snapshot, error) {
 		snap.NetTxBytesPS = txPS
 	}
 
-	if gpuPct, vramUsedGB, ok := c.readGPU(); ok {
+	if gpuPct, vramUsedGB, model, ok := c.readGPU(c.gpuModel == ""); ok {
 		c.lastGPUAvail = true
+		if c.gpuModel == "" && model != "" {
+			c.gpuModel = SimplifyHardwareModel(model)
+		}
 		snap.GPUPercent = &gpuPct
 		if vramUsedGB > 0 {
 			snap.VRAMUsedGB = &vramUsedGB
 		}
 	}
+	snap.GPUModel = c.gpuModel
 
 	if readPS, writePS, ok := c.readDiskIOLocked(); ok {
 		c.lastDiskIOOK = true
@@ -465,17 +491,17 @@ func (c *darwinCollector) readNetTotalsLocked() (rxBytes, txBytes uint64, err er
 	return rxBytes, txBytes, nil
 }
 
-func (c *darwinCollector) readGPU() (utilPct, vramUsedGB float64, ok bool) {
+func (c *darwinCollector) readGPU(wantModel bool) (utilPct, vramUsedGB float64, model string, ok bool) {
 	if !c.iokitReady {
-		return 0, 0, false
+		return 0, 0, "", false
 	}
 	matching := c.ioMatching("IOAccelerator")
 	if matching == 0 {
-		return 0, 0, false
+		return 0, 0, "", false
 	}
 	var iter uint32
 	if kr := c.ioGetSvcs(0, matching, &iter); kr != kernSuccess || iter == 0 {
-		return 0, 0, false
+		return 0, 0, "", false
 	}
 	defer c.ioRelease(iter)
 
@@ -485,12 +511,13 @@ func (c *darwinCollector) readGPU() (utilPct, vramUsedGB float64, ok bool) {
 			break
 		}
 		prop := c.ioCreateP(entry, c.cfKeyPerfStat, 0, 0)
-		c.ioRelease(entry)
 		if prop == 0 {
+			c.ioRelease(entry)
 			continue
 		}
 		if c.cfGetTypeID(prop) != c.cfDictTypeID {
 			c.cfRelease(prop)
+			c.ioRelease(entry)
 			continue
 		}
 
@@ -502,14 +529,56 @@ func (c *darwinCollector) readGPU() (utilPct, vramUsedGB float64, ok bool) {
 		c.cfRelease(prop)
 
 		if hasUtil {
+			if wantModel && c.cfKeyModel != 0 {
+				model = c.readEntryString(entry, c.cfKeyModel)
+			}
+			c.ioRelease(entry)
 			var used float64
 			if hasMem && memBytes > 0 {
 				used = float64(memBytes) / bytesPerGiB
 			}
-			return clampPercent(float64(val)), used, true
+			return clampPercent(float64(val)), used, model, true
+		}
+		c.ioRelease(entry)
+	}
+	return 0, 0, "", false
+}
+
+func (c *darwinCollector) readEntryString(entry uint32, key uintptr) string {
+	prop := c.ioCreateP(entry, key, 0, 0)
+	if prop == 0 {
+		return ""
+	}
+	defer c.cfRelease(prop)
+
+	switch c.cfGetTypeID(prop) {
+	case c.cfStrTypeID:
+		var buf [128]byte
+		if c.cfStrGetCStr(prop, unsafe.Pointer(&buf[0]), int64(len(buf)), cfStringEncodingUTF8) {
+			return cStringFromBytes(buf[:])
+		}
+	case c.cfDataTypeID:
+		n := c.cfDataGetLen(prop)
+		if n <= 0 {
+			return ""
+		}
+		if n > 128 {
+			n = 128
+		}
+		var buf [128]byte
+		c.cfDataGetByte(prop, 0, n, unsafe.Pointer(&buf[0]))
+		return cStringFromBytes(buf[:n])
+	}
+	return ""
+}
+
+func cStringFromBytes(b []byte) string {
+	for i, ch := range b {
+		if ch == 0 {
+			return strings.TrimSpace(string(b[:i]))
 		}
 	}
-	return 0, 0, false
+	return strings.TrimSpace(string(b))
 }
 
 func (c *darwinCollector) readCFInt64(dict, key uintptr) (int64, bool) {

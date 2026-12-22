@@ -30,6 +30,8 @@ const (
 	WidgetKindHost       = "host"
 	WidgetKindVolume     = "volume"
 	WidgetKindClock      = "clock"
+	WidgetKindStorageRAM = "storage_ram"
+	WidgetKindWeather    = "weather"
 	WidgetKindActionGrid = "action_grid"
 	WidgetKindText       = "text"
 	WidgetKindEmpty      = "empty"
@@ -172,13 +174,59 @@ type LauncherGrid struct {
 	Rows int `json:"rows"`
 }
 
-// LayoutMessage sends host metadata, optional launcher grid sizing, and configured actions.
+// NightSchedule carries panel night dimming/sleep rules synchronized via LayoutMessage.
+type NightSchedule struct {
+	Enabled    bool   `json:"enabled"`
+	Start      string `json:"start"`
+	End        string `json:"end"`
+	Mode       string `json:"mode"`
+	Brightness int    `json:"brightness"`
+}
+
+// StandbySettings carries synced fullscreen standby clock style and night schedule rules.
+type StandbySettings struct {
+	Style string        `json:"style"`
+	Night NightSchedule `json:"night"`
+}
+
+// WeatherInfo holds one fetched weather snapshot pushed to clients and cached per host_id.
+type WeatherInfo struct {
+	Temp      float64 `json:"temp"`
+	Unit      string  `json:"unit"`
+	Code      int     `json:"code"`
+	Icon      string  `json:"icon"`
+	Condition string  `json:"condition"`
+	Hi        float64 `json:"hi"`
+	Lo        float64 `json:"lo"`
+	FeelsLike float64 `json:"feels_like"`
+	City      string  `json:"city,omitempty"`
+	FetchedAt int64   `json:"fetched_at"`
+}
+
+// WeatherMessage delivers updated host weather over WebSocket without requiring telemetry frames.
+type WeatherMessage struct {
+	Type    string       `json:"type"`
+	Weather *WeatherInfo `json:"weather,omitempty"`
+}
+
+// CapacityBar represents one horizontal capacity bar inside a storage_ram composite widget.
+type CapacityBar struct {
+	Label    string  `json:"label"`
+	Value    string  `json:"value"`
+	Progress float64 `json:"progress"`
+	Level    string  `json:"level,omitempty"`
+	Color    string  `json:"color,omitempty"`
+	Group    string  `json:"group,omitempty"`
+}
+
+// LayoutMessage sends host metadata, optional launcher grid sizing, standby settings, and configured actions.
 type LayoutMessage struct {
-	Type     string         `json:"type"`
-	Rev      uint64         `json:"rev"`
-	Host     HostInfo       `json:"host"`
-	Launcher *LauncherGrid  `json:"launcher,omitempty"`
-	Actions  []LayoutAction `json:"actions"`
+	Type     string           `json:"type"`
+	Rev      uint64           `json:"rev"`
+	Host     HostInfo         `json:"host"`
+	Launcher *LauncherGrid    `json:"launcher,omitempty"`
+	Standby  *StandbySettings `json:"standby,omitempty"`
+	Actions  []LayoutAction   `json:"actions"`
 }
 
 // MonitorPageFrame describes one template-arranged page in a FrameMessage.
@@ -217,12 +265,16 @@ type Widget struct {
 	W           int            `json:"w,omitempty"`
 	H           int            `json:"h,omitempty"`
 	Label       string         `json:"label,omitempty"`
+	Meta        string         `json:"meta,omitempty"`
+	Badge       string         `json:"badge,omitempty"`
 	Value       string         `json:"value,omitempty"`
 	Unit        string         `json:"unit,omitempty"`
 	Sub         string         `json:"sub,omitempty"`
 	Progress    *float64       `json:"progress,omitempty"`
 	Level       string         `json:"level,omitempty"`
 	Color       string         `json:"color,omitempty"`
+	ColorB      string         `json:"color_b,omitempty"`
+	Borderless  bool           `json:"borderless,omitempty"`
 	ALabel      string         `json:"a_label,omitempty"`
 	AValue      string         `json:"a_value,omitempty"`
 	BLabel      string         `json:"b_label,omitempty"`
@@ -230,6 +282,8 @@ type Widget struct {
 	Body        string         `json:"body,omitempty"`
 	Items       []LayoutAction `json:"items,omitempty"`
 	Stats       []StatTile     `json:"stats,omitempty"`
+	Bars        []CapacityBar  `json:"bars,omitempty"`
+	Weather     *WeatherInfo   `json:"weather,omitempty"`
 	Series      []int          `json:"series,omitempty"`
 	SeriesB     []int          `json:"series_b,omitempty"`
 	ShowSeconds bool           `json:"show_seconds,omitempty"`
@@ -242,7 +296,7 @@ func (w *Widget) Validate() error {
 	if strings.TrimSpace(w.ID) == "" {
 		return fmt.Errorf("%w: missing id", ErrInvalidWidget)
 	}
-	if w.Kind == WidgetKindEmpty || w.Kind == WidgetKindClock {
+	if w.Kind == WidgetKindEmpty || w.Kind == WidgetKindClock || w.Kind == WidgetKindWeather {
 		return nil
 	}
 	if w.Kind != WidgetKindStatsQuad && w.Kind != WidgetKindActionGrid && strings.TrimSpace(w.Label) == "" {
@@ -283,6 +337,19 @@ func (w *Widget) Validate() error {
 	case WidgetKindStatsQuad:
 		if len(w.Stats) == 0 || len(w.Stats) > 4 {
 			return fmt.Errorf("%w: stats_quad requires 1..4 stats", ErrInvalidWidget)
+		}
+	case WidgetKindStorageRAM:
+		if len(w.Bars) == 0 {
+			return fmt.Errorf("%w: storage_ram requires at least one bar", ErrInvalidWidget)
+		}
+		for i := range w.Bars {
+			b := &w.Bars[i]
+			if b.Progress < 0 || b.Progress > 1 {
+				return fmt.Errorf("%w: storage_ram bar[%d] progress out of [0, 1]", ErrInvalidWidget, i)
+			}
+			if b.Level != "" && b.Level != LevelOK && b.Level != LevelWarn && b.Level != LevelCrit {
+				return fmt.Errorf("%w: storage_ram bar[%d] invalid level %q", ErrInvalidWidget, i, b.Level)
+			}
 		}
 	case WidgetKindActionGrid:
 		if len(w.Items) == 0 {

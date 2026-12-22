@@ -398,6 +398,7 @@ func extractLHMGPU(node *lhmNode) lhmGPUCandidate {
 	img := strings.ToLower(node.ImageURL)
 	name := strings.ToLower(node.Text)
 	cand := lhmGPUCandidate{
+		reading: GPUReading{Model: strings.TrimSpace(node.Text)},
 		isDiscrete: strings.Contains(img, "nvidia.png") ||
 			strings.Contains(img, "ati.png") ||
 			strings.Contains(img, "amd.png") ||

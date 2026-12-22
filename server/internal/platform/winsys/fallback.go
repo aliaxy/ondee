@@ -7,6 +7,7 @@ import (
 
 // GPUReading holds optional GPU telemetry fields sampled from one provider.
 type GPUReading struct {
+	Model       string
 	UtilPct     *float64
 	TempC       *float64
 	ClockMHz    *float64
@@ -163,7 +164,7 @@ func (f *FallbackChain) Sample(ctx context.Context) TelemetryResult {
 }
 
 func copyGPUReading(g *GPUReading) GPUReading {
-	var out GPUReading
+	out := GPUReading{Model: g.Model}
 	if g.UtilPct != nil {
 		v := clampPercent(*g.UtilPct)
 		out.UtilPct = &v

@@ -57,3 +57,45 @@ func TestWidgetValidateV030Primitives(t *testing.T) {
 		}
 	}
 }
+
+func TestWidgetValidateV040Primitives(t *testing.T) {
+	valid := []Widget{
+		{
+			ID: "sr1", Kind: WidgetKindStorageRAM, Label: "RAM & DISK", Meta: "UP 5h 12m",
+			Bars: []CapacityBar{
+				{Label: "RAM", Value: "14.2/32G", Progress: 0.44, Level: LevelOK, Color: "#A78BFA", Group: "mem"},
+				{Label: "C:", Value: "68%", Progress: 0.68, Level: LevelOK, Color: "#94A3B8", Group: "disk"},
+			},
+		},
+		{
+			ID: "w1", Kind: WidgetKindWeather,
+			Weather: &WeatherInfo{
+				Temp: 22.5, Unit: "c", Code: 0, Icon: "sun", Condition: "Clear",
+				Hi: 26, Lo: 17, FeelsLike: 23, City: "Shanghai", FetchedAt: 1735000000,
+			},
+		},
+		{ID: "w_wait", Kind: WidgetKindWeather},
+	}
+	for _, w := range valid {
+		if err := w.Validate(); err != nil {
+			t.Fatalf("expected v0.4.0 widget %+v to validate, got %v", w, err)
+		}
+	}
+
+	invalid := []Widget{
+		{ID: "sr_empty", Kind: WidgetKindStorageRAM, Label: "RAM & DISK"},
+		{
+			ID: "sr_bad_prog", Kind: WidgetKindStorageRAM, Label: "RAM & DISK",
+			Bars: []CapacityBar{{Label: "RAM", Value: "120%", Progress: 1.2}},
+		},
+		{
+			ID: "sr_bad_lvl", Kind: WidgetKindStorageRAM, Label: "RAM & DISK",
+			Bars: []CapacityBar{{Label: "RAM", Value: "50%", Progress: 0.5, Level: "panic"}},
+		},
+	}
+	for _, w := range invalid {
+		if err := w.Validate(); err == nil {
+			t.Fatalf("expected invalid v0.4.0 widget %+v to fail validation", w)
+		}
+	}
+}

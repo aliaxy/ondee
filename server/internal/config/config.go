@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -38,6 +39,30 @@ const (
 	minIntervalMS   = 250
 	maxIntervalMS   = 10000
 	maxMonitorPages = 6
+
+	minWeatherIntervalMin = 15
+	maxWeatherIntervalMin = 60
+	minNightBrightness    = 1
+	maxNightBrightness    = 100
+)
+
+// Weather unit and polling interval defaults.
+const (
+	WeatherUnitC              = "c"
+	WeatherUnitF              = "f"
+	DefaultWeatherIntervalMin = 20
+)
+
+// Standby clock style and night schedule defaults.
+const (
+	StandbyStyleMinimal    = "minimal"
+	StandbyStyleFlip       = "flip"
+	StandbyStyleInfo       = "info"
+	NightModeDim           = "dim"
+	NightModeSleep         = "sleep"
+	DefaultNightStart      = "23:00"
+	DefaultNightEnd        = "07:00"
+	DefaultNightBrightness = 5
 )
 
 // Action kinds supported by desktop launchers.
@@ -51,27 +76,29 @@ const (
 
 // Monitor metric identifiers supported in MonitorSlot.Metric.
 const (
-	MetricEmpty     = ""
-	MetricCPU       = "cpu"
-	MetricGPU       = "gpu"
-	MetricRAM       = "ram"
-	MetricNet       = "net"
-	MetricDisk      = "disk"
-	MetricBattery   = "battery"
-	MetricUptime    = "uptime"
-	MetricDiskIO    = "disk_io"    // legacy alias normalized to disk + fields:["io"]
-	MetricDiskSpace = "disk_space" // legacy alias normalized to disk + fields:["space"]
-	MetricPing      = "ping"       // legacy alias normalized to net + fields:["ping"]
-	MetricPowerFan  = "power_fan"  // legacy compatibility
-	MetricTemps     = "temps"      // legacy compatibility
+	MetricEmpty      = ""
+	MetricCPU        = "cpu"
+	MetricGPU        = "gpu"
+	MetricRAM        = "ram"
+	MetricStorageRAM = "storage_ram"
+	MetricNet        = "net"
+	MetricDisk       = "disk"
+	MetricBattery    = "battery"
+	MetricUptime     = "uptime"
+	MetricDiskIO     = "disk_io"    // legacy alias normalized to disk + fields:["io"]
+	MetricDiskSpace  = "disk_space" // legacy alias normalized to disk + fields:["space"]
+	MetricPing       = "ping"       // legacy alias normalized to net + fields:["ping"]
+	MetricPowerFan   = "power_fan"  // legacy compatibility
+	MetricTemps      = "temps"      // legacy compatibility
 )
 
 // Monitor card visual styles supported in MonitorSlot.Style.
 const (
-	SlotStyleSparkline = "sparkline"
-	SlotStyleRing      = "ring"
-	SlotStyleMetric    = "metric"
-	SlotStyleStatPair  = "stat_pair"
+	SlotStyleSparkline  = "sparkline"
+	SlotStyleRing       = "ring"
+	SlotStyleMetric     = "metric"
+	SlotStyleStatPair   = "stat_pair"
+	SlotStyleStorageRAM = "storage_ram"
 )
 
 // LauncherGridConfig configures the panel launcher grid dimensions (cols x rows).
@@ -145,6 +172,41 @@ type UIConfig struct {
 	Theme string `yaml:"theme,omitempty" json:"theme,omitempty"`
 }
 
+// WeatherConfig configures the optional keyless Open-Meteo weather fetcher.
+// When Enabled is false, zero goroutines and zero network requests are made.
+type WeatherConfig struct {
+	Enabled     bool    `yaml:"enabled" json:"enabled"`
+	City        string  `yaml:"city,omitempty" json:"city,omitempty"`
+	Lat         float64 `yaml:"lat,omitempty" json:"lat,omitempty"`
+	Lon         float64 `yaml:"lon,omitempty" json:"lon,omitempty"`
+	Unit        string  `yaml:"unit,omitempty" json:"unit,omitempty"`
+	IntervalMin int     `yaml:"interval_min,omitempty" json:"interval_min,omitempty"`
+}
+
+// NightScheduleConfig configures scheduled night-time dimming or auto-sleep on panels.
+// Brightness uses *int so omitted JSON/YAML defaults to 5 while explicit 0 fails validation.
+type NightScheduleConfig struct {
+	Enabled    bool   `yaml:"enabled" json:"enabled"`
+	Start      string `yaml:"start,omitempty" json:"start,omitempty"`
+	End        string `yaml:"end,omitempty" json:"end,omitempty"`
+	Mode       string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Brightness *int   `yaml:"brightness,omitempty" json:"brightness,omitempty"`
+}
+
+// BrightnessValue returns the configured brightness percentage (1..100) or DefaultNightBrightness.
+func (n *NightScheduleConfig) BrightnessValue() int {
+	if n == nil || n.Brightness == nil {
+		return DefaultNightBrightness
+	}
+	return *n.Brightness
+}
+
+// StandbyConfig configures synced fullscreen standby clock style and night schedule rules.
+type StandbyConfig struct {
+	Style string              `yaml:"style,omitempty" json:"style,omitempty"`
+	Night NightScheduleConfig `yaml:"night,omitempty" json:"night"`
+}
+
 // WindowsConfig holds optional Windows-specific telemetry settings.
 type WindowsConfig struct {
 	LHMURL string `yaml:"lhm_url,omitempty" json:"lhm_url,omitempty"`
@@ -163,6 +225,8 @@ type Config struct {
 	Monitor    MonitorConfig      `yaml:"monitor,omitempty" json:"monitor"`
 	Launcher   LauncherGridConfig `yaml:"launcher,omitempty" json:"launcher"`
 	Actions    []Action           `yaml:"actions" json:"actions"`
+	Weather    WeatherConfig      `yaml:"weather,omitempty" json:"weather"`
+	Standby    StandbyConfig      `yaml:"standby,omitempty" json:"standby"`
 	UI         UIConfig           `yaml:"ui,omitempty" json:"ui"`
 	Windows    WindowsConfig      `yaml:"windows,omitempty" json:"windows,omitzero"`
 }
@@ -183,7 +247,8 @@ func TemplateSlotCount(tmpl string) int {
 	}
 }
 
-// DefaultMonitorConfig returns the built-in single-page 2x2 sparkline overview.
+// DefaultMonitorConfig returns the built-in single-page 2x2 overview with the
+// composite storage_ram capacity card in the bottom-left slot for fresh installs.
 func DefaultMonitorConfig() MonitorConfig {
 	return MonitorConfig{
 		Pages: []MonitorPage{
@@ -194,10 +259,34 @@ func DefaultMonitorConfig() MonitorConfig {
 				Slots: []MonitorSlot{
 					{Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "power"}},
 					{Metric: MetricGPU, Style: SlotStyleSparkline, Fields: []string{"temp", "vram", "power"}},
-					{Metric: MetricRAM, Style: SlotStyleSparkline, Fields: []string{"used_total"}, Unit: "gb"},
+					{Metric: MetricStorageRAM, Style: SlotStyleStorageRAM, Fields: []string{"uptime", "vram", "disks"}},
 					{Metric: MetricNet, Style: SlotStyleSparkline, Fields: []string{"ping"}, Unit: "bytes"},
 				},
 			},
+		},
+	}
+}
+
+// DefaultWeatherConfig returns the disabled zero-cost weather defaults.
+func DefaultWeatherConfig() WeatherConfig {
+	return WeatherConfig{
+		Enabled:     false,
+		Unit:        WeatherUnitC,
+		IntervalMin: DefaultWeatherIntervalMin,
+	}
+}
+
+// DefaultStandbyConfig returns the default minimal standby style and disabled night schedule.
+func DefaultStandbyConfig() StandbyConfig {
+	b := DefaultNightBrightness
+	return StandbyConfig{
+		Style: StandbyStyleMinimal,
+		Night: NightScheduleConfig{
+			Enabled:    false,
+			Start:      DefaultNightStart,
+			End:        DefaultNightEnd,
+			Mode:       NightModeDim,
+			Brightness: &b,
 		},
 	}
 }
@@ -224,6 +313,8 @@ func Default() Config {
 		Monitor:  DefaultMonitorConfig(),
 		Launcher: LauncherGridConfig{Cols: 4, Rows: 2},
 		Actions:  []Action{},
+		Weather:  DefaultWeatherConfig(),
+		Standby:  DefaultStandbyConfig(),
 		UI: UIConfig{
 			Lang:  "zh",
 			Theme: "dark",
@@ -330,6 +421,8 @@ func (c *Config) Normalize() {
 	} else {
 		c.PingTarget = strings.TrimSpace(c.PingTarget)
 	}
+	normalizeWeatherConfig(&c.Weather)
+	normalizeStandbyConfig(&c.Standby)
 	if strings.TrimSpace(c.UI.Lang) == "" {
 		c.UI.Lang = def.UI.Lang
 	}
@@ -376,6 +469,12 @@ func (c *Config) Validate() error {
 	if err := validateLauncherGrid(&c.Launcher); err != nil {
 		return err
 	}
+	if err := validateWeatherConfig(&c.Weather); err != nil {
+		return err
+	}
+	if err := validateStandbyConfig(&c.Standby); err != nil {
+		return err
+	}
 	if err := validateUIConfig(&c.UI); err != nil {
 		return err
 	}
@@ -409,6 +508,10 @@ func (c *Config) Validate() error {
 func (c *Config) Clone() Config {
 	out := *c
 	out.Home = cloneHomeConfig(&c.Home)
+	if c.Standby.Night.Brightness != nil {
+		v := *c.Standby.Night.Brightness
+		out.Standby.Night.Brightness = &v
+	}
 	out.Actions = slices.Clone(c.Actions)
 	if out.Actions == nil {
 		out.Actions = []Action{}
@@ -554,7 +657,7 @@ func isValidActionKind(kind string) bool {
 
 func isValidMetricKey(metric string) bool {
 	switch metric {
-	case MetricEmpty, MetricCPU, MetricGPU, MetricRAM, MetricNet, MetricPing, MetricDisk, MetricBattery, MetricUptime,
+	case MetricEmpty, MetricCPU, MetricGPU, MetricRAM, MetricStorageRAM, MetricNet, MetricPing, MetricDisk, MetricBattery, MetricUptime,
 		MetricDiskIO, MetricDiskSpace, MetricPowerFan, MetricTemps:
 		return true
 	default:
@@ -609,6 +712,8 @@ func defaultSlotFields(metric string) []string {
 		return []string{"temp", "vram", "power"}
 	case MetricRAM:
 		return []string{"used_total"}
+	case MetricStorageRAM:
+		return []string{"uptime", "vram", "disks"}
 	case MetricNet:
 		return []string{"ping"}
 	case MetricDisk:
@@ -641,6 +746,8 @@ func normalizeSlotStyle(metric, style string, fields []string) string {
 		return SlotStyleStatPair
 	case MetricUptime:
 		return SlotStyleMetric
+	case MetricStorageRAM:
+		return SlotStyleStorageRAM
 	case MetricNet:
 		if s == SlotStyleStatPair {
 			return SlotStyleStatPair
@@ -704,7 +811,7 @@ func validateMonitorConfig(m *MonitorConfig) error {
 			if !isValidMetricKey(sl.Metric) {
 				return fmt.Errorf("%w: monitor.pages[%d].slots[%d] unknown metric %q", ErrInvalidConfig, i, j, sl.Metric)
 			}
-			if sl.Style != "" && sl.Style != SlotStyleSparkline && sl.Style != SlotStyleRing && sl.Style != SlotStyleMetric && sl.Style != SlotStyleStatPair {
+			if sl.Style != "" && sl.Style != SlotStyleSparkline && sl.Style != SlotStyleRing && sl.Style != SlotStyleMetric && sl.Style != SlotStyleStatPair && sl.Style != SlotStyleStorageRAM {
 				return fmt.Errorf("%w: monitor.pages[%d].slots[%d] invalid style %q", ErrInvalidConfig, i, j, sl.Style)
 			}
 		}
@@ -724,6 +831,103 @@ func validateUIConfig(u *UIConfig) error {
 		return fmt.Errorf("%w: ui.theme must be dark, light, or system", ErrInvalidConfig)
 	}
 	return nil
+}
+
+func normalizeWeatherConfig(w *WeatherConfig) {
+	w.City = strings.TrimSpace(w.City)
+	w.Unit = strings.ToLower(strings.TrimSpace(w.Unit))
+	if w.Unit == "" {
+		w.Unit = WeatherUnitC
+	}
+	if w.IntervalMin == 0 {
+		w.IntervalMin = DefaultWeatherIntervalMin
+	}
+}
+
+func validateWeatherConfig(w *WeatherConfig) error {
+	switch w.Unit {
+	case WeatherUnitC, WeatherUnitF:
+	default:
+		return fmt.Errorf("%w: weather.unit must be %q or %q", ErrInvalidConfig, WeatherUnitC, WeatherUnitF)
+	}
+	if w.IntervalMin < minWeatherIntervalMin || w.IntervalMin > maxWeatherIntervalMin {
+		return fmt.Errorf("%w: weather.interval_min must be between %d and %d", ErrInvalidConfig, minWeatherIntervalMin, maxWeatherIntervalMin)
+	}
+	if w.Lat < -90 || w.Lat > 90 {
+		return fmt.Errorf("%w: weather.lat must be between -90 and 90", ErrInvalidConfig)
+	}
+	if w.Lon < -180 || w.Lon > 180 {
+		return fmt.Errorf("%w: weather.lon must be between -180 and 180", ErrInvalidConfig)
+	}
+	return nil
+}
+
+func normalizeStandbyConfig(s *StandbyConfig) {
+	s.Style = strings.ToLower(strings.TrimSpace(s.Style))
+	if s.Style == "" {
+		s.Style = StandbyStyleMinimal
+	}
+	s.Night.Start = strings.TrimSpace(s.Night.Start)
+	if s.Night.Start == "" {
+		s.Night.Start = DefaultNightStart
+	}
+	s.Night.End = strings.TrimSpace(s.Night.End)
+	if s.Night.End == "" {
+		s.Night.End = DefaultNightEnd
+	}
+	s.Night.Mode = strings.ToLower(strings.TrimSpace(s.Night.Mode))
+	if s.Night.Mode == "" {
+		s.Night.Mode = NightModeDim
+	}
+	if s.Night.Brightness == nil {
+		b := DefaultNightBrightness
+		s.Night.Brightness = &b
+	}
+}
+
+func validateStandbyConfig(s *StandbyConfig) error {
+	switch s.Style {
+	case StandbyStyleMinimal, StandbyStyleFlip, StandbyStyleInfo:
+	default:
+		return fmt.Errorf("%w: standby.style must be minimal, flip, or info", ErrInvalidConfig)
+	}
+	switch s.Night.Mode {
+	case NightModeDim, NightModeSleep:
+	default:
+		return fmt.Errorf("%w: standby.night.mode must be dim or sleep", ErrInvalidConfig)
+	}
+	startMin, err := parseHHMM(s.Night.Start)
+	if err != nil {
+		return fmt.Errorf("%w: standby.night.start: %w", ErrInvalidConfig, err)
+	}
+	endMin, err := parseHHMM(s.Night.End)
+	if err != nil {
+		return fmt.Errorf("%w: standby.night.end: %w", ErrInvalidConfig, err)
+	}
+	if startMin == endMin {
+		return fmt.Errorf("%w: standby.night.start and end must not be equal (%q)", ErrInvalidConfig, s.Night.Start)
+	}
+	b := s.Night.BrightnessValue()
+	if b < minNightBrightness || b > maxNightBrightness {
+		return fmt.Errorf("%w: standby.night.brightness must be between %d and %d", ErrInvalidConfig, minNightBrightness, maxNightBrightness)
+	}
+	return nil
+}
+
+func parseHHMM(raw string) (int, error) {
+	parts := strings.Split(raw, ":")
+	if len(parts) != 2 || len(parts[0]) != 2 || len(parts[1]) != 2 {
+		return 0, fmt.Errorf("expected HH:MM, got %q", raw)
+	}
+	hh, err := strconv.Atoi(parts[0])
+	if err != nil || hh < 0 || hh > 23 {
+		return 0, fmt.Errorf("invalid hour in %q", raw)
+	}
+	mm, err := strconv.Atoi(parts[1])
+	if err != nil || mm < 0 || mm > 59 {
+		return 0, fmt.Errorf("invalid minute in %q", raw)
+	}
+	return hh*60 + mm, nil
 }
 
 func readFileInDir(dir, name string) ([]byte, error) {

@@ -55,6 +55,8 @@ type DiskVolume struct {
 
 // Snapshot contains one instantaneous sample of host telemetry.
 type Snapshot struct {
+	CPUModel         string       `json:"cpu_model,omitempty"`
+	GPUModel         string       `json:"gpu_model,omitempty"`
 	CPUPercent       float64      `json:"cpu_percent"`
 	CPUTempC         *float64     `json:"cpu_temp_c,omitempty"`
 	CPUClockMHz      *float64     `json:"cpu_clock_mhz,omitempty"`

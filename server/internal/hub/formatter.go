@@ -463,6 +463,8 @@ func buildSlotWidget(
 		return buildGPUWidget(id, slot, snap, hist, th.GPU)
 	case config.MetricRAM:
 		return buildRAMWidget(id, slot, snap, hist, th.RAM)
+	case config.MetricStorageRAM:
+		return buildStorageRAMWidget(id, slot, snap, th)
 	case config.MetricNet, config.MetricPing:
 		return buildNetWidget(id, slot, snap, hist)
 	case config.MetricDisk:
@@ -579,6 +581,158 @@ func buildRAMWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 		w.Series = hist.RAM
 	}
 	return w
+}
+
+const (
+	colorCPU       = "#34D399"
+	colorGPU       = "#A3E635"
+	colorRAM       = "#A78BFA"
+	colorDisk      = "#94A3B8"
+	colorNetUp     = "#38BDF8"
+	colorNetDown   = "#F59E0B"
+	maxStorageDisk = 3
+)
+
+func buildStorageRAMWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, th config.Thresholds) protocol.Widget {
+	label := slotLabel(slot.Label, "RAM & DISK")
+	if snap == nil {
+		return unavailableWidget(id, label)
+	}
+	defs := []string{"uptime", "vram", "disks"}
+
+	var meta string
+	if hasField(slot.Fields, "uptime", defs) && snap.UptimeSec != nil {
+		meta = "UP " + formatCompactUptime(*snap.UptimeSec)
+	}
+
+	ramColor := slot.Color
+	if ramColor == "" {
+		ramColor = colorRAM
+	}
+
+	ramPct := math.Round(clampPercent(snap.RAMPercent))
+	usedGB := math.Round(snap.RAMUsedGB*10) / 10
+	totalGB := math.Round(snap.RAMTotalGB*10) / 10
+	bars := make([]protocol.CapacityBar, 0, 2+maxStorageDisk)
+	bars = append(bars, protocol.CapacityBar{
+		Label:    "RAM",
+		Value:    fmt.Sprintf("%.1f/%.0fG", usedGB, math.Round(totalGB)),
+		Progress: ramPct / 100.0,
+		Level:    levelFor(ramPct, th.RAM),
+		Color:    ramColor,
+		Group:    "mem",
+	})
+
+	if hasField(slot.Fields, "vram", defs) && snap.VRAMTotalGB != nil && *snap.VRAMTotalGB > 0 {
+		vramUsed := 0.0
+		if snap.VRAMUsedGB != nil {
+			vramUsed = max(*snap.VRAMUsedGB, 0)
+		}
+		vramTotal := *snap.VRAMTotalGB
+		vramPct := math.Round(clampPercent(vramUsed * 100.0 / vramTotal))
+		bars = append(bars, protocol.CapacityBar{
+			Label:    "VRAM",
+			Value:    fmt.Sprintf("%.1f/%.0fG", math.Round(vramUsed*10)/10, math.Round(vramTotal)),
+			Progress: vramPct / 100.0,
+			Level:    levelFor(vramPct, th.GPU),
+			Color:    colorGPU,
+			Group:    "mem",
+		})
+	}
+
+	if hasField(slot.Fields, "disks", defs) {
+		for _, v := range selectStorageDisks(snap) {
+			pct := math.Round(clampPercent(v.Percent))
+			bars = append(bars, protocol.CapacityBar{
+				Label:    compactDiskLabel(&v),
+				Value:    fmt.Sprintf("%.0f%%", pct),
+				Progress: pct / 100.0,
+				Level:    levelFor(pct, th.RAM),
+				Color:    colorDisk,
+				Group:    "disk",
+			})
+		}
+	}
+
+	return protocol.Widget{
+		ID:    id,
+		Kind:  protocol.WidgetKindStorageRAM,
+		Label: label,
+		Meta:  meta,
+		Level: levelFor(ramPct, th.RAM),
+		Color: ramColor,
+		Bars:  bars,
+	}
+}
+
+func selectStorageDisks(snap *platform.Snapshot) []platform.DiskVolume {
+	if len(snap.DiskVolumes) == 0 {
+		if snap.DiskPercent == nil || snap.DiskTotalGB == nil {
+			return nil
+		}
+		used := 0.0
+		if snap.DiskUsedGB != nil {
+			used = *snap.DiskUsedGB
+		}
+		return []platform.DiskVolume{{
+			ID:      "/",
+			Label:   "/",
+			UsedGB:  used,
+			TotalGB: *snap.DiskTotalGB,
+			Percent: *snap.DiskPercent,
+		}}
+	}
+	vols := slices.Clone(snap.DiskVolumes)
+	slices.SortStableFunc(vols, func(a, b platform.DiskVolume) int {
+		aSys := isSystemDiskVolume(&a)
+		bSys := isSystemDiskVolume(&b)
+		if aSys != bSys {
+			if aSys {
+				return -1
+			}
+			return 1
+		}
+		if a.TotalGB != b.TotalGB {
+			if a.TotalGB > b.TotalGB {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	if len(vols) > maxStorageDisk {
+		vols = vols[:maxStorageDisk]
+	}
+	return vols
+}
+
+func isSystemDiskVolume(v *platform.DiskVolume) bool {
+	if v.ID == "/" {
+		return true
+	}
+	upperID := strings.ToUpper(strings.TrimSpace(v.ID))
+	if strings.HasPrefix(upperID, "C:") {
+		return true
+	}
+	return strings.Contains(strings.ToLower(v.Label), "system")
+}
+
+func compactDiskLabel(v *platform.DiskVolume) string {
+	id := strings.TrimSpace(v.ID)
+	if id == "/" {
+		return "/"
+	}
+	if len(id) >= 2 && id[1] == ':' {
+		return strings.ToUpper(id[:2])
+	}
+	lbl := strings.TrimSpace(v.Label)
+	if lbl != "" {
+		return lbl
+	}
+	if id != "" {
+		return id
+	}
+	return "DISK"
 }
 
 func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, hist *HistorySnapshot) protocol.Widget {

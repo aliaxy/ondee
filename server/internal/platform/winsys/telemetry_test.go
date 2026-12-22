@@ -112,6 +112,9 @@ func TestParseLHMDataMultiGPUAndLocales(t *testing.T) {
 	if got.GPU.UtilPct == nil || math.Abs(*got.GPU.UtilPct-58.0) > 0.01 {
 		t.Fatalf("expected discrete GPU util 58%%, got %v", got.GPU.UtilPct)
 	}
+	if got.GPU.Model != "NVIDIA GeForce RTX 4070" {
+		t.Fatalf("expected telemetry-matched GPU model %q, got %q", "NVIDIA GeForce RTX 4070", got.GPU.Model)
+	}
 	if got.GPU.TempC == nil || math.Abs(*got.GPU.TempC-66.0) > 0.01 {
 		t.Fatalf("expected GPU core temp 66C (not hotspot), got %v", got.GPU.TempC)
 	}

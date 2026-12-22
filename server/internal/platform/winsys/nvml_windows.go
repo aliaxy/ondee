@@ -36,6 +36,7 @@ type NVMLReader struct {
 	initOnce sync.Once
 	ready    bool
 	handle   uintptr
+	model    string
 
 	procShutdown *windows.LazyProc
 	procUtil     *windows.LazyProc
@@ -59,6 +60,7 @@ func (n *NVMLReader) Read() (GPUReading, bool) {
 	}
 
 	var out GPUReading
+	out.Model = n.model
 
 	var util nvmlUtilization
 	if r, _, _ := n.procUtil.Call(n.handle, uintptr(unsafe.Pointer(&util))); r == nvmlSuccess {
@@ -178,7 +180,22 @@ func (n *NVMLReader) init() {
 	if p := dll.NewProc("nvmlDeviceGetFanSpeed"); p.Find() == nil {
 		n.procFan = p
 	}
+	if p := dll.NewProc("nvmlDeviceGetName"); p.Find() == nil {
+		var buf [96]byte
+		if r, _, _ := p.Call(bestHandle, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); r == nvmlSuccess {
+			n.model = nvmlCString(buf[:])
+		}
+	}
 	n.ready = true
+}
+
+func nvmlCString(buf []byte) string {
+	for i, b := range buf {
+		if b == 0 {
+			return string(buf[:i])
+		}
+	}
+	return string(buf)
 }
 
 func loadNVMLDLL() *windows.LazyDLL {

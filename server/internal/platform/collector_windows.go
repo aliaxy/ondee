@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/aliaxy/ondee/server/internal/platform/winsys"
 )
@@ -138,6 +139,8 @@ type windowsCollector struct {
 	fallback  *winsys.FallbackChain
 
 	mu            sync.Mutex
+	cpuModel      string
+	gpuModel      string
 	hasCPU        bool
 	prevIdle      uint64
 	prevKernel    uint64
@@ -167,6 +170,7 @@ func newWindowsCollector(lhmURL string, logger *slog.Logger) *windowsCollector {
 
 	return &windowsCollector{
 		logger:    logger,
+		cpuModel:  readWindowsCPUModel(),
 		lhm:       lhm,
 		nvml:      nvml,
 		nativeGPU: nativeGPU,
@@ -253,6 +257,7 @@ func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
 	defer c.mu.Unlock()
 
 	var snap Snapshot
+	snap.CPUModel = c.cpuModel
 
 	cpuPct, err := c.readCPULocked()
 	if err != nil {
@@ -290,6 +295,10 @@ func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
 	snap.GPUFanPct = ext.GPU.FanPct
 	snap.VRAMUsedGB = ext.GPU.VRAMUsedGB
 	snap.VRAMTotalGB = ext.GPU.VRAMTotalGB
+	if ext.GPU.Model != "" {
+		c.gpuModel = SimplifyHardwareModel(ext.GPU.Model)
+	}
+	snap.GPUModel = c.gpuModel
 	c.lastGPUSrc = ext.GPUSource
 	c.lastCPUTmpSrc = ext.CPUTempSource
 
@@ -445,6 +454,23 @@ func readWindowsNetTotals() (rxBytes, txBytes uint64, err error) {
 
 func filetimeToUint64(ft windows.Filetime) uint64 {
 	return uint64(ft.HighDateTime)<<32 | uint64(ft.LowDateTime)
+}
+
+func readWindowsCPUModel() string {
+	k, err := registry.OpenKey(
+		registry.LOCAL_MACHINE,
+		`HARDWARE\DESCRIPTION\System\CentralProcessor\0`,
+		registry.QUERY_VALUE,
+	)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	name, _, err := k.GetStringValue("ProcessorNameString")
+	if err != nil {
+		return ""
+	}
+	return SimplifyHardwareModel(name)
 }
 
 func systemDriveRoot() string {
