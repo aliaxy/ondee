@@ -29,6 +29,23 @@ class CanvasPageView(
     private var widgets: List<Widget> = emptyList()
     private var portraitRows: List<List<Widget>> = emptyList()
     private var lastSignature: List<String> = emptyList()
+    private var materialized = false
+    private var hasPendingState = false
+
+    fun setMaterialized(active: Boolean) {
+        if (materialized == active) return
+        materialized = active
+        if (!active) {
+            removeAllViews()
+            lastSignature = emptyList()
+            visibility = INVISIBLE
+        } else {
+            visibility = VISIBLE
+            if (hasPendingState) {
+                applyState(forceRebuild = true)
+            }
+        }
+    }
 
     fun update(
         widgets: List<Widget>,
@@ -53,12 +70,17 @@ class CanvasPageView(
             if (isPortrait) CanvasGridMath.portraitRows(widgets, safeCols) else emptyList()
         gapPx = OndeeTheme.dp(context, if (compact) 6f else 9f)
         padPx = OndeeTheme.dp(context, if (compact) 8f else 12f)
+        hasPendingState = true
+        if (!materialized) return
+        applyState(forceRebuild = layoutChanged)
+    }
 
+    private fun applyState(forceRebuild: Boolean) {
         val ordered = if (isPortrait) portraitRows.flatten() else widgets
         val signature = ordered.map { w ->
             "${w.id}:${w.kind.wireValue}:${w.x},${w.y},${w.w},${w.h}:${w.density}"
         }
-        if (layoutChanged || signature != lastSignature) {
+        if (forceRebuild || signature != lastSignature) {
             removeAllViews()
             lastSignature = signature
             for (w in ordered) {

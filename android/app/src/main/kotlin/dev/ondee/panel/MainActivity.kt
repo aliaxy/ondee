@@ -376,6 +376,14 @@ class MainActivity : Activity() {
 
         pager =
             HorizontalPagerView(this).apply {
+                onEnsurePageMaterialized = { idx ->
+                    (getChildAt(idx) as? CanvasPageView)?.setMaterialized(true)
+                }
+                onScrollSettled = { settledIdx ->
+                    for (i in 0 until childCount) {
+                        (getChildAt(i) as? CanvasPageView)?.setMaterialized(i == settledIdx)
+                    }
+                }
                 onPageChanged = { idx ->
                     pageIndicator.setState(currentPages.size, idx)
                     val (pageState, pageId) =
@@ -386,6 +394,7 @@ class MainActivity : Activity() {
                     applyTransition(
                         stateMachine.onPanelPageChanged(panelState, pageState, nowMs(), pageId)
                     )
+                    rescheduleClockTicks()
                 }
             }
         panelContainer.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -846,6 +855,11 @@ class MainActivity : Activity() {
                 panelState.displayMode == DisplayMode.SLEEPING
         standbyClockView.visibility = if (showStandby) View.VISIBLE else View.GONE
         panelContainer.visibility = if (showStandby) View.GONE else View.VISIBLE
+        for (i in 0 until pager.childCount) {
+            (pager.getChildAt(i) as? CanvasPageView)?.setMaterialized(
+                !showStandby && i == pager.currentPage
+            )
+        }
 
         if (showStandby) {
             val style = hostRepo.getEffectiveStandbyStyle(panelState.activeHostId)

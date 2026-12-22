@@ -23,11 +23,14 @@ class HorizontalPagerView(context: Context) : ViewGroup(context) {
     private var downY = 0f
     private var lastX = 0f
     private var isDragging = false
+    private var isSmoothScrolling = false
 
     var currentPage: Int = 0
         private set
 
     var onPageChanged: ((Int) -> Unit)? = null
+    var onEnsurePageMaterialized: ((Int) -> Unit)? = null
+    var onScrollSettled: ((Int) -> Unit)? = null
 
     fun setCurrentPage(index: Int, smooth: Boolean = true) {
         val count = childCount
@@ -39,16 +42,22 @@ class HorizontalPagerView(context: Context) : ViewGroup(context) {
         val target = index.coerceIn(0, count - 1)
         val changed = target != currentPage
         currentPage = target
+        onEnsurePageMaterialized?.invoke(target)
         val targetX = target * width
         if (width > 0) {
-            if (smooth) {
+            if (smooth && targetX != scrollX) {
                 scroller.forceFinished(true)
+                isSmoothScrolling = true
                 scroller.startScroll(scrollX, 0, targetX - scrollX, 0, 220)
                 postInvalidateOnAnimation()
             } else {
                 scroller.forceFinished(true)
+                isSmoothScrolling = false
                 scrollTo(targetX, 0)
+                onScrollSettled?.invoke(target)
             }
+        } else {
+            onScrollSettled?.invoke(target)
         }
         if (changed) {
             onPageChanged?.invoke(target)
@@ -100,6 +109,13 @@ class HorizontalPagerView(context: Context) : ViewGroup(context) {
                 if (dx > touchSlop && dx > dy * 1.15f) {
                     isDragging = true
                     lastX = ev.x
+                    val neighbor =
+                        if (ev.x < downX) {
+                            (currentPage + 1).coerceAtMost(childCount - 1)
+                        } else {
+                            (currentPage - 1).coerceAtLeast(0)
+                        }
+                    onEnsurePageMaterialized?.invoke(neighbor)
                     parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
@@ -131,6 +147,12 @@ class HorizontalPagerView(context: Context) : ViewGroup(context) {
                 lastX = ev.x
                 val maxScroll = ((childCount - 1) * width).coerceAtLeast(0)
                 val nextScroll = (scrollX + deltaX).coerceIn(0, maxScroll)
+                if (width > 0) {
+                    val leftIdx = (nextScroll / width).coerceIn(0, childCount - 1)
+                    val rightIdx = ((nextScroll + width - 1) / width).coerceIn(0, childCount - 1)
+                    onEnsurePageMaterialized?.invoke(leftIdx)
+                    if (rightIdx != leftIdx) onEnsurePageMaterialized?.invoke(rightIdx)
+                }
                 scrollTo(nextScroll, 0)
                 return true
             }
@@ -160,6 +182,9 @@ class HorizontalPagerView(context: Context) : ViewGroup(context) {
         if (scroller.computeScrollOffset()) {
             scrollTo(scroller.currX, 0)
             postInvalidateOnAnimation()
+        } else if (isSmoothScrolling) {
+            isSmoothScrolling = false
+            onScrollSettled?.invoke(currentPage)
         }
     }
 
