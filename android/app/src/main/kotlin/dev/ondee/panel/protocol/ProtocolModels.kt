@@ -8,6 +8,7 @@ object ProtocolConstants {
 }
 
 enum class PageState(val wireValue: String) {
+    CANVAS("canvas"),
     HOME("home"),
     METRICS("metrics"),
     LAUNCHER("launcher"),
@@ -27,6 +28,7 @@ enum class WidgetKind(val wireValue: String) {
     STORAGE_RAM("storage_ram"),
     WEATHER("weather"),
     ACTION_GRID("action_grid"),
+    ACTION_TILE("action_tile"),
     TEXT("text"),
     EMPTY("empty");
 
@@ -36,6 +38,7 @@ enum class WidgetKind(val wireValue: String) {
 }
 
 enum class MonitorTemplate(val wireValue: String) {
+    CANVAS("canvas"),
     BENTO_4X2("bento_4x2"),
     GRID_2X2("grid_2x2"),
     GRID_3X2("grid_3x2"),
@@ -197,6 +200,7 @@ data class Widget(
     val bValue: String = "",
     val body: String = "",
     val items: List<LayoutAction> = emptyList(),
+    val density: String = "",
     val stats: List<StatTile> = emptyList(),
     val bars: List<CapacityBar> = emptyList(),
     val weather: WeatherInfo? = null,

@@ -48,7 +48,7 @@ import dev.ondee.panel.state.PanelEffect
 import dev.ondee.panel.state.PanelState
 import dev.ondee.panel.state.PanelStateMachine
 import dev.ondee.panel.state.TransitionResult
-import dev.ondee.panel.ui.BentoPageView
+import dev.ondee.panel.ui.CanvasPageView
 import dev.ondee.panel.ui.HorizontalPagerView
 import dev.ondee.panel.ui.HostSwitcherOverlay
 import dev.ondee.panel.ui.LauncherPageView
@@ -293,7 +293,11 @@ class MainActivity : Activity() {
                 hosts
                     .firstOrNull { it.hostId == panelState.activeHostId }
                     ?.let { active ->
-                        sessionManager.connect(active, initialPage = panelState.desiredClientPage)
+                        sessionManager.connect(
+                            active,
+                            initialPage = panelState.desiredClientPage,
+                            initialPageId = panelState.desiredClientPageId,
+                        )
                     }
             }
         } else if (panelState.displayMode == DisplayMode.PANEL) {
@@ -435,12 +439,14 @@ class MainActivity : Activity() {
             HorizontalPagerView(this).apply {
                 onPageChanged = { idx ->
                     pageIndicator.setState(currentPages.size, idx)
-                    val pageState =
-                        ResponsiveLayout.reportablePage(
+                    val (pageState, pageId) =
+                        ResponsiveLayout.reportablePageState(
                             currentPages.getOrNull(idx),
                             DisplayMode.PANEL,
                         )
-                    applyTransition(stateMachine.onPanelPageChanged(panelState, pageState, nowMs()))
+                    applyTransition(
+                        stateMachine.onPanelPageChanged(panelState, pageState, nowMs(), pageId)
+                    )
                 }
             }
         panelContainer.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -649,7 +655,11 @@ class MainActivity : Activity() {
                     val target = hosts.firstOrNull { it.hostId == effect.hostId }
                     if (target != null) {
                         hostRepo.setActiveHostId(target.hostId)
-                        sessionManager.connect(target, initialPage = panelState.desiredClientPage)
+                        sessionManager.connect(
+                            target,
+                            initialPage = panelState.desiredClientPage,
+                            initialPageId = panelState.desiredClientPageId,
+                        )
                     }
                 }
                 PanelEffect.WakeScreen -> {
@@ -672,7 +682,7 @@ class MainActivity : Activity() {
                     }
                 }
                 is PanelEffect.ReportClientState -> {
-                    sessionManager.updatePage(effect.page)
+                    sessionManager.updatePage(effect.page, effect.pageId)
                 }
             }
         }
@@ -743,7 +753,7 @@ class MainActivity : Activity() {
         val activeHost = hosts.firstOrNull { it.hostId == panelState.activeHostId }
         val newTypes = pages.map {
             when (it) {
-                is PanelPage.Bento -> "B"
+                is PanelPage.Canvas -> "C"
                 is PanelPage.Metrics -> "M"
                 is PanelPage.Launcher -> "L"
             }
@@ -755,9 +765,9 @@ class MainActivity : Activity() {
             lastPageTypes = newTypes
             for (page in pages) {
                 when (page) {
-                    is PanelPage.Bento -> {
+                    is PanelPage.Canvas -> {
                         val view =
-                            BentoPageView(
+                            CanvasPageView(
                                 context = this,
                                 onActionClick = ::executeAction,
                                 onVolumeOp = ::executeVolumeOp,
@@ -817,14 +827,11 @@ class MainActivity : Activity() {
             val clamped = prevIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
             pager.setCurrentPage(clamped, smooth = false)
             pageIndicator.setState(pages.size, clamped)
-            val pageState =
-                ResponsiveLayout.reportablePage(pages.getOrNull(clamped), DisplayMode.PANEL)
-            applyTransition(stateMachine.onPanelPageChanged(panelState, pageState, nowMs()))
         } else {
             for ((idx, page) in pages.withIndex()) {
                 when (page) {
-                    is PanelPage.Bento -> {
-                        (pager.getChildAt(idx) as? BentoPageView)?.update(
+                    is PanelPage.Canvas -> {
+                        (pager.getChildAt(idx) as? CanvasPageView)?.update(
                             widgets = page.widgets,
                             cols = page.cols,
                             rows = page.rows,
@@ -855,6 +862,12 @@ class MainActivity : Activity() {
             }
             pageIndicator.setState(pages.size, pager.currentPage)
         }
+        val (pageState, pageId) =
+            ResponsiveLayout.reportablePageState(
+                pages.getOrNull(pager.currentPage),
+                DisplayMode.PANEL,
+            )
+        applyTransition(stateMachine.onPanelPageChanged(panelState, pageState, nowMs(), pageId))
         rescheduleClockTicks()
     }
 
@@ -900,7 +913,7 @@ class MainActivity : Activity() {
                 mainHandler.post {
                     if (resp.ok) {
                         for (i in 0 until pager.childCount) {
-                            (pager.getChildAt(i) as? BentoPageView)?.applyVolumeState(
+                            (pager.getChildAt(i) as? CanvasPageView)?.applyVolumeState(
                                 resp.volume,
                                 resp.muted,
                                 resp.available,
@@ -1018,7 +1031,7 @@ class MainActivity : Activity() {
         topClockView.text = hhmm
         standbyClockView.tickClock(now)
         for (i in 0 until pager.childCount) {
-            (pager.getChildAt(i) as? BentoPageView)?.tickClocks(now)
+            (pager.getChildAt(i) as? CanvasPageView)?.tickClocks(now)
         }
     }
 
@@ -1031,7 +1044,11 @@ class MainActivity : Activity() {
                 hosts
                     .firstOrNull { it.hostId == panelState.activeHostId }
                     ?.let { active ->
-                        sessionManager.connect(active, initialPage = panelState.desiredClientPage)
+                        sessionManager.connect(
+                            active,
+                            initialPage = panelState.desiredClientPage,
+                            initialPageId = panelState.desiredClientPageId,
+                        )
                     }
             }
         } else {
@@ -1041,7 +1058,7 @@ class MainActivity : Activity() {
 
     private fun anyClockWantsSeconds(): Boolean {
         for (i in 0 until pager.childCount) {
-            if ((pager.getChildAt(i) as? BentoPageView)?.wantsSecondTicks() == true) return true
+            if ((pager.getChildAt(i) as? CanvasPageView)?.wantsSecondTicks() == true) return true
         }
         return false
     }
@@ -1100,7 +1117,11 @@ class MainActivity : Activity() {
         if (
             wasSleeping && panelState.activeHostId == prevActiveId && !panelState.nightSleepActive
         ) {
-            sessionManager.connect(wokeHost, initialPage = panelState.desiredClientPage)
+            sessionManager.connect(
+                wokeHost,
+                initialPage = panelState.desiredClientPage,
+                initialPageId = panelState.desiredClientPageId,
+            )
         }
     }
 

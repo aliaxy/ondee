@@ -121,6 +121,15 @@ class PanelStateMachineTest {
 
         step = sm.onPageChanged(step.state, isLauncher = false, nowMs = 300L)
         assertTrue(step.effects.contains(PanelEffect.ReportClientState(PageState.METRICS)))
+
+        // Switching across unified canvas pages with different page_ids must emit each update.
+        step = sm.onPanelPageChanged(step.state, PageState.CANVAS, nowMs = 400L, pageId = "quiet")
+        assertTrue(step.effects.contains(PanelEffect.ReportClientState(PageState.CANVAS, "quiet")))
+        step = sm.onPanelPageChanged(step.state, PageState.CANVAS, nowMs = 500L, pageId = "mon-1")
+        assertTrue(step.effects.contains(PanelEffect.ReportClientState(PageState.CANVAS, "mon-1")))
+        // Entering manual standby clears page_id to null while reporting clock.
+        step = sm.enterManualStandby(step.state, nowMs = 600L)
+        assertTrue(step.effects.contains(PanelEffect.ReportClientState(PageState.CLOCK, null)))
     }
 
     @Test

@@ -56,6 +56,8 @@ class HostSessionManager(
 
     @Volatile private var currentPage: PageState = PageState.METRICS
 
+    @Volatile private var currentPageId: String? = null
+
     @Volatile private var activeClient: OndeWebSocketClient? = null
 
     @Volatile private var isConnected: Boolean = false
@@ -66,9 +68,14 @@ class HostSessionManager(
     private var addressIndex = 0
 
     @Synchronized
-    fun connect(host: PairedHost, initialPage: PageState = currentPage) {
+    fun connect(
+        host: PairedHost,
+        initialPage: PageState = currentPage,
+        initialPageId: String? = currentPageId,
+    ) {
         currentHost = host
         currentPage = initialPage
+        currentPageId = initialPageId
         attemptCount = 0
         addressIndex = 0
         val gen = generation.incrementAndGet()
@@ -87,13 +94,14 @@ class HostSessionManager(
     }
 
     @Synchronized
-    fun updatePage(page: PageState) {
-        if (currentPage == page && isConnected) return
+    fun updatePage(page: PageState, pageId: String? = null) {
+        if (currentPage == page && currentPageId == pageId && isConnected) return
         currentPage = page
+        currentPageId = pageId
         val client = activeClient
         if (isConnected && client != null) {
             scheduler.execute {
-                client.sendText(ProtocolCodec.encodeClientState(page))
+                client.sendText(ProtocolCodec.encodeClientState(page, pageId))
             }
         }
     }
@@ -165,15 +173,20 @@ class HostSessionManager(
                             return
                         }
                         val pageToReport: PageState
+                        val pageIdToReport: String?
                         synchronized(this@HostSessionManager) {
                             attemptCount = 0
                             isConnected = true
                             lastRxMs.set(nowMsProvider())
                             pageToReport = currentPage
+                            pageIdToReport = currentPageId
                             startHeartbeatLocked(gen, client)
                         }
-                        // Immediately sync active page (server defaults new sockets to "metrics").
-                        client.sendText(ProtocolCodec.encodeClientState(pageToReport))
+                        // Immediately sync active page/page_id so server applies per-page
+                        // zero-poll.
+                        client.sendText(
+                            ProtocolCodec.encodeClientState(pageToReport, pageIdToReport)
+                        )
                         callback.onConnected(host.hostId)
                     }
 

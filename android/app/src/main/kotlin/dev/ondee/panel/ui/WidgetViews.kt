@@ -69,7 +69,11 @@ interface WidgetBindable {
  * Native 'metric' primitive card: label + sub on top, large tabular value + unit in middle, crisp
  * horizontal rounded progress bar on bottom.
  */
-class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context), WidgetBindable {
+class MetricCardView(
+    context: Context,
+    compact: Boolean,
+    private val short: Boolean = false,
+) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val subView: TextView
     private val valueView: TextView
@@ -80,20 +84,14 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
     init {
         orientation = VERTICAL
         background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (compact) 11f else 14f)
-        val padV = OndeeTheme.dp(context, if (compact) 8f else 11f)
+        val padH = OndeeTheme.dp(context, if (compact) 10f else 14f)
+        val padV = OndeeTheme.dp(context, if (short) 6f else if (compact) 8f else 11f)
         setPadding(padH, padV, padH, padV)
 
-        // Header row: label (left) + meta/sub (right)
-        val header =
-            LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
         labelView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11.5f else 13.5f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -107,28 +105,13 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
-        header.addView(
-            labelView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
-        )
-        header.addView(
-            subView,
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = OndeeTheme.dp(context, 6f)
-            },
-        )
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        // Middle value row (takes remaining vertical space, baseline aligned)
-        val valueRow =
-            LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.BOTTOM
-            }
         valueView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 34f else 42f)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (short) 18f else if (compact) 34f else 42f,
+                )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
                 includeFontPadding = false
@@ -138,7 +121,10 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         unitView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 15f else 17f)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (short) 11f else if (compact) 15f else 17f,
+                )
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
                 maxLines = 1
@@ -157,36 +143,87 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
                 ellipsize = TextUtils.TruncateAt.END
                 visibility = GONE
             }
-        valueRow.addView(
-            valueView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
-        )
-        valueRow.addView(
-            unitView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = OndeeTheme.dp(context, 4f)
-                bottomMargin = OndeeTheme.dp(context, 3f)
-            },
-        )
-        valueRow.addView(View(context), LayoutParams(0, 1, 1f))
-        valueRow.addView(
-            badgeView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = OndeeTheme.dp(context, 6f)
-                bottomMargin = OndeeTheme.dp(context, 4f)
-            },
-        )
-        addView(valueRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-
-        // Bottom horizontal rounded progress bar
         progressBar = MetricProgressBar(context)
-        addView(
-            progressBar,
-            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, if (compact) 6f else 7f))
-                .apply {
-                    topMargin = OndeeTheme.dp(context, if (compact) 6f else 8f)
+
+        if (short) {
+            gravity = Gravity.CENTER_VERTICAL
+            val topRow =
+                LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            topRow.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            topRow.addView(
+                valueView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            topRow.addView(
+                unitView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 2f)
                 },
-        )
+            )
+            addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(
+                progressBar,
+                LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 5f)).apply {
+                    topMargin = OndeeTheme.dp(context, 5f)
+                },
+            )
+        } else {
+            val header =
+                LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            header.addView(
+                labelView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            header.addView(
+                subView,
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = OndeeTheme.dp(context, 6f)
+                },
+            )
+            addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            val valueRow =
+                LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.BOTTOM
+                }
+            valueRow.addView(
+                valueView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            valueRow.addView(
+                unitView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 4f)
+                    bottomMargin = OndeeTheme.dp(context, 3f)
+                },
+            )
+            valueRow.addView(View(context), LayoutParams(0, 1, 1f))
+            valueRow.addView(
+                badgeView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 6f)
+                    bottomMargin = OndeeTheme.dp(context, 4f)
+                },
+            )
+            addView(valueRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(
+                progressBar,
+                LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        OndeeTheme.dp(context, if (compact) 6f else 7f),
+                    )
+                    .apply {
+                        topMargin = OndeeTheme.dp(context, if (compact) 6f else 8f)
+                    },
+            )
+        }
     }
 
     override fun bind(widget: Widget) {
@@ -199,7 +236,7 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         if (valueView.text.toString() != widget.value) valueView.text = widget.value
         if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
         unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
-        badgeView.visibility = if (widget.badge.isEmpty()) GONE else VISIBLE
+        badgeView.visibility = if (short || widget.badge.isEmpty()) GONE else VISIBLE
         if (widget.badge.isNotEmpty() && badgeView.text.toString() != widget.badge) {
             badgeView.text = widget.badge
         }
@@ -793,9 +830,13 @@ class MetricsPageView(
             WidgetKind.HOST -> HostCardView(context, compact || dense)
             WidgetKind.CLOCK -> ClockCardView(context, compact || dense, narrow = false)
             WidgetKind.WEATHER -> WeatherCardView(context, compact || dense, wide = hero || !dense)
-            WidgetKind.VOLUME -> VolumeCardView(context, compact || dense) {}
+            WidgetKind.VOLUME -> VolumeCardView(context, compact || dense, onVolumeOp = {})
             WidgetKind.TEXT -> TextCardView(context, compact || dense)
             WidgetKind.ACTION_GRID -> ActionGridCardView(context, compact || dense, onActionClick)
+            WidgetKind.ACTION_TILE ->
+                CanvasActionTileCardView(context, compact || dense, false, onActionClick) { _, cb ->
+                    cb(null)
+                }
             WidgetKind.EMPTY -> EmptySlotView(context, compact)
         }
 
@@ -821,6 +862,7 @@ class MetricsPageView(
             MonitorTemplate.WIDE_2X1 -> 1 to 2
             MonitorTemplate.HERO_LEFT_2 -> if (isPortrait) 1 to 3 else 2 to 2
             MonitorTemplate.HERO_LEFT_3 -> if (isPortrait) 1 to 4 else 2 to 3
+            MonitorTemplate.CANVAS,
             MonitorTemplate.BENTO_4X2,
             null -> cols to rows
         }

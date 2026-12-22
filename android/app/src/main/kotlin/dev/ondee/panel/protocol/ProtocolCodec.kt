@@ -87,8 +87,13 @@ object ProtocolCodec {
         )
     }
 
-    fun encodeClientState(page: PageState): String =
-        JSONObject().put("type", "client.state").put("page", page.wireValue).toString()
+    fun encodeClientState(page: PageState, pageId: String? = null): String {
+        val obj = JSONObject().put("type", "client.state").put("page", page.wireValue)
+        if (!pageId.isNullOrBlank()) {
+            obj.put("page_id", pageId)
+        }
+        return obj.toString()
+    }
 
     fun encodePing(): String = JSONObject().put("type", "ping").toString()
 
@@ -220,7 +225,8 @@ object ProtocolCodec {
             kind == WidgetKind.CLOCK ||
                 kind == WidgetKind.WEATHER ||
                 kind == WidgetKind.STATS_QUAD ||
-                kind == WidgetKind.ACTION_GRID
+                kind == WidgetKind.ACTION_GRID ||
+                kind == WidgetKind.ACTION_TILE
         if (!allowEmptyLabel && label.isEmpty()) return null
 
         val progress: Float? =
@@ -255,6 +261,7 @@ object ProtocolCodec {
             bValue = obj.optString("b_value"),
             body = obj.optString("body"),
             items = decodeActions(obj.optJSONArray("items")),
+            density = obj.optString("density").trim().lowercase(),
             stats = decodeStatTiles(obj.optJSONArray("stats")),
             bars = decodeCapacityBars(obj.optJSONArray("bars")),
             weather = decodeWeatherInfo(obj.optJSONObject("weather")),

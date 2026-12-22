@@ -1,7 +1,6 @@
 package dev.ondee.panel.ui
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -12,17 +11,13 @@ import android.text.style.SuperscriptSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.ondee.panel.R
-import dev.ondee.panel.protocol.LayoutAction
 import dev.ondee.panel.protocol.WeatherInfo
 import dev.ondee.panel.protocol.Widget
-import dev.ondee.panel.protocol.WidgetKind
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -639,6 +634,7 @@ class VolumeCardView(
     context: Context,
     private val compact: Boolean,
     private val onVolumeOp: (String) -> Unit,
+    short: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val statusView: TextView
@@ -648,17 +644,13 @@ class VolumeCardView(
     private var accentColor: Int = OndeeTheme.ACCENT_SKY
 
     init {
-        orientation = VERTICAL
+        orientation = if (short) HORIZONTAL else VERTICAL
+        if (short) gravity = Gravity.CENTER_VERTICAL
         background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
         val padH = OndeeTheme.dp(context, if (compact) 10f else 12f)
-        val padV = OndeeTheme.dp(context, if (compact) 7f else 9f)
+        val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 7f else 9f)
         setPadding(padH, padV, padH, padV)
 
-        val head =
-            LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
         labelView =
             TextView(context).apply {
                 text = "VOLUME"
@@ -673,22 +665,10 @@ class VolumeCardView(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12.5f else 14f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
-                gravity = Gravity.END
+                gravity = if (short) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.END
                 maxLines = 1
             }
-        head.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(statusView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        addView(head, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
         progressBar = MetricProgressBar(context)
-        addView(
-            progressBar,
-            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, if (compact) 6f else 7f))
-                .apply {
-                    topMargin = OndeeTheme.dp(context, 6f)
-                    bottomMargin = OndeeTheme.dp(context, 8f)
-                },
-        )
 
         val btnRow =
             LinearLayout(context).apply {
@@ -713,7 +693,41 @@ class VolumeCardView(
             plusBtn,
             LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = gap },
         )
-        addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        if (short) {
+            progressBar.visibility = GONE
+            addView(
+                statusView,
+                LayoutParams(OndeeTheme.dp(context, 42f), LayoutParams.WRAP_CONTENT).apply {
+                    rightMargin = gap
+                },
+            )
+            addView(btnRow, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        } else {
+            val head =
+                LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            head.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            head.addView(
+                statusView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            addView(head, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(
+                progressBar,
+                LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        OndeeTheme.dp(context, if (compact) 6f else 7f),
+                    )
+                    .apply {
+                        topMargin = OndeeTheme.dp(context, 6f)
+                        bottomMargin = OndeeTheme.dp(context, 8f)
+                    },
+            )
+            addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        }
     }
 
     private fun createTextButton(
@@ -841,242 +855,5 @@ class VolumeCardView(
                 pressed = false,
                 radiusDp = 8f,
             )
-    }
-}
-
-/** Touch-friendly 1..4 frosted-glass quick actions card for Home Bento slots. */
-class HomeActionsCardView(
-    context: Context,
-    private val compact: Boolean,
-    private val spanW: Int,
-    private val spanH: Int,
-    private val onActionClick: (LayoutAction) -> Unit,
-    private val onRequestIcon: (String, (Bitmap?) -> Unit) -> Unit,
-) : LinearLayout(context), WidgetBindable {
-    private var lastItems: List<LayoutAction> = emptyList()
-
-    init {
-        orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val pad = OndeeTheme.dp(context, if (compact) 6f else 8f)
-        setPadding(pad, pad, pad, pad)
-    }
-
-    override fun bind(widget: Widget) {
-        val items = widget.items.take(4)
-        if (items == lastItems && childCount > 0) return
-        lastItems = items
-        removeAllViews()
-        if (items.isEmpty()) return
-
-        val useTwoRows = (spanH >= 2 && items.size > 2) || (spanW == 1 && items.size > 1)
-        val cols = if (useTwoRows) ((items.size + 1) / 2).coerceAtLeast(1) else items.size
-        val rows = if (useTwoRows) 2 else 1
-        val gap = OndeeTheme.dp(context, if (compact) 5f else 7f)
-        val dense = items.size >= 4 && spanH == 1
-
-        var itemIdx = 0
-        for (r in 0 until rows) {
-            val row =
-                LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                }
-            for (c in 0 until cols) {
-                if (itemIdx >= items.size) break
-                val action = items[itemIdx++]
-                val tile = ActionTileView(context, compact, dense, action, onActionClick)
-                if (action.icon.isNotEmpty() && !action.icon.startsWith("sys:")) {
-                    val expected = action.icon
-                    onRequestIcon(expected) { bmp ->
-                        if (action.icon == expected) tile.setIconBitmap(bmp)
-                    }
-                }
-                row.addView(
-                    tile,
-                    LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
-                        if (c > 0) leftMargin = gap
-                    },
-                )
-            }
-            addView(
-                row,
-                LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                    if (r > 0) topMargin = gap
-                },
-            )
-        }
-    }
-}
-
-/**
- * Composable 4x2 Bento ViewGroup laying out heterogeneous Home cards by (x, y, w, h) coordinates in
- * a single measure/layout pass with in-place diff updates.
- */
-class BentoPageView(
-    context: Context,
-    private val onActionClick: (LayoutAction) -> Unit,
-    private val onVolumeOp: (String) -> Unit,
-    private val onRequestIcon: (String, (Bitmap?) -> Unit) -> Unit,
-) : ViewGroup(context) {
-    private var cols = 4
-    private var rows = 2
-    private var compact = true
-    private var isPortrait = false
-    private var gapPx = OndeeTheme.dp(context, 7f)
-    private var padPx = OndeeTheme.dp(context, 8f)
-    private var widgets: List<Widget> = emptyList()
-    private var lastSignature: List<String> = emptyList()
-
-    fun update(
-        widgets: List<Widget>,
-        cols: Int,
-        rows: Int,
-        compact: Boolean,
-        isPortrait: Boolean,
-    ) {
-        val layoutChanged =
-            this.cols != cols ||
-                this.rows != rows ||
-                this.compact != compact ||
-                this.isPortrait != isPortrait
-        this.cols = cols.coerceAtLeast(1)
-        this.rows = rows.coerceAtLeast(1)
-        this.compact = compact
-        this.isPortrait = isPortrait
-        this.widgets = widgets
-        gapPx = OndeeTheme.dp(context, if (compact) 7f else 9f)
-        padPx = OndeeTheme.dp(context, if (compact) 8f else 12f)
-
-        val signature = widgets.map { w ->
-            "${w.id}:${w.kind.wireValue}:${w.x},${w.y},${w.w},${w.h}"
-        }
-        if (layoutChanged || signature != lastSignature) {
-            removeAllViews()
-            lastSignature = signature
-            for (w in widgets) {
-                val card = createCardView(w)
-                (card as WidgetBindable).bind(w)
-                addView(card)
-            }
-            requestLayout()
-        } else {
-            for (i in widgets.indices) {
-                (getChildAt(i) as? WidgetBindable)?.bind(widgets[i])
-            }
-        }
-    }
-
-    fun tickClocks(now: Date) {
-        for (i in 0 until childCount) {
-            (getChildAt(i) as? ClockCardView)?.tickClock(now)
-        }
-    }
-
-    fun wantsSecondTicks(): Boolean {
-        for (i in 0 until childCount) {
-            if ((getChildAt(i) as? ClockCardView)?.wantsSeconds == true) return true
-        }
-        return false
-    }
-
-    fun applyVolumeState(volume: Int, muted: Boolean, available: Boolean) {
-        for (i in 0 until childCount) {
-            (getChildAt(i) as? VolumeCardView)?.applyVolumeState(volume, muted, available)
-        }
-    }
-
-    private fun createCardView(w: Widget): View {
-        val narrow = w.w == 1
-        val hero = w.w >= 2 && w.h >= 2
-        return when (w.kind) {
-            WidgetKind.CLOCK -> ClockCardView(context, compact, narrow, tall = w.h >= 2)
-            WidgetKind.WEATHER -> WeatherCardView(context, compact, wide = w.w >= 2)
-            WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
-            WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact)
-            WidgetKind.HOST -> HostCardView(context, compact)
-            WidgetKind.VOLUME -> VolumeCardView(context, compact, onVolumeOp)
-            WidgetKind.ACTION_GRID ->
-                HomeActionsCardView(context, compact, w.w, w.h, onActionClick, onRequestIcon)
-            WidgetKind.METRIC -> MetricCardView(context, compact || narrow)
-            WidgetKind.RING -> RingCardView(context, compact, hero, narrow)
-            WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, narrow)
-            WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || narrow)
-            WidgetKind.TEXT -> TextCardView(context, compact || narrow)
-            WidgetKind.EMPTY -> EmptySlotView(context, compact)
-        }
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = MeasureSpec.getSize(heightMeasureSpec)
-        setMeasuredDimension(w, h)
-        if (childCount == 0) return
-
-        if (isPortrait) {
-            val count = childCount
-            val availW = (w - padPx * 2).coerceAtLeast(1)
-            val availH = (h - padPx * 2 - gapPx * (count - 1)).coerceAtLeast(1)
-            val itemH = availH / count
-            val cwSpec = MeasureSpec.makeMeasureSpec(availW, MeasureSpec.EXACTLY)
-            val chSpec = MeasureSpec.makeMeasureSpec(itemH, MeasureSpec.EXACTLY)
-            for (i in 0 until count) {
-                getChildAt(i).measure(cwSpec, chSpec)
-            }
-            return
-        }
-
-        val availW = (w - padPx * 2 - gapPx * (cols - 1)).coerceAtLeast(1)
-        val availH = (h - padPx * 2 - gapPx * (rows - 1)).coerceAtLeast(1)
-        val cellW = availW / cols
-        val cellH = availH / rows
-
-        for (i in 0 until childCount) {
-            val card = widgets.getOrNull(i) ?: continue
-            val spanW = card.w.coerceIn(1, cols)
-            val spanH = card.h.coerceIn(1, rows)
-            val cw = spanW * cellW + (spanW - 1) * gapPx
-            val ch = spanH * cellH + (spanH - 1) * gapPx
-            getChildAt(i)
-                .measure(
-                    MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY),
-                )
-        }
-    }
-
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        if (childCount == 0) return
-        val w = r - l
-        val h = b - t
-
-        if (isPortrait) {
-            val count = childCount
-            val availW = (w - padPx * 2).coerceAtLeast(1)
-            val availH = (h - padPx * 2 - gapPx * (count - 1)).coerceAtLeast(1)
-            val itemH = availH / count
-            for (i in 0 until count) {
-                val cy = padPx + i * (itemH + gapPx)
-                getChildAt(i).layout(padPx, cy, padPx + availW, cy + itemH)
-            }
-            return
-        }
-
-        val availW = (w - padPx * 2 - gapPx * (cols - 1)).coerceAtLeast(1)
-        val availH = (h - padPx * 2 - gapPx * (rows - 1)).coerceAtLeast(1)
-        val cellW = availW / cols
-        val cellH = availH / rows
-
-        for (i in 0 until childCount) {
-            val card = widgets.getOrNull(i) ?: continue
-            val gx = card.x.coerceIn(0, cols - 1)
-            val gy = card.y.coerceIn(0, rows - 1)
-            val spanW = card.w.coerceIn(1, cols - gx)
-            val spanH = card.h.coerceIn(1, rows - gy)
-            val cx = padPx + gx * (cellW + gapPx)
-            val cy = padPx + gy * (cellH + gapPx)
-            val cw = spanW * cellW + (spanW - 1) * gapPx
-            val ch = spanH * cellH + (spanH - 1) * gapPx
-            getChildAt(i).layout(cx, cy, cx + cw, cy + ch)
-        }
     }
 }

@@ -24,11 +24,14 @@ data class LayoutSpec(
 }
 
 sealed interface PanelPage {
-    data class Bento(
+    data class Canvas(
         val pageIndex: Int,
+        val pageId: String,
+        val title: String = "",
         val widgets: List<Widget>,
-        val cols: Int = 4,
-        val rows: Int = 2,
+        val cols: Int = 12,
+        val rows: Int = 4,
+        val isLegacyBento: Boolean = false,
     ) : PanelPage
 
     data class Metrics(
@@ -116,26 +119,43 @@ object ResponsiveLayout {
         launcherGrid: LauncherGrid? = null,
     ): List<PanelPage> {
         val pages = ArrayList<PanelPage>()
+        val hasCanvasPages = monitorPages.any { it.template == MonitorTemplate.CANVAS }
         when {
             monitorPages.isNotEmpty() -> {
                 monitorPages.forEachIndexed { idx, mp ->
-                    if (mp.template == MonitorTemplate.BENTO_4X2) {
-                        pages.add(
-                            PanelPage.Bento(
-                                pageIndex = idx,
-                                widgets = mp.widgets,
-                                cols = if (mp.cols > 0) mp.cols else 4,
-                                rows = if (mp.rows > 0) mp.rows else 2,
+                    when (mp.template) {
+                        MonitorTemplate.CANVAS ->
+                            pages.add(
+                                PanelPage.Canvas(
+                                    pageIndex = idx,
+                                    pageId = mp.id,
+                                    title = mp.title,
+                                    widgets = mp.widgets,
+                                    cols = if (mp.cols > 0) mp.cols else 12,
+                                    rows = if (mp.rows > 0) mp.rows else 4,
+                                    isLegacyBento = false,
+                                )
                             )
-                        )
-                    } else {
-                        pages.add(
-                            PanelPage.Metrics(
-                                pageIndex = idx,
-                                widgets = mp.widgets,
-                                template = mp.template,
+                        MonitorTemplate.BENTO_4X2 ->
+                            pages.add(
+                                PanelPage.Canvas(
+                                    pageIndex = idx,
+                                    pageId = mp.id,
+                                    title = mp.title,
+                                    widgets = mp.widgets,
+                                    cols = if (mp.cols > 0) mp.cols else 4,
+                                    rows = if (mp.rows > 0) mp.rows else 2,
+                                    isLegacyBento = true,
+                                )
                             )
-                        )
+                        else ->
+                            pages.add(
+                                PanelPage.Metrics(
+                                    pageIndex = idx,
+                                    widgets = mp.widgets,
+                                    template = mp.template,
+                                )
+                            )
                     }
                 }
             }
@@ -148,7 +168,9 @@ object ResponsiveLayout {
                 }
             }
         }
-        if (actions.isNotEmpty()) {
+        // Only append legacy standalone Launcher pages when server is NOT sending unified canvas
+        // pages.
+        if (!hasCanvasPages && actions.isNotEmpty()) {
             val lCols = launcherGrid?.cols ?: spec.launcherCols
             val lRows = launcherGrid?.rows ?: spec.launcherRows
             val perPage = (lCols * lRows).coerceAtLeast(1)
@@ -167,16 +189,27 @@ object ResponsiveLayout {
     }
 
     fun reportablePage(currentPage: PanelPage?, displayMode: DisplayMode): PageState =
+        reportablePageState(currentPage, displayMode).first
+
+    fun reportablePageState(
+        currentPage: PanelPage?,
+        displayMode: DisplayMode,
+    ): Pair<PageState, String?> =
         when (displayMode) {
-            DisplayMode.SLEEPING -> PageState.ASLEEP
-            DisplayMode.STANDBY_CLOCK -> PageState.CLOCK
-            DisplayMode.PAIRING -> PageState.CLOCK
+            DisplayMode.SLEEPING -> PageState.ASLEEP to null
+            DisplayMode.STANDBY_CLOCK -> PageState.CLOCK to null
+            DisplayMode.PAIRING -> PageState.CLOCK to null
             DisplayMode.PANEL ->
                 when (currentPage) {
-                    is PanelPage.Bento -> PageState.HOME
-                    is PanelPage.Launcher -> PageState.LAUNCHER
+                    is PanelPage.Canvas ->
+                        if (currentPage.isLegacyBento) {
+                            PageState.HOME to null
+                        } else {
+                            PageState.CANVAS to currentPage.pageId
+                        }
+                    is PanelPage.Launcher -> PageState.LAUNCHER to null
                     is PanelPage.Metrics,
-                    null -> PageState.METRICS
+                    null -> PageState.METRICS to null
                 }
         }
 }

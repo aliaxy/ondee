@@ -1,0 +1,239 @@
+package dev.ondee.panel.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.view.View
+import android.view.ViewGroup
+import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.Widget
+import dev.ondee.panel.protocol.WidgetKind
+import java.util.Date
+import kotlin.math.roundToInt
+
+/**
+ * Generic multi-device 12x4 (and legacy 4x2 Bento) canvas ViewGroup laying out heterogeneous cards
+ * proportionally in landscape and reflowing them in reading order (y, x) in portrait mode.
+ */
+class CanvasPageView(
+    context: Context,
+    private val onActionClick: (LayoutAction) -> Unit,
+    private val onVolumeOp: (String) -> Unit,
+    private val onRequestIcon: (String, (Bitmap?) -> Unit) -> Unit,
+) : ViewGroup(context) {
+    private var cols = 12
+    private var rows = 4
+    private var compact = true
+    private var isPortrait = false
+    private var gapPx = OndeeTheme.dp(context, 7f)
+    private var padPx = OndeeTheme.dp(context, 8f)
+    private var widgets: List<Widget> = emptyList()
+    private var portraitRows: List<List<Widget>> = emptyList()
+    private var lastSignature: List<String> = emptyList()
+
+    fun update(
+        widgets: List<Widget>,
+        cols: Int,
+        rows: Int,
+        compact: Boolean,
+        isPortrait: Boolean,
+    ) {
+        val safeCols = cols.coerceAtLeast(1)
+        val safeRows = rows.coerceAtLeast(1)
+        val layoutChanged =
+            this.cols != safeCols ||
+                this.rows != safeRows ||
+                this.compact != compact ||
+                this.isPortrait != isPortrait
+        this.cols = safeCols
+        this.rows = safeRows
+        this.compact = compact
+        this.isPortrait = isPortrait
+        this.widgets = widgets
+        this.portraitRows =
+            if (isPortrait) CanvasGridMath.portraitRows(widgets, safeCols) else emptyList()
+        gapPx = OndeeTheme.dp(context, if (compact) 6f else 9f)
+        padPx = OndeeTheme.dp(context, if (compact) 8f else 12f)
+
+        val ordered = if (isPortrait) portraitRows.flatten() else widgets
+        val signature = ordered.map { w ->
+            "${w.id}:${w.kind.wireValue}:${w.x},${w.y},${w.w},${w.h}:${w.density}"
+        }
+        if (layoutChanged || signature != lastSignature) {
+            removeAllViews()
+            lastSignature = signature
+            for (w in ordered) {
+                val card = createCardView(w)
+                (card as WidgetBindable).bind(w)
+                addView(card)
+            }
+            requestLayout()
+        } else {
+            for (i in ordered.indices) {
+                (getChildAt(i) as? WidgetBindable)?.bind(ordered[i])
+            }
+        }
+    }
+
+    fun tickClocks(now: Date) {
+        for (i in 0 until childCount) {
+            (getChildAt(i) as? ClockCardView)?.tickClock(now)
+        }
+    }
+
+    fun wantsSecondTicks(): Boolean {
+        for (i in 0 until childCount) {
+            if ((getChildAt(i) as? ClockCardView)?.wantsSeconds == true) return true
+        }
+        return false
+    }
+
+    fun applyVolumeState(volume: Int, muted: Boolean, available: Boolean) {
+        for (i in 0 until childCount) {
+            (getChildAt(i) as? VolumeCardView)?.applyVolumeState(volume, muted, available)
+        }
+    }
+
+    private fun createCardView(w: Widget): View {
+        val widthFrac = w.w.toFloat() / cols.toFloat()
+        val heightFrac = w.h.toFloat() / rows.toFloat()
+        val narrow = widthFrac <= 0.34f
+        val wide = widthFrac >= 0.5f
+        val tall = heightFrac >= 0.75f
+        val short = heightFrac <= 0.30f && !isPortrait
+        val hero = wide && tall
+
+        val w12 = ((w.w * 12f) / cols).roundToInt().coerceIn(1, 12)
+        val h4 = ((w.h * 4f) / rows).roundToInt().coerceIn(1, 4)
+
+        return when (w.kind) {
+            WidgetKind.CLOCK -> ClockCardView(context, compact, narrow, tall = tall)
+            WidgetKind.WEATHER -> WeatherCardView(context, compact, wide = wide)
+            WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
+            WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact)
+            WidgetKind.HOST -> HostCardView(context, compact)
+            WidgetKind.VOLUME -> VolumeCardView(context, compact, onVolumeOp, short = short)
+            WidgetKind.ACTION_GRID ->
+                CanvasActionGridCardView(context, compact, w12, h4, onActionClick, onRequestIcon)
+            WidgetKind.ACTION_TILE ->
+                CanvasActionTileCardView(context, compact, short, onActionClick, onRequestIcon)
+            WidgetKind.METRIC -> MetricCardView(context, compact || narrow, short = short)
+            WidgetKind.RING -> RingCardView(context, compact, hero, narrow)
+            WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, narrow)
+            WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || narrow)
+            WidgetKind.TEXT -> TextCardView(context, compact || narrow)
+            WidgetKind.EMPTY -> EmptySlotView(context, compact)
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(w, h)
+        if (childCount == 0) return
+
+        if (isPortrait) {
+            measurePortrait(w, h)
+            return
+        }
+
+        val innerW = (w - padPx * 2).coerceAtLeast(1)
+        val innerH = (h - padPx * 2).coerceAtLeast(1)
+        val stepW = (innerW + gapPx).toFloat() / cols
+        val stepH = (innerH + gapPx).toFloat() / rows
+
+        for (i in 0 until childCount) {
+            val card = widgets.getOrNull(i) ?: continue
+            val gx = card.x.coerceIn(0, cols - 1)
+            val gy = card.y.coerceIn(0, rows - 1)
+            val spanW = card.w.coerceIn(1, cols - gx)
+            val spanH = card.h.coerceIn(1, rows - gy)
+            val left = (gx * stepW).roundToInt()
+            val right = ((gx + spanW) * stepW).roundToInt() - gapPx
+            val top = (gy * stepH).roundToInt()
+            val bottom = ((gy + spanH) * stepH).roundToInt() - gapPx
+            val cw = (right - left).coerceAtLeast(1)
+            val ch = (bottom - top).coerceAtLeast(1)
+            getChildAt(i)
+                .measure(
+                    MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY),
+                )
+        }
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        if (childCount == 0) return
+        val w = r - l
+        val h = b - t
+
+        if (isPortrait) {
+            layoutPortrait(w, h)
+            return
+        }
+
+        val innerW = (w - padPx * 2).coerceAtLeast(1)
+        val innerH = (h - padPx * 2).coerceAtLeast(1)
+        val stepW = (innerW + gapPx).toFloat() / cols
+        val stepH = (innerH + gapPx).toFloat() / rows
+
+        for (i in 0 until childCount) {
+            val card = widgets.getOrNull(i) ?: continue
+            val gx = card.x.coerceIn(0, cols - 1)
+            val gy = card.y.coerceIn(0, rows - 1)
+            val spanW = card.w.coerceIn(1, cols - gx)
+            val spanH = card.h.coerceIn(1, rows - gy)
+            val cx = padPx + (gx * stepW).roundToInt()
+            val cr = padPx + ((gx + spanW) * stepW).roundToInt() - gapPx
+            val cy = padPx + (gy * stepH).roundToInt()
+            val cb = padPx + ((gy + spanH) * stepH).roundToInt() - gapPx
+            getChildAt(i).layout(cx, cy, cr.coerceAtLeast(cx + 1), cb.coerceAtLeast(cy + 1))
+        }
+    }
+
+    private fun measurePortrait(w: Int, h: Int) {
+        val rowCount = portraitRows.size.coerceAtLeast(1)
+        val availW = (w - padPx * 2).coerceAtLeast(1)
+        val availH = (h - padPx * 2 - gapPx * (rowCount - 1)).coerceAtLeast(1)
+        val rowWeights = portraitRows.map { row -> row.maxOf { it.h.coerceAtLeast(1) } }
+        val totalWeight = rowWeights.sum().coerceAtLeast(1)
+
+        var childIdx = 0
+        for ((rIdx, row) in portraitRows.withIndex()) {
+            val rowH =
+                ((availH.toFloat() * rowWeights[rIdx]) / totalWeight).roundToInt().coerceAtLeast(1)
+            val colCount = row.size.coerceAtLeast(1)
+            val cellW = ((availW - gapPx * (colCount - 1)) / colCount).coerceAtLeast(1)
+            for (c in 0 until colCount) {
+                if (childIdx >= childCount) break
+                getChildAt(childIdx++)
+                    .measure(
+                        MeasureSpec.makeMeasureSpec(cellW, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(rowH, MeasureSpec.EXACTLY),
+                    )
+            }
+        }
+    }
+
+    private fun layoutPortrait(w: Int, h: Int) {
+        val rowCount = portraitRows.size.coerceAtLeast(1)
+        val availW = (w - padPx * 2).coerceAtLeast(1)
+        val availH = (h - padPx * 2 - gapPx * (rowCount - 1)).coerceAtLeast(1)
+        val rowWeights = portraitRows.map { row -> row.maxOf { it.h.coerceAtLeast(1) } }
+        val totalWeight = rowWeights.sum().coerceAtLeast(1)
+
+        var childIdx = 0
+        var cy = padPx
+        for ((rIdx, row) in portraitRows.withIndex()) {
+            val rowH =
+                ((availH.toFloat() * rowWeights[rIdx]) / totalWeight).roundToInt().coerceAtLeast(1)
+            val colCount = row.size.coerceAtLeast(1)
+            val cellW = ((availW - gapPx * (colCount - 1)) / colCount).coerceAtLeast(1)
+            for (c in 0 until colCount) {
+                if (childIdx >= childCount) break
+                val cx = padPx + c * (cellW + gapPx)
+                getChildAt(childIdx++).layout(cx, cy, cx + cellW, cy + rowH)
+            }
+            cy += rowH + gapPx
+        }
+    }
+}

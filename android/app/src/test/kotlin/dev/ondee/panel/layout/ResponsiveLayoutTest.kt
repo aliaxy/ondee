@@ -163,9 +163,69 @@ class ResponsiveLayoutTest {
             )
         val pages = ResponsiveLayout.buildPages(emptyList(), emptyList(), spec, listOf(homeData))
         assertEquals(1, pages.size)
-        val bento = pages[0] as PanelPage.Bento
+        val bento = pages[0] as PanelPage.Canvas
         assertEquals(4, bento.cols)
         assertEquals(2, bento.rows)
+        assertTrue(bento.isLegacyBento)
         assertEquals(PageState.HOME, ResponsiveLayout.reportablePage(bento, DisplayMode.PANEL))
+    }
+
+    @Test
+    fun buildPagesMapsCanvasPagesWithoutAppendingLegacyLauncherAndReportsPageId() {
+        val spec = ResponsiveLayout.computeSpec(533, 320)
+        val canvasPages =
+            listOf(
+                MonitorPageData(
+                    id = "home",
+                    title = "Home",
+                    template = MonitorTemplate.CANVAS,
+                    cols = 12,
+                    rows = 4,
+                    widgets =
+                        listOf(
+                            Widget(id = "c1", kind = WidgetKind.CLOCK, x = 0, y = 0, w = 6, h = 2)
+                        ),
+                ),
+                MonitorPageData(
+                    id = "launcher-1",
+                    title = "Launcher",
+                    template = MonitorTemplate.CANVAS,
+                    cols = 12,
+                    rows = 4,
+                    widgets =
+                        listOf(
+                            Widget(
+                                id = "g1",
+                                kind = WidgetKind.ACTION_GRID,
+                                x = 0,
+                                y = 0,
+                                w = 12,
+                                h = 4,
+                                density = "compact",
+                            )
+                        ),
+                ),
+            )
+        val actions = listOf(LayoutAction(id = "a1", label = "App 1"))
+        val pages = ResponsiveLayout.buildPages(emptyList(), actions, spec, canvasPages)
+        // Must NOT auto-append legacy PanelPage.Launcher when server sends unified canvas pages.
+        assertEquals(2, pages.size)
+        val p0 = pages[0] as PanelPage.Canvas
+        val p1 = pages[1] as PanelPage.Canvas
+        assertEquals(12, p0.cols)
+        assertEquals(4, p0.rows)
+        assertFalse(p0.isLegacyBento)
+        assertEquals(
+            PageState.CANVAS to "home",
+            ResponsiveLayout.reportablePageState(p0, DisplayMode.PANEL),
+        )
+        assertEquals(
+            PageState.CANVAS to "launcher-1",
+            ResponsiveLayout.reportablePageState(p1, DisplayMode.PANEL),
+        )
+        assertEquals(
+            PageState.CLOCK to null,
+            ResponsiveLayout.reportablePageState(p0, DisplayMode.STANDBY_CLOCK),
+        )
     }
 }

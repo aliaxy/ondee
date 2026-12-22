@@ -282,4 +282,39 @@ class ProtocolCodecTest {
         assertFalse(dev.ondee.panel.data.HostRepository.isWeatherFresh(t0, t0 + 10_801L))
         assertFalse(dev.ondee.panel.data.HostRepository.isWeatherFresh(0L, t0))
     }
+
+    @Test
+    fun v050CanvasPageIdDensityAndActionTileCodecs() {
+        val stateObj = JSONObject(ProtocolCodec.encodeClientState(PageState.CANVAS, "page-home"))
+        assertEquals("client.state", stateObj.getString("type"))
+        assertEquals("canvas", stateObj.getString("page"))
+        assertEquals("page-home", stateObj.getString("page_id"))
+
+        val stateNoId = JSONObject(ProtocolCodec.encodeClientState(PageState.CLOCK))
+        assertFalse(stateNoId.has("page_id"))
+
+        val frame =
+            ProtocolCodec.decodeServerMessage(
+                """{
+                "type":"frame","rev":30,"ts":1735000100,"widgets":[],
+                "pages":[{
+                    "id":"home","title":"Home","template":"canvas","cols":12,"rows":4,
+                    "widgets":[
+                        {"id":"ag1","kind":"action_grid","x":0,"y":0,"w":12,"h":2,"density":"compact","items":[{"id":"app1","label":"VS Code"}]},
+                        {"id":"at1","kind":"action_tile","x":0,"y":2,"w":3,"h":1,"items":[{"id":"sys:lock_screen","label":"Lock","icon":"sys:lock_screen"}]}
+                    ]
+                }]
+            }"""
+            ) as ServerMessage.Frame
+        assertEquals(1, frame.pages.size)
+        val p = frame.pages[0]
+        assertEquals(MonitorTemplate.CANVAS, p.template)
+        assertEquals(12, p.cols)
+        assertEquals(4, p.rows)
+        assertEquals(2, p.widgets.size)
+        assertEquals(WidgetKind.ACTION_GRID, p.widgets[0].kind)
+        assertEquals("compact", p.widgets[0].density)
+        assertEquals(WidgetKind.ACTION_TILE, p.widgets[1].kind)
+        assertEquals("sys:lock_screen", p.widgets[1].items[0].icon)
+    }
 }

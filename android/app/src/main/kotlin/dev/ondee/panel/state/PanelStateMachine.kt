@@ -24,7 +24,10 @@ sealed interface PanelEffect {
 
     data class SleepProbe(val active: Boolean) : PanelEffect
 
-    data class ReportClientState(val page: PageState) : PanelEffect
+    data class ReportClientState(
+        val page: PageState,
+        val pageId: String? = null,
+    ) : PanelEffect
 }
 
 data class PanelState(
@@ -34,6 +37,7 @@ data class PanelState(
     val displayMode: DisplayMode = DisplayMode.PAIRING,
     val activePageIsLauncher: Boolean = false,
     val activePanelPage: PageState = PageState.METRICS,
+    val activePanelPageId: String? = null,
     val keepClockAlwaysOn: Boolean = false,
     val manualStandby: Boolean = false,
     val nightSleepActive: Boolean = false,
@@ -54,6 +58,14 @@ data class PanelState(
                 DisplayMode.PAIRING -> PageState.CLOCK
                 DisplayMode.PANEL ->
                     if (activePageIsLauncher) PageState.LAUNCHER else activePanelPage
+            }
+
+    val desiredClientPageId: String?
+        get() =
+            if (displayMode == DisplayMode.PANEL && desiredClientPage == PageState.CANVAS) {
+                activePanelPageId
+            } else {
+                null
             }
 }
 
@@ -179,12 +191,27 @@ class PanelStateMachine(
             nowMs = nowMs,
         )
 
-    fun onPanelPageChanged(current: PanelState, page: PageState, nowMs: Long): TransitionResult {
+    fun onPanelPageChanged(
+        current: PanelState,
+        page: PageState,
+        nowMs: Long,
+        pageId: String? = null,
+    ): TransitionResult {
         val isLauncher = page == PageState.LAUNCHER
-        if (current.activePanelPage == page && current.activePageIsLauncher == isLauncher) {
+        val normalizedPageId = if (page == PageState.CANVAS) pageId?.ifBlank { null } else null
+        if (
+            current.activePanelPage == page &&
+                current.activePageIsLauncher == isLauncher &&
+                current.activePanelPageId == normalizedPageId
+        ) {
             return TransitionResult(current, emptyList(), nextTickAtMs(current))
         }
-        val next = current.copy(activePanelPage = page, activePageIsLauncher = isLauncher)
+        val next =
+            current.copy(
+                activePanelPage = page,
+                activePageIsLauncher = isLauncher,
+                activePanelPageId = normalizedPageId,
+            )
         return finalize(current, next, emptyList(), nowMs)
     }
 
@@ -349,8 +376,13 @@ class PanelStateMachine(
             effects.add(PanelEffect.SleepProbe(nextSleepProbe))
         }
 
-        if (previous.desiredClientPage != next.desiredClientPage) {
-            effects.add(PanelEffect.ReportClientState(next.desiredClientPage))
+        if (
+            previous.desiredClientPage != next.desiredClientPage ||
+                previous.desiredClientPageId != next.desiredClientPageId
+        ) {
+            effects.add(
+                PanelEffect.ReportClientState(next.desiredClientPage, next.desiredClientPageId)
+            )
         }
 
         return TransitionResult(
