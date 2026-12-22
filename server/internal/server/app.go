@@ -20,6 +20,7 @@ import (
 	"github.com/aliaxy/ondee/server/internal/hub"
 	"github.com/aliaxy/ondee/server/internal/notify"
 	"github.com/aliaxy/ondee/server/internal/pairing"
+	"github.com/aliaxy/ondee/server/internal/photo"
 	"github.com/aliaxy/ondee/server/internal/platform"
 	"github.com/aliaxy/ondee/server/internal/push"
 	"github.com/aliaxy/ondee/server/internal/tlsutil"
@@ -55,6 +56,7 @@ type App struct {
 	pairing     *pairing.Manager
 	pushStore   *push.Store
 	notifyStore *notify.Store
+	photoMgr    *photo.Manager
 	weather     *weather.Client
 	hub         *hub.Hub
 	watcher     *config.Watcher
@@ -171,6 +173,12 @@ func New(opts Options) (*App, error) {
 	}
 	a.notifyStore = notifyStore
 
+	photoMgr, err := photo.NewManager(filepath.Join(cfgDir, "cache", "photos"))
+	if err != nil {
+		return nil, fmt.Errorf("init photo manager: %w", err)
+	}
+	a.photoMgr = photoMgr
+
 	a.hub = hub.New(
 		stateStore.HostID(),
 		&cfg,
@@ -185,6 +193,7 @@ func New(opts Options) (*App, error) {
 	a.hub.SetSystemController(plat.System)
 	a.hub.SetWeatherFetcher(wClient)
 	a.hub.SetNotificationProvider(a.notifyStore)
+	a.hub.SetPhotoProvider(a.photoMgr)
 
 	a.watcher = config.NewWatcher(cfgDir, &cfg, logger, a.applyReloadedConfig)
 	return a, nil

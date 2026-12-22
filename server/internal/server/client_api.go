@@ -12,6 +12,7 @@ import (
 
 	"github.com/aliaxy/ondee/server/internal/config"
 	"github.com/aliaxy/ondee/server/internal/pairing"
+	"github.com/aliaxy/ondee/server/internal/photo"
 	"github.com/aliaxy/ondee/server/internal/platform"
 	"github.com/aliaxy/ondee/server/internal/protocol"
 )
@@ -26,6 +27,7 @@ func (a *App) clientHandler() http.Handler {
 	mux.HandleFunc("POST /api/v1/notifications/read", a.requireBearer(a.handleClientNotificationsRead))
 	mux.HandleFunc("POST /api/v1/notifications/clear", a.requireBearer(a.handleClientNotificationsClear))
 	mux.HandleFunc("GET /api/v1/icons/{file}", a.requireBearer(a.handleIconGet))
+	mux.HandleFunc("GET /api/v1/photos/{file}", a.requireBearer(a.handlePhotoGet))
 	return mux
 }
 
@@ -246,6 +248,31 @@ func isAudioSystemTarget(target string) bool {
 
 func (a *App) handleIconGet(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
 	a.serveCachedIcon(w, r, r.PathValue("file"))
+}
+
+func (a *App) handlePhotoGet(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
+	a.serveCachedPhoto(w, r, r.PathValue("file"))
+}
+
+func (a *App) serveCachedPhoto(w http.ResponseWriter, r *http.Request, file string) {
+	hash, ok := strings.CutSuffix(file, ".jpg")
+	if !ok {
+		writeJSONError(w, http.StatusNotFound, "photo not found")
+		return
+	}
+	data, err := a.photoMgr.GetJPEG(hash)
+	if err != nil {
+		if errors.Is(err, photo.ErrInvalidHash) {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSONError(w, http.StatusNotFound, "photo not found")
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeContent(w, r, hash+".jpg", time.Time{}, bytes.NewReader(data))
 }
 
 func (a *App) serveCachedIcon(w http.ResponseWriter, r *http.Request, file string) {

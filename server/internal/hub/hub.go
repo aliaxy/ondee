@@ -36,6 +36,11 @@ type NotificationProvider interface {
 	Snapshot(limit int) ([]protocol.NotificationItem, int)
 }
 
+// PhotoManifestProvider lazily resolves local photo directories into hashed photo manifests.
+type PhotoManifestProvider interface {
+	Manifest(dir string) ([]protocol.PhotoItem, string)
+}
+
 type weatherQueryKey struct {
 	lat  float64
 	lon  float64
@@ -78,6 +83,7 @@ type Hub struct {
 	system           platform.SystemController
 	weatherFetcher   WeatherFetcher
 	notifyProvider   NotificationProvider
+	photoProvider    PhotoManifestProvider
 	pushStore        *push.Store
 	logger           *slog.Logger
 	onClientsChanged func()
@@ -201,6 +207,13 @@ func (h *Hub) SetSystemController(sys platform.SystemController) {
 func (h *Hub) SetNotificationProvider(np NotificationProvider) {
 	h.mu.Lock()
 	h.notifyProvider = np
+	h.mu.Unlock()
+}
+
+// SetPhotoProvider attaches a lazy local photo directory manifest provider.
+func (h *Hub) SetPhotoProvider(pp PhotoManifestProvider) {
+	h.mu.Lock()
+	h.photoProvider = pp
 	h.mu.Unlock()
 }
 
@@ -676,6 +689,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		return
 	}
 	np := h.notifyProvider
+	pp := h.photoProvider
 	if snap != nil {
 		cp := *snap
 		h.lastSnap = &cp
@@ -698,6 +712,10 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 	if np != nil {
 		notifs, unread = np.Snapshot(config.MaxNotifyMaxItems)
 	}
+	var photoFn func(string) ([]protocol.PhotoItem, string)
+	if pp != nil {
+		photoFn = pp.Manifest
+	}
 	pages, widgets := BuildFramePagesWithContext(&FrameContext{
 		Snap:                h.lastSnap,
 		Hist:                &histSnap,
@@ -705,6 +723,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		Weather:             weatherSnap,
 		Notifications:       notifs,
 		UnreadNotifications: unread,
+		PhotoManifest:       photoFn,
 	}, &h.cfg, pushed)
 	nowUnix := time.Now().Unix()
 

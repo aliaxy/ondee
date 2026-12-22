@@ -53,6 +53,8 @@ func (a *App) adminHandler() http.Handler {
 		mux.HandleFunc("POST "+prefix+"/actions/test", a.handleAdminActionTest)
 		mux.HandleFunc("POST "+prefix+"/volume", a.handleAdminVolumeControl)
 		mux.HandleFunc("GET "+prefix+"/icons/{file}", a.handleAdminIconGet)
+		mux.HandleFunc("GET "+prefix+"/photos/{file}", a.handleAdminPhotoGet)
+		mux.HandleFunc("POST "+prefix+"/photos/check", a.handleAdminPhotoCheck)
 		mux.HandleFunc("PUT "+prefix+"/autostart", a.handleAdminAutostartPut)
 		mux.HandleFunc("GET "+prefix+"/events", a.handleAdminEventsSSE)
 		mux.HandleFunc("GET "+prefix+"/preview", a.handleConsolePreviewSSE)
@@ -169,6 +171,33 @@ func (a *App) handleConsoleNotificationsClear(w http.ResponseWriter, r *http.Req
 		"ok":           true,
 		"changed":      changed,
 		"unread_count": a.notifyStore.UnreadCount(),
+	})
+}
+
+func (a *App) handleAdminPhotoGet(w http.ResponseWriter, r *http.Request) {
+	a.serveCachedPhoto(w, r, r.PathValue("file"))
+}
+
+func (a *App) handleAdminPhotoCheck(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Dir string `json:"dir"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	count, err := a.photoMgr.CheckDir(req.Dir)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":    false,
+			"count": 0,
+			"error": err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"count": count,
 	})
 }
 
