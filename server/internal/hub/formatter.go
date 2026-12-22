@@ -826,7 +826,7 @@ func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 	var sub string
 	if hasField(slot.Fields, "ping", []string{"ping"}) && snap.PingMs != nil {
 		if snap.PingLossPct != nil {
-			sub = fmt.Sprintf("Ping %.0fms · %.0f%%", math.Round(*snap.PingMs), math.Round(*snap.PingLossPct))
+			sub = fmt.Sprintf("Ping %.0fms · Loss %.0f%%", math.Round(*snap.PingMs), math.Round(*snap.PingLossPct))
 		} else {
 			sub = fmt.Sprintf("Ping %.0fms", math.Round(*snap.PingMs))
 		}

@@ -377,8 +377,8 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 		},
 	}
 	pages3, _ := BuildFramePages(snap, &histSnap2, &cfg3, nil)
-	if pages3[0].Widgets[0].Sub != "Ping 18ms · 0%" {
-		t.Fatalf("expected NET with ping enabled to show Ping 18ms · 0%% sub, got %+v", pages3[0].Widgets[0])
+	if pages3[0].Widgets[0].Sub != "Ping 18ms · Loss 0%" {
+		t.Fatalf("expected NET with ping enabled to show Ping 18ms · Loss 0%% sub, got %+v", pages3[0].Widgets[0])
 	}
 	if pages3[0].Widgets[1].Sub != "" {
 		t.Fatalf("expected NET with empty fields [] to hide ping sub, got %+v", pages3[0].Widgets[1])

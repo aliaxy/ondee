@@ -660,6 +660,10 @@ func (c *darwinCollector) readDiskSpaceLocked() (usedGB, totalGB, pct float64, v
 		if err := unix.Statfs(cand.path, &st); err != nil || st.Blocks == 0 || st.Bsize <= 0 {
 			continue
 		}
+		// Skip macOS hidden/system APFS mounts (e.g. /Volumes/Recovery, Preboot, VM) marked nobrowse.
+		if cand.path != "/" && st.Flags&unix.MNT_DONTBROWSE != 0 {
+			continue
+		}
 		if _, dup := seenFS[st.Fsid]; dup {
 			continue
 		}

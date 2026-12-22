@@ -100,15 +100,19 @@ class ClockCardView(
                 gravity = Gravity.CENTER_VERTICAL
                 visibility = GONE
             }
-        val iconPx = OndeeTheme.dp(context, if (tall) 18f else 14f)
+        val iconPx = OndeeTheme.dp(context, if (tall) 24f else if (narrow) 16f else 20f)
         weatherIconView =
             ImageView(context).apply {
                 setImageDrawable(weatherIconDrawable)
             }
         weatherTextView =
             TextView(context).apply {
-                setTextColor(OndeeTheme.BADGE_TEXT)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 12.5f else 11f)
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (tall) 18f else if (narrow) 13.5f else 16.5f,
+                )
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -117,7 +121,7 @@ class ClockCardView(
         weatherRow.addView(
             weatherTextView,
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = OndeeTheme.dp(context, 5f)
+                leftMargin = OndeeTheme.dp(context, if (narrow) 4f else 6f)
             },
         )
         subView =
@@ -139,7 +143,7 @@ class ClockCardView(
         addView(
             weatherRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(context, if (tall) 6f else 3f)
+                topMargin = OndeeTheme.dp(context, if (tall) 8f else 5f)
             },
         )
         addView(
@@ -174,7 +178,7 @@ class ClockCardView(
             weatherRow.visibility = VISIBLE
             weatherIconDrawable.setIcon(wx.icon)
             val txt = formatClockWeatherText(wx, tall)
-            if (weatherTextView.text.toString() != txt) weatherTextView.text = txt
+            if (weatherTextView.text.toString() != txt.toString()) weatherTextView.text = txt
         } else {
             weatherRow.visibility = GONE
         }
@@ -242,12 +246,27 @@ class ClockCardView(
         return sb
     }
 
-    private fun formatClockWeatherText(wx: WeatherInfo, full: Boolean): String {
-        val unitSym = if (wx.unit == "f") "°F" else "°"
+    private fun formatClockWeatherText(wx: WeatherInfo, full: Boolean): CharSequence {
+        val unitSym = if (wx.unit == "f") "°F" else "°C"
         val tStr = "${wx.temp.roundToInt()}$unitSym"
         if (!full) return tStr
+        val sb = SpannableStringBuilder(tStr)
+        val detailStart = sb.length
         val cond = if (wx.condition.isNotEmpty()) " ${wx.condition}" else ""
-        return "$tStr$cond · ${wx.lo.roundToInt()}°/${wx.hi.roundToInt()}°"
+        sb.append("$cond · ${wx.lo.roundToInt()}°/${wx.hi.roundToInt()}°")
+        sb.setSpan(
+            RelativeSizeSpan(0.72f),
+            detailStart,
+            sb.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        sb.setSpan(
+            ForegroundColorSpan(OndeeTheme.TEXT_SECONDARY),
+            detailStart,
+            sb.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        return sb
     }
 
     companion object {
@@ -313,7 +332,7 @@ class WeatherCardView(
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-        val iconPx = OndeeTheme.dp(context, if (wide) 28f else 22f)
+        val iconPx = OndeeTheme.dp(context, if (wide) 34f else 26f)
         iconView =
             ImageView(context).apply {
                 setImageDrawable(iconDrawable)
@@ -321,7 +340,7 @@ class WeatherCardView(
         tempView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 30f else 24f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 34f else 26f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
                 includeFontPadding = false

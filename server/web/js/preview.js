@@ -390,7 +390,7 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
       if (fields.includes("ping") && snap.ping_ms != null) {
         sub =
           snap.ping_loss_pct != null
-            ? `Ping ${Math.round(snap.ping_ms)}ms · ${Math.round(snap.ping_loss_pct)}%`
+            ? `Ping ${Math.round(snap.ping_ms)}ms · Loss ${Math.round(snap.ping_loss_pct)}%`
             : `Ping ${Math.round(snap.ping_ms)}ms`;
       }
       return {
@@ -932,11 +932,11 @@ export function renderHomePreview(container, opts) {
       const wInfo = c.show_weather ? weather : null;
       let weatherHTML = "";
       if (wInfo) {
-        const uSym = wInfo.unit === "f" ? "°F" : "°";
+        const uSym = wInfo.unit === "f" ? "°F" : "°C";
         if (c.h <= 1) {
-          weatherHTML = `<div class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, 13)}<span class="mono">${Math.round(wInfo.temp)}${uSym}</span></div>`;
+          weatherHTML = `<div class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, compact ? 16 : 20)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span></div>`;
         } else {
-          weatherHTML = `<div class="lx04-clock-wx full">${renderWeatherIconSVG(wInfo.icon, 16)}<span class="mono">${Math.round(wInfo.temp)}${uSym}</span><span>${escapeHTML(wInfo.condition || "")}</span><span class="muted mono">${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span></div>`;
+          weatherHTML = `<div class="lx04-clock-wx full">${renderWeatherIconSVG(wInfo.icon, 24)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span><span class="lx04-clock-wx-detail">${escapeHTML(wInfo.condition || "")} · <span class="mono">${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span></span></div>`;
         }
       }
       inner = `
@@ -960,7 +960,7 @@ export function renderHomePreview(container, opts) {
             <span class="lx04-sub">${escapeHTML(wInfo.condition || "")}</span>
           </div>
           <div class="lx04-wx-main">
-            ${renderWeatherIconSVG(wInfo.icon, c.w === 1 ? 22 : 26)}
+            ${renderWeatherIconSVG(wInfo.icon, c.w === 1 ? 24 : 30)}
             <span class="lx04-val mono">${Math.round(wInfo.temp)}<span class="lx04-unit">${uSym}</span></span>
           </div>
           ${c.w >= 2 ? `<div class="lx04-sub mono">${Math.round(wInfo.lo)}° / ${Math.round(wInfo.hi)}° · ${Math.round(wInfo.feels_like)}°</div>` : ""}`;

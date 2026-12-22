@@ -1022,18 +1022,20 @@ body {
 }
 
 .lx04-sr-mem {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
 }
 
 .lx04-sr-disks {
-  margin-top: auto;
+  margin-top: 4px;
   display: grid;
   grid-template-columns: repeat(var(--sr-cols, 2), minmax(0, 1fr));
   gap: 6px;
-  padding-top: 4px;
+  padding-top: 2px;
 }
 
 .lx04-sr-item {
@@ -1044,8 +1046,8 @@ body {
   display: flex;
   justify-content: space-between;
   gap: 4px;
-  font-size: 9.5px;
-  line-height: 1.1;
+  font-size: 10.5px;
+  line-height: 1.15;
 }
 
 .lx04-sr-lbl {
@@ -1098,10 +1100,34 @@ body {
 .lx04-clock-wx {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 3px;
-  font-size: 10.5px;
-  color: #cbd5e1;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #edf2f9;
+}
+
+.lx04-bento-clock.compact .lx04-clock-wx {
+  font-size: 13.5px;
+  gap: 4px;
+}
+
+.lx04-clock-wx.full {
+  margin-top: 8px;
+  gap: 7px;
+}
+
+.lx04-clock-wx.full .lx04-clock-wx-temp {
+  font-size: 19px;
+}
+
+.lx04-clock-wx-detail {
+  font-size: 12px;
+  font-weight: 500;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lx04-wx-main {
