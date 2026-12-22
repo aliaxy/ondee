@@ -81,7 +81,7 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 - `GET /api/v1/ws` — WebSocket stream for snapshots, layout updates, and client state.
 
 - `POST /api/v1/actions/exec` — Execute a configured action (app, URL, folder, command, or built-in `system` control;
-  also accepts `sys:<target>` when explicitly configured in an enabled Home `actions` card):
+  also accepts `sys:<target>` when explicitly configured in any canvas `action_grid` or `action_tile` card):
 
   ```json
   { "action_id": "vscode" }
@@ -89,8 +89,8 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 
   Response: `{ "ok": true, "mode": "focused" | "launched" | "executed" }` or `{ "ok": false, "error": "..." }`.
 
-- `POST /api/v1/system/volume` — Adjust or toggle host master audio volume (allowed when a Home `volume` card or
-  configured volume system action is enabled):
+- `POST /api/v1/system/volume` — Adjust or toggle host master audio volume (allowed when any canvas page has a `volume`
+  card or configured volume system action):
 
   ```json
   { "op": "up" | "down" | "mute_toggle" | "set", "step": 5, "level": 65 }
@@ -105,11 +105,15 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 
 ### Client → Server
 
-- **Visibility / page hint** (enables page-aware polling):
+- **Visibility / page hint** (enables per-page zero-poll):
 
   ```json
-  { "type": "client.state", "page": "home" | "metrics" | "launcher" | "clock" | "asleep" }
+  { "type": "client.state", "page": "canvas" | "home" | "metrics" | "launcher" | "clock" | "asleep", "page_id": "home" }
   ```
+
+  `page_id` is an optional additive field sent when `page == "canvas"`. The server inspects only the actively viewed
+  canvas page to compute `NeedsTelemetry()` and `NeedsAudio()` (maintaining `0.0%` CPU on pure clock, launcher, or
+  push pages); legacy clients omitting `page_id` fall back seamlessly.
 
 - **Heartbeat**: `{ "type": "ping" }` → server replies `{ "type": "pong", "ts": 1734567890 }`.
 
@@ -216,17 +220,17 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
   }
   ```
 
-  `pages[]` is an additive field carrying template-aware pages: when `home.enabled` is true, Page 0 is a composable
-  `bento_4x2` page (`cols: 4, rows: 2`) whose widgets carry `x`, `y`, `w`, `h` cell coordinates, followed by monitor
-  pages (`grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`). Older clients can ignore `pages[]` and fall
-  back to the flat `widgets[]` list. External widgets pushed via `/api/push/{id}` can be mounted directly onto a Home
-  `push` slot (deduplicated from trailing `push-N` pages); unmounted pushed widgets are appended as trailing `grid_2x2`
-  pages and included in `widgets[]`.
+  `pages[]` is an additive field carrying unified `12×4` canvas pages (`template: "canvas"`, `cols: 12`, `rows: 4`),
+  where every widget carries `x`, `y`, `w`, `h` logical cell coordinates. Legacy templates (`bento_4x2`, `grid_2x2`,
+  `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`) remain supported for older clients/servers, and older clients
+  can ignore `pages[]` and fall back to the flat `widgets[]` list. External widgets pushed via `/api/push/{id}` can be
+  mounted directly onto any canvas `push` slot (deduplicated from trailing `push-N` pages); unmounted pushed widgets are
+  appended as trailing `canvas` (`12×4`, `6×2` slots) pages and included in `widgets[]`.
 
 ## 6. Native UI Primitives (v1)
 
-On `bento_4x2` pages, every widget also carries optional grid placement fields: `x` (`0..3`), `y` (`0..1`), `w`
-(`1..4`), `h` (`1..2`).
+On `canvas` (`12×4`) and legacy `bento_4x2` (`4×2`) pages, every widget carries grid placement fields: `x`, `y`, `w`,
+`h` (`0..cols-1`, `0..rows-1`).
 
 | `kind`        | Fields                                                                                                                                                                         | Purpose                                                                         |
 | :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
@@ -234,15 +238,16 @@ On `bento_4x2` pages, every widget also carries optional grid placement fields: 
 | `ring`        | `label`, `meta?`, `value`, `unit`, `badge?`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                             | 270° Canvas circular ring gauge with centered readout                           |
 | `sparkline`   | `label`, `meta?`, `value`/`unit`/`badge?`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `color?`, `color_b?`, `series[]` (`0..100`), `series_b[]?` | Single or dual-series real-time Canvas area trend chart with 3-line grid        |
 | `stat_pair`   | `label`, `meta?`, `sub?`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`, `color?`, `color_b?`                                                                           | Dual compact values (e.g. network `↑`/`↓` + Ping/loss, disk `R`/`W`)            |
-| `storage_ram` | `label`, `meta?` (uptime), `bars[]` (`label`, `value`, `progress`, `level?`, `color?`, `kind?`: `ram`/`vram`/`disk`), `color?`                                                 | Composite uptime + RAM bar + optional VRAM bar + up to 3 side-by-side disk bars |
+| `storage_ram` | `label`, `meta?` (uptime), `bars[]` (`label`, `value`, `progress`, `level?`, `color?`, `group?`: `mem`/`disk`), `color?`                                                       | Composite uptime + RAM bar + optional VRAM bar + up to 3 side-by-side disk bars |
 | `stats_quad`  | `label?`, `stats[]` (`label`, `value`, `level?`, `color?`), `color?`                                                                                                           | PhoneBox-style 2×2 compact hardware summary (`CPU/GPU/RAM/NET`)                 |
 | `host`        | `label`, `value` (hostname), `sub?` (OS), `a_label`/`a_value` (uptime), `b_label`/`b_value` (battery/status), `color?`                                                         | Compact PC identity, uptime, and battery/status card                            |
-| `volume`      | `label`, `value` (`0..100`), `unit` (`%`), `progress?` (`0..1`), `muted?`, `available?`, `color?`                                                                              | Live host master volume indicator + `−` / `Mute` / `+` buttons                  |
-| `action_grid` | `label?`, `items[]` (`id`, `label`, `icon?`, `color?`)                                                                                                                         | Touch button grid (1–4 quick tiles on Home, or paginated grid)                  |
-| `weather`     | `label?`, `weather` (`WeatherInfo`), `color?`                                                                                                                                  | Standalone current weather card (`1×1` compact or `2×1` detailed)               |
+| `volume`      | `label`, `value` (`0..100`), `unit` (`%`), `progress?` (`0..1`), `muted?`, `available?`, `color?`                                                                              | Live host master volume indicator + `−` / `Mute` / `+` buttons (1-row compact)  |
+| `action_grid` | `label?`, `density?` (`auto`/`comfortable`/`compact`), `items[]` (`id`, `label`, `icon?`, `color?`)                                                                            | Scroll-free adaptive N×M touch button grid (from compact bar to 12×4 launcher)  |
+| `action_tile` | `label?`, `color?`, `items[0]` (`id`, `label`, `icon?`, `color?`)                                                                                                              | Single quick-action button tile (compact horizontal 3×1 strip or centered tile) |
+| `weather`     | `label?`, `weather` (`WeatherInfo`), `color?`                                                                                                                                  | Standalone current weather card (`3×2` compact or `6×2`+ detailed)              |
 | `text`        | `label`, `body`, `level?`                                                                                                                                                      | Status line, alert, or pushed note                                              |
-| `empty`       | `id`                                                                                                                                                                           | Deliberately blank slot preserving template geometry                            |
-| `clock`       | `label?`, `sub?`, `show_seconds?`, `borderless?`, `weather?` (`WeatherInfo`), `color?` *(time rendered locally on client)*                                                     | Local zero-traffic Home clock/weather Hero card & offline standby clock         |
+| `empty`       | `id`                                                                                                                                                                           | Deliberately blank slot preserving legacy template geometry                     |
+| `clock`       | `label?`, `sub?`, `show_seconds?`, `borderless?`, `weather?` (`WeatherInfo`), `color?` *(time rendered locally on client)*                                                     | Local zero-traffic Clock/Weather Hero card & offline standby clock              |
 
 ## 7. Local Push API (`127.0.0.1:9090`, no TLS)
 

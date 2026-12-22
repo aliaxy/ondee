@@ -144,15 +144,16 @@ Primary V1 targets:
   - Bound strictly to `127.0.0.1` (default port `9090`, configurable).
   - Decoupled HTTP JSON API (`/api/console/*` with `/api/admin/*` aliases + SSE `/api/console/events` & on-demand
     `/api/console/preview`) so a future native desktop shell can replace the web UI without changing core logic.
-  - 7-page sidebar navigation (**Overview**, **Home**, **Monitor**, **Launcher**, **Push**, **Devices**,
+  - 5-page sidebar navigation (**Overview**, **Panel Canvas**, **Actions & Push** with top tabs, **Devices**,
     **Settings & Diagnostics**), bilingual `zh`/`en` toggle, and `dark`/`light`/`system` themes.
-  - Features: interactive LX04 `533×320` live preview (WYSIWYG `4×2` Home Bento drag-and-drop & span editor, Monitor
-    click-slot inspector & drag-swap, Save & Push + Revert), live SSE Push widgets manager (TTL remaining, test
-    composer, delete, copyable `curl`), optional Weather (city geocoding search + manual lat/lon + test fetch even when
-    disabled) and Standby/Night Schedule settings, on-demand telemetry & audio preview SSE (stops polling when tab is
-    hidden/closed to preserve `0.0%` idle CPU), scanned apps + custom URL/folder/command/system launcher actions with
-    one-click test-run, 6-digit pairing approvals + live device page status, active sensor source diagnostics, Windows
-    `lhm_url` config, and bounded `ondee.log` tail viewer.
+  - Features: unified `12×4` multi-page WYSIWYG canvas editor with categorized card catalog, one-click page presets
+    (Blank, Home Dashboard, `2×2`/`3×2` Monitor, App Launcher, Minimal Clock), simulated device-size switcher
+    (LX04 4" / Phone / Portrait / Tablet), drag-move & hard-clamped edge/corner drag-resize with max-expandable
+    footprint highlight, inline **"+ Scan / New App"** modal inside the card inspector, `action_grid` density selector
+    (`auto`/`comfortable`/`compact`) + one-click overflow split to next canvas page, live SSE Push widgets manager,
+    optional Weather & Standby/Night Schedule settings, on-demand preview SSE (stops polling when hidden/closed),
+    6-digit pairing approvals + live device active page display, active sensor diagnostics, and bounded `ondee.log`
+    tail viewer.
 - **Configuration & runtime state** (`os.UserConfigDir()/ondee`, overrideable via `--config-dir` / `ONDEE_CONFIG_DIR`):
   - `config.yaml`: human-editable configuration with event-driven `fsnotify` hot reload (updates connected clients over
     WebSocket within ~1s).
@@ -162,10 +163,10 @@ Primary V1 targets:
 ### 4.2 Performance Optimizations
 
 1. **Zero-poll when idle**: stop all collectors when WebSocket client count drops to 0.
-2. **Page-aware polling**: client reports its active page/visibility (`home`, `metrics`, `launcher`, `clock`, `asleep`);
-   telemetry collectors run only when a client views `metrics`, preview SSE is open, or a client views `home` with at
-   least one telemetry/host card; host audio sampling runs only when a client views `home` with a `volume` card (or
-   preview SSE is open). A Home page with only `clock` + `actions` stays at `0.0%` CPU.
+2. **Per-page zero-poll**: client reports its active page and canvas `page_id` (`canvas` + `page_id`, or legacy `home`,
+   `metrics`, `launcher`, `clock`, `asleep`); telemetry collectors and host audio sampling run only when preview SSE is
+   open or a client is actively viewing a page that contains hardware telemetry (`metric`, `stats_quad`, `host`) or
+   `volume` cards. Viewing a pure clock, launcher, or trailing Push canvas page stays at `0.0%` CPU.
 3. **Diff-only push**: only emit frames when rounded values or layout change.
 4. **No per-tick subprocesses**: stream GPU stats or call `nvml.dll` directly instead of `exec`'ing `nvidia-smi` every second.
 
@@ -232,7 +233,7 @@ Primary V1 targets:
   - Large (`> 840 dp` tablets): `4×2` metrics, `6×3` launcher.
   - Portrait: adaptive vertical stacking.
 - Native primitive renderer: `metric`, `ring`, `sparkline`, `stat_pair`, `storage_ram`, `stats_quad`, `host`, `volume`,
-  `action_grid`, `weather`, `text`, `empty`, `clock` (post-v0.4: `media`).
+  `action_grid`, `action_tile`, `weather`, `text`, `empty`, `clock` (post-v0.5: `pomodoro`, `media`).
 - Persistent local store (`SharedPreferences` / JSON file) for paired hosts (host ID, name, last IPs, port, SHA-256
   fingerprint, bearer token) + cached `64×64` icons on internal storage.
 
@@ -284,22 +285,25 @@ Primary V1 targets:
      `0.0%` server CPU), and per-`host_id` synced night schedule (`dim` brightness `1–100%` or `sleep` overriding
      always-on clock, 3-minute tap-to-wake override, automatic wake at window end via `HostWakeService`). Shipped as
      `113.8 KB` v2-signed Release APK (`versionCode=4`, `24.1 MB` PSS on LX04).
-9. **v0.5.0 — Unified `12×4` Multi-Page Canvas, Card Catalog & Resizable Editor** *(Next — Planned)*:
-   - **Unified Page & Card Architecture**: replace separate fixed Home / Monitor / Launcher page silos with a single
+9. **v0.5.0 — Unified `12×4` Multi-Page Canvas, Card Catalog & Resizable Editor** *(Implemented)*:
+   - **Unified Page & Card Architecture**: replaced separate fixed Home / Monitor / Launcher page silos with a single
      multi-page **`12×4` logical grid canvas** (`pages[]`) and a categorized **Card Catalog** (Hardware, Time & Weather,
-     Controls & Launcher, Push), plus one-click **Page Presets** (Home Dashboard, `2×2`/`3×2` Monitor, App Launcher,
-     Minimal Clock) that become fully editable canvas pages.
-   - **Multi-Device Responsive Scaling & Interactive Edge Resize**: render the `12×4` logical grid proportionally across
-     landscape screens (LX04 4", phones, tablets) with per-card `minW`/`minH` guardrails and portrait flow reflow; add
-     direct border/corner drag-resize and a preview device-size switcher (LX04 / Phone / Tablet) in the Web Console.
-   - **Streamlined 5-Page Web Console & Seamless Launcher Flow**: consolidate sidebar navigation to 5 pages
-     (**Overview**, **Canvas**, **Actions & Push** with tabs, **Devices**, **Settings**); support both `action_grid`
-     container cards and single `action_tile` quick-button cards, with an inline **"+ Scan / New App"** modal inside
-     the Canvas card inspector so users never need to leave the canvas to add launcher items.
-   - **Lossless Migration & Additive Protocol**: auto-migrate legacy `home`/`monitor`/`launcher` configs into equivalent
-     `12×4` `pages[]` in memory on startup (persisting new format with `config.yaml.bak` on first save); keep wire
-     protocol additive (`frame.pages[]` with `template: "canvas"`, `cols: 12`, `rows: 4`), upgrade Android
-     `BentoPageView` into generic `CanvasPageView`, and preserve per-page zero-poll CPU budgets.
+     Controls & Launcher, Push), plus one-click **Page Presets** (Blank, Home Dashboard, `2×2`/`3×2` Monitor, App
+     Launcher, Minimal Clock) that become fully editable canvas pages.
+   - **Multi-Device Responsive Scaling & Interactive Edge Resize**: renders the `12×4` logical grid proportionally
+     across landscape screens (LX04 4", phones, tablets) with per-card `minW`/`minH` guardrails and reading-order
+     (`y`, `x`) 1-up/2-up portrait reflow; added hard-clamped border/corner drag-resize with max-expandable footprint
+     highlight and a simulated device-size switcher (LX04 / Phone / Portrait / Tablet) in the Web Console.
+   - **Streamlined 5-Page Web Console & Seamless Launcher Flow**: consolidated sidebar navigation to 5 pages
+     (**Overview**, **Panel Canvas**, **Actions & Push** with top tabs, **Devices**, **Settings & Diagnostics**);
+     supports both scroll-free `action_grid` container cards (with `auto`/`comfortable`/`compact` density & one-click
+     overflow split to next canvas page) and single `action_tile` quick-button cards, plus an inline
+     **"+ Scan / New App"** modal inside the Canvas card inspector.
+   - **Lossless Migration, Additive Protocol & Per-Page Zero-Poll**: auto-migrates legacy `home`/`monitor`/`launcher`
+     configs into equivalent `12×4` `pages[]` in memory on startup (backing up verbatim to `config.yaml.bak` on first
+     save); keeps wire protocol additive (`frame.pages[]` with `template: "canvas"`, `cols: 12`, `rows: 4`;
+     `client.state` with optional `page_id` for per-page `0.0%` idle CPU), upgraded Android `BentoPageView` to generic
+     `CanvasPageView` (`versionCode=5`, `114 KB` unsigned Release APK).
 10. **v0.6.0 / Backlog**: plug-in cards on the unified catalog — local zero-traffic **Pomodoro / Timer** on Android,
     native `media` now-playing card (Windows SMTC / macOS MediaRemote + optional `96×96` hashed album art + synced
     lyrics), `hotkey` macro actions, custom launcher icon uploads, unprivileged native ICMP Ping (`IcmpSendEcho` on
