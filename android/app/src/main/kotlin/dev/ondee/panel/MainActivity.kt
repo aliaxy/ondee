@@ -540,7 +540,10 @@ class MainActivity : Activity() {
                     }
                 },
                 onAddHost = {
-                    pairingOverlay.start(allowDismiss = hosts.isNotEmpty())
+                    pairingOverlay.start(
+                        allowDismiss = hosts.isNotEmpty(),
+                        pairedHostIds = hosts.map { it.hostId }.toSet(),
+                    )
                 },
                 onToggleKeepClock = { enabled ->
                     hostRepo.setKeepClockAlwaysOn(enabled)

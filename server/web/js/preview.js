@@ -1623,7 +1623,7 @@ export function renderCanvasPreview(container, opts) {
           <div class="lx04-chrome-bar">
             <span class="lx04-chrome-host"><span class="lx04-pill-dot"></span><span>${escapeHTML(hostName || "ondee")}</span></span>
             <div class="lx04-dots">${dots}</div>
-            <div style="display:flex;align-items:center;gap:4px">
+            <div class="lx04-chrome-right">
               ${unreadPill}
               <span class="lx04-chrome-moon" title="Standby">${renderSystemIconSVG("display_off", 12)}</span>
             </div>

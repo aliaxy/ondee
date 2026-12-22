@@ -48,6 +48,7 @@ class PairingOverlayView(
 
     private var discoveryHandle: AutoCloseable? = null
     private val discoveredMap = LinkedHashMap<String, DiscoveredHost>()
+    private var excludedHostIds: Set<String> = emptySet()
     private var canDismiss = false
 
     // Discovery mode views
@@ -228,8 +229,9 @@ class PairingOverlayView(
         addView(codeContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    fun start(allowDismiss: Boolean) {
+    fun start(allowDismiss: Boolean, pairedHostIds: Set<String> = emptySet()) {
         canDismiss = allowDismiss
+        excludedHostIds = pairedHostIds
         cancelScanBtn.visibility = if (allowDismiss) VISIBLE else GONE
         errorBanner.visibility = GONE
         showDiscoveryMode()
@@ -256,6 +258,7 @@ class PairingOverlayView(
         discoveryHandle =
             discoveryClient.startContinuousScan(intervalMs = 3_000L) { host ->
                 mainHandler.post {
+                    if (host.hostId in excludedHostIds) return@post
                     discoveredMap[host.hostId] = host
                     renderDiscoveredHosts()
                 }

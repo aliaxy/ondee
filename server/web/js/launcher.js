@@ -166,6 +166,7 @@ export function renderLauncher(root, ctx) {
           .map((a, idx) => {
             const effIcon = a.icon || kindIconToken(a.kind || "app");
             const isSys = String(effIcon).startsWith("sys:");
+            const isImg = !isSys && Boolean(effIcon);
             const iconHTML = isSys
               ? renderSystemIconSVG(effIcon, 18)
               : effIcon
@@ -179,7 +180,7 @@ export function renderLauncher(root, ctx) {
             return `
               <div class="list-row" draggable="true" data-act-row="${idx}" ${active}>
                 <div class="row-main" style="cursor:pointer" data-sel-act="${idx}">
-                  <div class="app-thumb" style="background:#1e3a5f">${iconHTML}</div>
+                  <div class="app-thumb ${isImg ? "app-thumb-img" : ""}">${iconHTML}</div>
                   <div style="min-width:0">
                     <div class="row-title">
                       <span>${esc(a.label)}</span>
@@ -297,13 +298,14 @@ export function renderLauncher(root, ctx) {
                   ${filteredApps
                     .map((a) => {
                       const exists = actions.some((x) => x.target === a.target);
-                      const icon = a.icon
+                      const hasImg = Boolean(a.icon);
+                      const icon = hasImg
                         ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
                         : esc(a.label.slice(0, 2).toUpperCase());
                       return `
                       <div class="list-row" style="padding:6px 9px">
                         <div class="row-main">
-                          <div class="app-thumb" style="width:28px;height:28px;background:#1e3a5f">${icon}</div>
+                          <div class="app-thumb ${hasImg ? "app-thumb-img" : ""}" style="width:28px;height:28px">${icon}</div>
                           <div style="min-width:0"><div class="row-title" style="font-size:12.5px">${esc(a.label)}</div></div>
                         </div>
                         <button type="button" class="btn small ${exists ? "" : "primary"}" data-add-scanned="${esc(a.target)}" ${exists ? "disabled" : ""}>${esc(t("common.add"))}</button>
