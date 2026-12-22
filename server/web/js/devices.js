@@ -63,10 +63,14 @@ export function renderDevices(root, ctx) {
             const onlineBadge = d.online
               ? `<span class="badge ok">${esc(t("common.online"))}</span>`
               : `<span class="badge">${esc(t("common.offline"))}</span>`;
+            const pageLabel =
+              d.page === "canvas" && (d.page_title || d.page_id)
+                ? d.page_title || d.page_id
+                : d.page
+                  ? t(`devices.page.${d.page}`)
+                  : "";
             const pageBadge =
-              d.online && d.page
-                ? `<span class="badge accent">${esc(t(`devices.page.${d.page}`))}</span>`
-                : "";
+              d.online && pageLabel ? `<span class="badge accent">${esc(pageLabel)}</span>` : "";
             return `
             <div class="list-row">
               <div class="row-main">

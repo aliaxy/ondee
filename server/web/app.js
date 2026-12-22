@@ -1,14 +1,12 @@
 import { api } from "./js/api.js";
+import { patchCanvasPreview, renderCanvas } from "./js/canvas.js";
 import { renderDevices } from "./js/devices.js";
-import { patchHomePreview, renderHome } from "./js/home.js";
 import { getLang, setLang, t } from "./js/i18n.js";
-import { renderLauncher } from "./js/launcher.js";
-import { patchMonitorPreview, renderMonitor } from "./js/monitor.js";
+import { renderIntegrations } from "./js/integrations.js";
 import { patchOverviewPulse, renderOverview } from "./js/overview.js";
-import { renderPush } from "./js/push.js";
 import { renderSettings } from "./js/settings.js";
 
-const ROUTES = ["overview", "home", "monitor", "launcher", "push", "devices", "settings"];
+const ROUTES = ["overview", "canvas", "integrations", "devices", "settings"];
 
 const state = {
   route: "overview",
@@ -19,11 +17,13 @@ const state = {
   devices: [],
   pushItems: [],
   preview: null,
-  selectedPage: 0,
-  selectedSlot: 0,
   themePref: localStorage.getItem("ondee_theme") || "dark",
   uiState: {
-    launcherPage: 0,
+    canvasPageIdx: 0,
+    selectedCardId: null,
+    deviceMode: "lx04",
+    catalogCat: "hardware",
+    integrationsTab: "actions",
     logLines: 200,
     diagnostics: null,
     logsData: null,
@@ -53,34 +53,26 @@ const el = {
   workspace: document.getElementById("workspace"),
   navPending: document.getElementById("nav-pending-badge"),
   navPush: document.getElementById("nav-push-badge"),
-  navHomeDirty: document.getElementById("nav-home-dirty"),
-  navMonitorDirty: document.getElementById("nav-monitor-dirty"),
-  navLauncherDirty: document.getElementById("nav-launcher-dirty"),
+  navCanvasDirty: document.getElementById("nav-canvas-dirty"),
+  navIntegrationsDirty: document.getElementById("nav-integrations-dirty"),
 };
 
 function deepClone(v) {
   return JSON.parse(JSON.stringify(v));
 }
 
-function isHomeDirty() {
-  if (!state.savedConfig || !state.draftConfig) return false;
-  return JSON.stringify(state.savedConfig.home) !== JSON.stringify(state.draftConfig.home);
-}
-
-function isMonitorDirty() {
+function isCanvasDirty() {
   if (!state.savedConfig || !state.draftConfig) return false;
   return (
-    JSON.stringify(state.savedConfig.monitor) !== JSON.stringify(state.draftConfig.monitor) ||
-    JSON.stringify(state.savedConfig.thresholds) !== JSON.stringify(state.draftConfig.thresholds)
+    JSON.stringify(state.savedConfig.pages) !== JSON.stringify(state.draftConfig.pages) ||
+    JSON.stringify(state.savedConfig.thresholds) !== JSON.stringify(state.draftConfig.thresholds) ||
+    JSON.stringify(state.savedConfig.actions) !== JSON.stringify(state.draftConfig.actions)
   );
 }
 
-function isLauncherDirty() {
+function isActionsDirty() {
   if (!state.savedConfig || !state.draftConfig) return false;
-  return (
-    JSON.stringify(state.savedConfig.actions) !== JSON.stringify(state.draftConfig.actions) ||
-    JSON.stringify(state.savedConfig.launcher) !== JSON.stringify(state.draftConfig.launcher)
-  );
+  return JSON.stringify(state.savedConfig.actions) !== JSON.stringify(state.draftConfig.actions);
 }
 
 function toast(msg, isError = false) {
@@ -140,9 +132,8 @@ function updateSidebarChrome() {
     el.navPush.hidden = state.pushItems.length === 0;
     el.navPush.textContent = String(state.pushItems.length);
   }
-  if (el.navHomeDirty) el.navHomeDirty.hidden = !isHomeDirty();
-  el.navMonitorDirty.hidden = !isMonitorDirty();
-  el.navLauncherDirty.hidden = !isLauncherDirty();
+  if (el.navCanvasDirty) el.navCanvasDirty.hidden = !isCanvasDirty();
+  if (el.navIntegrationsDirty) el.navIntegrationsDirty.hidden = !isActionsDirty();
 
   document.querySelectorAll(".nav-item").forEach((a) => {
     a.classList.toggle("active", a.dataset.route === state.route);
@@ -150,9 +141,7 @@ function updateSidebarChrome() {
 }
 
 function reconcilePreviewStream() {
-  const needPreview =
-    (state.route === "overview" || state.route === "home" || state.route === "monitor") &&
-    !document.hidden;
+  const needPreview = (state.route === "overview" || state.route === "canvas") && !document.hidden;
   el.previewPill.hidden = !needPreview;
 
   if (needPreview && !previewES) {
@@ -165,10 +154,8 @@ function reconcilePreviewStream() {
       }
       if (state.route === "overview") {
         patchOverviewPulse(el.workspace, state.preview, state.status);
-      } else if (state.route === "home") {
-        patchHomePreview(el.workspace, buildHomeCtx());
-      } else if (state.route === "monitor") {
-        patchMonitorPreview(el.workspace, buildMonitorCtx());
+      } else if (state.route === "canvas") {
+        patchCanvasPreview(el.workspace, buildCanvasCtx());
       }
     });
   } else if (!needPreview && previewES) {
@@ -178,12 +165,32 @@ function reconcilePreviewStream() {
 }
 
 function routeFromHash() {
-  const raw = (location.hash || "#/overview").replace(/^#\/?/, "").split("?")[0];
-  return ROUTES.includes(raw) ? raw : "overview";
+  const rawHash = (location.hash || "#/overview").replace(/^#\/?/, "");
+  const [rawRoute, qs] = rawHash.split("?");
+  if (rawRoute === "home" || rawRoute === "monitor") return "canvas";
+  if (rawRoute === "launcher") {
+    state.uiState.integrationsTab = "actions";
+    return "integrations";
+  }
+  if (rawRoute === "push") {
+    state.uiState.integrationsTab = "push";
+    return "integrations";
+  }
+  if (rawRoute === "integrations" && qs) {
+    const params = new URLSearchParams(qs);
+    const tab = params.get("tab");
+    if (tab === "push" || tab === "actions") {
+      state.uiState.integrationsTab = tab;
+    }
+  }
+  return ROUTES.includes(rawRoute) ? rawRoute : "overview";
 }
 
-function navigate(route) {
+function navigate(route, opts = {}) {
   if (!ROUTES.includes(route)) route = "overview";
+  if (route === "integrations" && opts.tab) {
+    state.uiState.integrationsTab = opts.tab;
+  }
   if (location.hash !== `#/${route}`) {
     location.hash = `#/${route}`;
     return;
@@ -221,7 +228,7 @@ async function refreshServerState(preserveDraft = true) {
       api.devices(),
       api.listPush(),
     ]);
-    const hadDirty = isHomeDirty() || isMonitorDirty() || isLauncherDirty();
+    const hadDirty = isCanvasDirty() || isActionsDirty();
     state.status = status;
     state.savedConfig = deepClone(cfg);
     if (!state.draftConfig || !preserveDraft || !hadDirty) {
@@ -249,6 +256,7 @@ async function saveDraftConfig(nextCfg = state.draftConfig) {
     const saved = await api.saveConfig(nextCfg);
     state.savedConfig = deepClone(saved);
     state.draftConfig = deepClone(saved);
+    if (state.status) state.status.migrated_from_legacy = false;
     updateSidebarChrome();
     renderActivePage();
     toast(t("common.saved"));
@@ -285,12 +293,11 @@ async function handleRevoke(id) {
   }
 }
 
-function buildHomeCtx() {
+function buildCanvasCtx() {
   return {
     draft: state.draftConfig,
-    dirty: isHomeDirty(),
+    dirty: isCanvasDirty(),
     preview: state.preview,
-    getPreview: () => state.preview,
     pushItems: state.pushItems,
     status: state.status,
     uiState: state.uiState,
@@ -303,42 +310,9 @@ function buildHomeCtx() {
     },
     onSave: () => saveDraftConfig(state.draftConfig),
     onRevert: () => {
-      state.draftConfig.home = deepClone(state.savedConfig.home);
-      updateSidebarChrome();
-      renderActivePage();
-    },
-  };
-}
-
-function buildMonitorCtx() {
-  return {
-    draft: state.draftConfig,
-    dirty: isMonitorDirty(),
-    selectedPage: state.selectedPage,
-    selectedSlot: state.selectedSlot,
-    preview: state.preview,
-    getPreview: () => state.preview,
-    status: state.status,
-    uiState: state.uiState,
-    rerender: renderActivePage,
-    onSelectPage: (idx) => {
-      state.selectedPage = idx;
-      state.selectedSlot = 0;
-      renderActivePage();
-    },
-    onSelectSlot: (idx) => {
-      state.selectedSlot = idx;
-      renderActivePage();
-    },
-    onMutate: (fn) => {
-      fn(state.draftConfig);
-      updateSidebarChrome();
-      renderActivePage();
-    },
-    onSave: () => saveDraftConfig(state.draftConfig),
-    onRevert: () => {
-      state.draftConfig.monitor = deepClone(state.savedConfig.monitor);
+      state.draftConfig.pages = deepClone(state.savedConfig.pages);
       state.draftConfig.thresholds = deepClone(state.savedConfig.thresholds);
+      state.draftConfig.actions = deepClone(state.savedConfig.actions);
       updateSidebarChrome();
       renderActivePage();
     },
@@ -363,20 +337,19 @@ function renderActivePage() {
         onReject: handleReject,
       });
       break;
-    case "home":
-      renderHome(el.workspace, buildHomeCtx());
+    case "canvas":
+      renderCanvas(el.workspace, buildCanvasCtx());
       break;
-    case "monitor":
-      renderMonitor(el.workspace, buildMonitorCtx());
-      break;
-    case "launcher":
-      renderLauncher(el.workspace, {
+    case "integrations":
+      renderIntegrations(el.workspace, {
         draft: state.draftConfig,
-        dirty: isLauncherDirty(),
+        dirty: isActionsDirty(),
+        pushItems: state.pushItems,
         status: state.status,
         uiState: state.uiState,
         toast,
         rerender: renderActivePage,
+        onRefresh: () => refreshServerState(true),
         onMutate: (fn) => {
           fn(state.draftConfig);
           updateSidebarChrome();
@@ -385,19 +358,9 @@ function renderActivePage() {
         onSave: () => saveDraftConfig(state.draftConfig),
         onRevert: () => {
           state.draftConfig.actions = deepClone(state.savedConfig.actions);
-          state.draftConfig.launcher = deepClone(state.savedConfig.launcher);
           updateSidebarChrome();
           renderActivePage();
         },
-      });
-      break;
-    case "push":
-      renderPush(el.workspace, {
-        pushItems: state.pushItems,
-        status: state.status,
-        draft: state.draftConfig,
-        onRefresh: () => refreshServerState(true),
-        toast,
       });
       break;
     case "devices":

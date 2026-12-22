@@ -1,16 +1,8 @@
 import { api } from "./api.js";
 import { getLang, t } from "./i18n.js";
-import { renderLauncherPreview, renderSystemIconSVG } from "./preview.js";
+import { renderSystemIconSVG } from "./preview.js";
 
 const SWATCHES = ["", "#60a5fa", "#38bdf8", "#34d399", "#a78bfa", "#fbbf24", "#fb7185", "#94a3b8"];
-
-const GRID_PRESETS = [
-  { cols: 3, rows: 2, label: "3×2" },
-  { cols: 4, rows: 2, label: "4×2" },
-  { cols: 3, rows: 3, label: "3×3" },
-  { cols: 4, rows: 3, label: "4×3" },
-  { cols: 5, rows: 2, label: "5×2" },
-];
 
 function esc(s) {
   return String(s ?? "")
@@ -51,11 +43,6 @@ function placeholderForKind(kind, os) {
 export function renderLauncher(root, ctx) {
   const { draft, dirty, status, uiState, onMutate, onSave, onRevert, toast, rerender } = ctx;
   const actions = draft.actions || [];
-  const cols = draft.launcher?.cols || 4;
-  const rows = draft.launcher?.rows || 2;
-  const perPage = Math.max(1, cols * rows);
-  const totalPages = Math.max(1, Math.ceil((actions.length + 1) / perPage));
-  uiState.launcherPage = Math.min(uiState.launcherPage || 0, totalPages - 1);
 
   if (uiState.selectedActionIdx != null && uiState.selectedActionIdx >= actions.length) {
     uiState.selectedActionIdx = -1;
@@ -63,13 +50,44 @@ export function renderLauncher(root, ctx) {
   const selIdx = uiState.selectedActionIdx ?? -1;
   const selectedAction = selIdx >= 0 ? actions[selIdx] : null;
   const addTab = uiState.launcherAddTab || "scan";
-
-  const gridBtnsHTML = GRID_PRESETS.map(
-    (g) =>
-      `<button type="button" class="seg-btn ${cols === g.cols && rows === g.rows ? "active" : ""}" data-grid="${g.cols}x${g.rows}">${g.label}</button>`,
-  ).join("");
-
   const sysPresets = status?.system_actions || [];
+
+  const listHTML =
+    actions.length === 0
+      ? `<div class="hint">${esc(t("canvas.noSavedActions"))}</div>`
+      : actions
+          .map((a, idx) => {
+            const isSys = String(a.icon || "").startsWith("sys:");
+            const iconHTML = isSys
+              ? renderSystemIconSVG(a.icon, 18)
+              : a.icon
+                ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
+                : esc((a.label || "?").slice(0, 2).toUpperCase());
+            const active =
+              idx === selIdx
+                ? 'style="border-color:var(--accent-2);background:var(--accent-soft)"'
+                : "";
+            return `
+              <div class="list-row" draggable="true" data-act-row="${idx}" ${active}>
+                <div class="row-main" style="cursor:pointer" data-sel-act="${idx}">
+                  <div class="app-thumb" style="background:${a.color ? esc(a.color) : "#1e3a5f"}">${iconHTML}</div>
+                  <div style="min-width:0">
+                    <div class="row-title">
+                      <span>${esc(a.label)}</span>
+                      <span class="badge small">${esc(t(`launcher.kind.${a.kind || "app"}`))}</span>
+                    </div>
+                    <div class="row-sub mono">${esc(a.target)}</div>
+                  </div>
+                </div>
+                <div class="btn-group">
+                  <button type="button" class="btn small" data-row-test="${idx}">${esc(t("common.test"))}</button>
+                  <button type="button" class="btn small" data-sel-act="${idx}">${esc(t("common.edit"))}</button>
+                  <button type="button" class="btn small danger" data-row-del="${idx}">${esc(t("common.delete"))}</button>
+                </div>
+              </div>`;
+          })
+          .join("");
+
   let inspectorHTML = "";
   if (selectedAction) {
     const curKind = selectedAction.kind || "app";
@@ -230,7 +248,7 @@ export function renderLauncher(root, ctx) {
             </div>
           </div>
           <div class="btn-group">
-            <button type="button" class="btn small primary" id="lc-new-submit">${esc(t("launcher.form.add"))}</button>
+            <button type="button" class="btn small primary" id="lc-new-submit">${esc(t("common.add"))}</button>
             <button type="button" class="btn small" id="lc-new-test">${esc(t("common.test"))}</button>
           </div>`;
 
@@ -249,8 +267,8 @@ export function renderLauncher(root, ctx) {
   root.innerHTML = `
     <div class="save-bar">
       <div class="btn-group">
-        <span class="badge ${dirty ? "warn" : "ok"}">${esc(dirty ? t("common.unsaved") : `${actions.length} · ${cols}×${rows}`)}</span>
-        <span class="hint" style="margin:0">${esc(t("launcher.hint"))}</span>
+        <span class="badge ${dirty ? "warn" : "ok"}">${esc(dirty ? t("common.unsaved") : `${actions.length} ${t("integrations.actionsCount")}`)}</span>
+        <span class="hint" style="margin:0">${esc(t("integrations.libraryHint"))}</span>
       </div>
       <div class="btn-group">
         <button type="button" class="btn small" id="lc-revert" ${dirty ? "" : "disabled"}>${esc(t("common.revert"))}</button>
@@ -259,24 +277,12 @@ export function renderLauncher(root, ctx) {
     </div>
 
     <div class="monitor-editor">
-      <section class="card stack" style="gap:12px">
+      <section class="card stack" style="gap:10px">
         <div class="card-head" style="margin-bottom:0">
-          <h2>${esc(t("launcher.preview"))}</h2>
-          <div class="btn-group">
-            <span class="kpi-label">${esc(t("launcher.gridSize"))}</span>
-            <div class="seg-control">${gridBtnsHTML}</div>
-          </div>
+          <h2>${esc(t("integrations.tabActions"))}</h2>
+          <span class="badge">${actions.length}</span>
         </div>
-
-        <div id="lc-preview-mount"></div>
-
-        <div class="row-between">
-          <span class="hint" style="margin:0">${esc(t("launcher.pageInfo", { cur: uiState.launcherPage + 1, total: totalPages }))}</span>
-          <div class="btn-group">
-            <button type="button" class="btn small" id="lc-prev-page" ${uiState.launcherPage === 0 ? "disabled" : ""}>‹</button>
-            <button type="button" class="btn small" id="lc-next-page" ${uiState.launcherPage >= totalPages - 1 ? "disabled" : ""}>›</button>
-          </div>
-        </div>
+        <div class="stack">${listHTML}</div>
       </section>
 
       <section class="card stack" style="gap:11px">
@@ -285,47 +291,54 @@ export function renderLauncher(root, ctx) {
     </div>
   `;
 
-  renderLauncherPreview(root.querySelector("#lc-preview-mount"), {
-    hostName: draft.host_name || status?.host_name || "ondee",
-    actions,
-    cols,
-    rows,
-    pageIndex: uiState.launcherPage,
-    selectedIndex: selIdx,
-    onSelectAction: (idx) => {
-      uiState.selectedActionIdx = idx;
-      rerender();
-    },
-    onClickEmpty: () => {
-      uiState.selectedActionIdx = -1;
-      rerender();
-    },
-    onReorder: (from, to) => {
-      onMutate((d) => {
-        const [moved] = d.actions.splice(from, 1);
-        d.actions.splice(to, 0, moved);
-      });
-      uiState.selectedActionIdx = to;
-      rerender();
-    },
-  });
-
-  root.querySelectorAll("[data-grid]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const [c, r] = btn.dataset.grid.split("x").map(Number);
-      onMutate((d) => {
-        d.launcher = { cols: c, rows: r };
-      });
+  let dragFrom = -1;
+  root.querySelectorAll("[data-act-row]").forEach((row) => {
+    const idx = Number(row.dataset.actRow);
+    row.addEventListener("dragstart", () => {
+      dragFrom = idx;
+      row.classList.add("dragging");
+    });
+    row.addEventListener("dragend", () => row.classList.remove("dragging"));
+    row.addEventListener("dragover", (e) => e.preventDefault());
+    row.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (dragFrom >= 0 && dragFrom !== idx) {
+        onMutate((d) => {
+          const [moved] = d.actions.splice(dragFrom, 1);
+          d.actions.splice(idx, 0, moved);
+        });
+        uiState.selectedActionIdx = idx;
+      }
+      dragFrom = -1;
     });
   });
 
-  root.querySelector("#lc-prev-page")?.addEventListener("click", () => {
-    uiState.launcherPage = Math.max(0, uiState.launcherPage - 1);
-    rerender();
+  root.querySelectorAll("[data-sel-act]").forEach((el) => {
+    el.addEventListener("click", () => {
+      uiState.selectedActionIdx = Number(el.dataset.selAct);
+      rerender();
+    });
   });
-  root.querySelector("#lc-next-page")?.addEventListener("click", () => {
-    uiState.launcherPage = Math.min(totalPages - 1, uiState.launcherPage + 1);
-    rerender();
+  root.querySelectorAll("[data-row-del]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.rowDel);
+      onMutate((d) => {
+        d.actions.splice(idx, 1);
+      });
+      if (uiState.selectedActionIdx === idx) uiState.selectedActionIdx = -1;
+    });
+  });
+  root.querySelectorAll("[data-row-test]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const a = actions[Number(btn.dataset.rowTest)];
+      if (!a) return;
+      try {
+        const res = await api.testAction(a.kind || "app", a.target);
+        toast(t("launcher.testOk", { mode: res.mode || "ok" }));
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
   });
 
   // Edit inspector bindings

@@ -126,9 +126,9 @@ export function renderOverview(root, ctx) {
           <p class="hint">${esc(t("overview.livePulseHint"))}</p>
         </div>
         <div class="btn-group">
-          <button type="button" class="btn small primary" id="ov-go-home">${esc(t("overview.quickHome"))}</button>
-          <button type="button" class="btn small" id="ov-go-monitor">${esc(t("overview.quickMonitor"))}</button>
-          <button type="button" class="btn small" id="ov-go-launcher">${esc(t("overview.quickLauncher"))}</button>
+          <button type="button" class="btn small primary" id="ov-go-canvas">${esc(t("overview.quickCanvas"))}</button>
+          <button type="button" class="btn small" id="ov-go-actions">${esc(t("overview.quickActions"))}</button>
+          <button type="button" class="btn small" id="ov-go-push">${esc(t("overview.quickPush"))}</button>
         </div>
       </div>
       <div class="grid-4" id="ov-pulse-grid">
@@ -172,9 +172,13 @@ export function renderOverview(root, ctx) {
     </section>
   `;
 
-  root.querySelector("#ov-go-home")?.addEventListener("click", () => navigate("home"));
-  root.querySelector("#ov-go-monitor")?.addEventListener("click", () => navigate("monitor"));
-  root.querySelector("#ov-go-launcher")?.addEventListener("click", () => navigate("launcher"));
+  root.querySelector("#ov-go-canvas")?.addEventListener("click", () => navigate("canvas"));
+  root
+    .querySelector("#ov-go-actions")
+    ?.addEventListener("click", () => navigate("integrations", { tab: "actions" }));
+  root
+    .querySelector("#ov-go-push")
+    ?.addEventListener("click", () => navigate("integrations", { tab: "push" }));
   root.querySelector("#ov-go-devices")?.addEventListener("click", () => navigate("devices"));
   root
     .querySelector("#ov-approve-first")

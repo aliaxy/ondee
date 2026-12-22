@@ -883,11 +883,115 @@ function renderMetricWidgetInner(w, wide) {
     ${bar}`;
 }
 
-export function renderHomePreview(container, opts) {
+/**
+ * Deterministic action_grid (cols, rows, capacity) matching Go config.ActionGridCapacity
+ * and Android CanvasActionViews.
+ */
+export function actionGridCapacity(w, h, density = "auto") {
+  const cw = Math.max(1, Number(w) || 1);
+  const ch = Math.max(1, Number(h) || 1);
+  let cols = 1;
+  let rows = 1;
+  if (density === "comfortable") {
+    cols = Math.max(1, Math.floor(cw / 3));
+    rows = Math.max(1, Math.floor(ch / 2));
+  } else if (density === "compact") {
+    if (cw >= 10) cols = 5;
+    else if (cw >= 8) cols = 4;
+    else if (cw >= 6) cols = 3;
+    else if (cw >= 4) cols = 2;
+    else cols = 1;
+    rows = Math.min(ch, 3);
+  } else {
+    cols = Math.max(1, Math.floor(cw / 3));
+    if (ch >= 4) rows = 3;
+    else if (ch >= 2) rows = 2;
+    else rows = 1;
+  }
+  return { cols, rows, capacity: cols * rows };
+}
+
+/**
+ * Minimum (minW, minH) in 12x4 logical cells matching Go config.CardMinSize.
+ */
+export function cardMinSize(cardType, style = "") {
+  switch (cardType) {
+    case "metric":
+      if (style === "sparkline" || style === "storage_ram") return { minW: 4, minH: 2 };
+      if (style === "metric") return { minW: 3, minH: 1 };
+      return { minW: 3, minH: 2 };
+    case "stats_quad":
+    case "host":
+    case "clock":
+    case "weather":
+      return { minW: 3, minH: 2 };
+    case "volume":
+      return { minW: 4, minH: 1 };
+    case "action_grid":
+    case "action_tile":
+    case "push":
+      return { minW: 3, minH: 1 };
+    default:
+      return { minW: 3, minH: 1 };
+  }
+}
+
+function buildOccWithout(cards, cols, rows, ignoreId) {
+  const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
+  for (const c of cards) {
+    if (c.id === ignoreId) continue;
+    for (let r = c.y; r < c.y + c.h; r++) {
+      for (let col = c.x; col < c.x + c.w; col++) {
+        if (r >= 0 && r < rows && col >= 0 && col < cols) occ[r][col] = true;
+      }
+    }
+  }
+  return occ;
+}
+
+function rectFree(occ, x, y, w, h, cols, rows) {
+  if (x < 0 || y < 0 || w < 1 || h < 1 || x + w > cols || y + h > rows) return false;
+  for (let r = y; r < y + h; r++) {
+    for (let col = x; col < x + w; col++) {
+      if (occ[r][col]) return false;
+    }
+  }
+  return true;
+}
+
+export function computeResizeEnvelope(cards, card, dir, cols = 12, rows = 4) {
+  const occ = buildOccWithout(cards, cols, rows, card.id);
+  const { minW, minH } = cardMinSize(card.type, card.style);
+  let maxW = card.w;
+  if (dir === "e" || dir === "se") {
+    while (rectFree(occ, card.x, card.y, maxW + 1, card.h, cols, rows)) {
+      maxW++;
+    }
+  }
+  let maxH = card.h;
+  if (dir === "s" || dir === "se") {
+    while (rectFree(occ, card.x, card.y, card.w, maxH + 1, cols, rows)) {
+      maxH++;
+    }
+  }
+  return { occ, minW, minH, maxW, maxH };
+}
+
+function renderActionIconHTML(action, px) {
+  if (!action) return "";
+  if (String(action.icon || "").startsWith("sys:")) {
+    return renderSystemIconSVG(action.icon, px);
+  }
+  if (action.icon) {
+    return `<img src="/api/console/icons/${encodeURIComponent(action.icon)}.png" alt="" />`;
+  }
+  return escapeHTML((action.label || "?").trim().slice(0, 2).toUpperCase());
+}
+
+function renderCanvasCardInner(c, ctx) {
   const {
     hostName,
     os,
-    home,
     actions,
     systemActions,
     snap,
@@ -896,113 +1000,107 @@ export function renderHomePreview(container, opts) {
     weather,
     pushItems,
     thresholds,
-    selectedCardId,
-    selectedEmptyCell,
-    onSelectCard,
-    onSelectEmpty,
-    onDropCard,
-    onVolumeOp,
-  } = opts;
+  } = ctx;
+  const accent = (c.color || "").trim();
+  const isNarrow = c.w <= 4;
+  const isWide = c.w >= 6;
+  const isTall = c.h >= 3;
+  const isShort = c.h <= 1;
 
-  const cols = home?.cols || 4;
-  const rows = home?.rows || 2;
-  const cards = home?.cards || [];
-
-  const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
-  for (const c of cards) {
-    for (let r = c.y; r < c.y + c.h; r++) {
-      for (let col = c.x; col < c.x + c.w; col++) {
-        if (r >= 0 && r < rows && col >= 0 && col < cols) occ[r][col] = true;
+  if (c.type === "clock") {
+    const wInfo = c.show_weather ? weather : null;
+    let weatherHTML = "";
+    if (wInfo) {
+      const uSym = wInfo.unit === "f" ? "°F" : "°C";
+      if (!isTall) {
+        weatherHTML = `<div class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, isNarrow ? 15 : 19)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span></div>`;
+      } else {
+        weatherHTML = `<div class="lx04-clock-wx full">${renderWeatherIconSVG(wInfo.icon, 24)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span><span class="lx04-clock-wx-detail">${escapeHTML(wInfo.condition || "")} · <span class="mono">${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span></span></div>`;
       }
     }
-  }
-
-  let dragCardId = null;
-
-  const cardEls = cards.map((c) => {
-    const sel = c.id === selectedCardId ? "selected" : "";
-    const accent = (c.color || "").trim();
-    const style = `grid-column:${c.x + 1} / span ${c.w};grid-row:${c.y + 1} / span ${c.h}${accent ? `;--card-accent:${escapeHTML(accent)}` : ""}`;
-    let inner = "";
-
-    let extraCls = "";
-    if (c.type === "clock") {
-      const compact = c.w === 1;
-      if (c.borderless) extraCls = "borderless";
-      const wInfo = c.show_weather ? weather : null;
-      let weatherHTML = "";
-      if (wInfo) {
-        const uSym = wInfo.unit === "f" ? "°F" : "°C";
-        if (c.h <= 1) {
-          weatherHTML = `<div class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, compact ? 16 : 20)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span></div>`;
-        } else {
-          weatherHTML = `<div class="lx04-clock-wx full">${renderWeatherIconSVG(wInfo.icon, 24)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span><span class="lx04-clock-wx-detail">${escapeHTML(wInfo.condition || "")} · <span class="mono">${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span></span></div>`;
-        }
-      }
-      inner = `
-        <div class="lx04-bento-clock ${compact ? "compact" : ""} ${c.borderless ? "hero" : ""}">
+    return {
+      extraCls: c.borderless ? "borderless" : "",
+      html: `
+        <div class="lx04-bento-clock ${isNarrow ? "compact" : ""} ${c.borderless ? "hero" : ""}">
           <div class="lx04-bento-clock-time mono" style="${accent ? `color:${escapeHTML(accent)}` : ""}">${renderClockTimeHTML(Boolean(c.show_seconds), Boolean(c.borderless || c.show_weather))}</div>
           <div class="lx04-bento-clock-date">${escapeHTML(dateNowFormatted())}</div>
           ${weatherHTML}
           ${c.title ? `<div class="lx04-bento-clock-sub">${escapeHTML(c.title)}</div>` : ""}
-        </div>`;
-    } else if (c.type === "weather") {
-      const wInfo = weather;
-      if (!wInfo) {
-        inner = `
-          <div class="lx04-head"><span>${escapeHTML(c.title || "WEATHER")}</span></div>
-          <div class="lx04-sub" style="margin:auto">—</div>`;
-      } else {
-        const uSym = wInfo.unit === "f" ? "°F" : "°C";
-        inner = `
-          <div class="lx04-head">
-            <span>${escapeHTML(c.title || wInfo.city || "WEATHER")}</span>
-            <span class="lx04-sub">${escapeHTML(wInfo.condition || "")}</span>
-          </div>
-          <div class="lx04-wx-main">
-            ${renderWeatherIconSVG(wInfo.icon, c.w === 1 ? 24 : 30)}
-            <span class="lx04-val mono">${Math.round(wInfo.temp)}<span class="lx04-unit">${uSym}</span></span>
-          </div>
-          ${c.w >= 2 ? `<div class="lx04-sub mono">${Math.round(wInfo.lo)}° / ${Math.round(wInfo.hi)}° · ${Math.round(wInfo.feels_like)}°</div>` : ""}`;
-      }
-    } else if (c.type === "push") {
-      const hit = (pushItems || []).find((p) => p.id === c.push_id);
-      if (hit?.widget) {
-        inner = renderMetricWidgetInner(hit.widget, c.w >= 2);
-      } else {
-        inner = `
-          <div class="lx04-head">
-            <span>${escapeHTML(c.title || c.push_id || "PUSH")}</span>
-            <span class="lx04-meta mono">${escapeHTML(c.push_id || "")}</span>
-          </div>
-          <div class="lx04-sub" style="margin:auto">—</div>`;
-      }
-    } else if (c.type === "stats_quad") {
-      const metrics = c.metrics?.length ? c.metrics : ["cpu", "gpu", "ram", "net"];
-      const tiles = metrics
-        .slice(0, 4)
-        .map((m) => {
-          const tile = synthesizeQuadTile(m, snap, thresholds);
-          return `
-            <div class="lx04-quad-item">
-              <span class="lx04-quad-lbl">${escapeHTML(tile.label)}</span>
-              <span class="lx04-quad-val mono ${escapeHTML(tile.level)}">${escapeHTML(tile.value)}</span>
-            </div>`;
-        })
-        .join("");
-      inner = `
-        ${c.title ? `<div class="lx04-head"><span>${escapeHTML(c.title)}</span></div>` : ""}
-        <div class="lx04-bento-quad">${tiles}</div>`;
-    } else if (c.type === "host") {
-      const up = formatCompactUptime(snap?.uptime_sec);
-      const hasBat = snap?.battery_pct != null;
-      const bLbl = hasBat ? "BAT" : "RAM";
-      const bVal = hasBat
-        ? `${Math.round(snap.battery_pct)}%${snap.battery_charging ? " ⚡" : ""}`
-        : snap
-          ? `${Math.round(snap.ram_percent || 0)}%`
-          : "—";
-      inner = `
+        </div>`,
+    };
+  }
+
+  if (c.type === "weather") {
+    const wInfo = weather;
+    if (!wInfo) {
+      return {
+        extraCls: "",
+        html: `<div class="lx04-head"><span>${escapeHTML(c.title || "WEATHER")}</span></div><div class="lx04-sub" style="margin:auto">—</div>`,
+      };
+    }
+    const uSym = wInfo.unit === "f" ? "°F" : "°C";
+    return {
+      extraCls: "",
+      html: `
+        <div class="lx04-head">
+          <span>${escapeHTML(c.title || wInfo.city || "WEATHER")}</span>
+          <span class="lx04-sub">${escapeHTML(wInfo.condition || "")}</span>
+        </div>
+        <div class="lx04-wx-main">
+          ${renderWeatherIconSVG(wInfo.icon, isNarrow ? 22 : 28)}
+          <span class="lx04-val mono">${Math.round(wInfo.temp)}<span class="lx04-unit">${uSym}</span></span>
+        </div>
+        ${isWide ? `<div class="lx04-sub mono">${Math.round(wInfo.lo)}° / ${Math.round(wInfo.hi)}° · ${Math.round(wInfo.feels_like)}°</div>` : ""}`,
+    };
+  }
+
+  if (c.type === "push") {
+    const hit = (pushItems || []).find((p) => p.id === c.push_id);
+    if (hit?.widget) {
+      return { extraCls: "", html: renderMetricWidgetInner(hit.widget, isWide) };
+    }
+    return {
+      extraCls: "",
+      html: `
+        <div class="lx04-head">
+          <span>${escapeHTML(c.title || c.push_id || "PUSH")}</span>
+          <span class="lx04-meta mono">${escapeHTML(c.push_id || "")}</span>
+        </div>
+        <div class="lx04-sub" style="margin:auto">—</div>`,
+    };
+  }
+
+  if (c.type === "stats_quad") {
+    const metrics = c.metrics?.length ? c.metrics : ["cpu", "gpu", "ram", "net"];
+    const tiles = metrics
+      .slice(0, 4)
+      .map((m) => {
+        const tile = synthesizeQuadTile(m, snap, thresholds);
+        return `
+          <div class="lx04-quad-item">
+            <span class="lx04-quad-lbl">${escapeHTML(tile.label)}</span>
+            <span class="lx04-quad-val mono ${escapeHTML(tile.level)}">${escapeHTML(tile.value)}</span>
+          </div>`;
+      })
+      .join("");
+    return {
+      extraCls: "",
+      html: `${c.title ? `<div class="lx04-head"><span>${escapeHTML(c.title)}</span></div>` : ""}<div class="lx04-bento-quad">${tiles}</div>`,
+    };
+  }
+
+  if (c.type === "host") {
+    const up = formatCompactUptime(snap?.uptime_sec);
+    const hasBat = snap?.battery_pct != null;
+    const bLbl = hasBat ? "BAT" : "RAM";
+    const bVal = hasBat
+      ? `${Math.round(snap.battery_pct)}%${snap.battery_charging ? " ⚡" : ""}`
+      : snap
+        ? `${Math.round(snap.ram_percent || 0)}%`
+        : "—";
+    return {
+      extraCls: "",
+      html: `
         <div class="lx04-head">
           <span>${escapeHTML(c.title || "HOST")}</span>
           <span class="lx04-sub">${escapeHTML(String(os || "").toUpperCase())}</span>
@@ -1011,13 +1109,32 @@ export function renderHomePreview(container, opts) {
         <div class="lx04-bento-host-meta mono">
           <span><strong>UP</strong> ${escapeHTML(up)}</span>
           <span><strong>${escapeHTML(bLbl)}</strong> ${escapeHTML(bVal)}</span>
-        </div>`;
-    } else if (c.type === "volume") {
-      const avail = audio ? Boolean(audio.available) : true;
-      const vol = audio?.available ? Math.max(0, Math.min(100, Math.round(audio.volume))) : 65;
-      const muted = Boolean(audio?.muted);
-      const fillColor = muted ? "#f5b041" : accent || "#38bdf8";
-      inner = `
+        </div>`,
+    };
+  }
+
+  if (c.type === "volume") {
+    const avail = audio ? Boolean(audio.available) : true;
+    const vol = audio?.available ? Math.max(0, Math.min(100, Math.round(audio.volume))) : 65;
+    const muted = Boolean(audio?.muted);
+    const fillColor = muted ? "#f5b041" : accent || "#38bdf8";
+    if (isShort) {
+      return {
+        extraCls: "compact-row",
+        html: `
+          <div class="lx04-vol-inline">
+            <span class="lx04-vol-inline-lbl mono">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span>
+            <div class="lx04-vol-btns inline">
+              <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">−</button>
+              <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 12)}</button>
+              <button type="button" class="lx04-vol-btn" data-vol-op="up" title="+5%">+</button>
+            </div>
+          </div>`,
+      };
+    }
+    return {
+      extraCls: "",
+      html: `
         <div class="lx04-head">
           <span>${escapeHTML(c.title || "VOLUME")}</span>
           <span class="lx04-sub mono ${muted ? "warn" : ""}">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span>
@@ -1027,77 +1144,188 @@ export function renderHomePreview(container, opts) {
           <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">−</button>
           <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 13)}</button>
           <button type="button" class="lx04-vol-btn" data-vol-op="up" title="+5%">+</button>
-        </div>`;
-    } else if (c.type === "actions") {
-      const resolved = (c.action_ids || [])
-        .map((id) => resolveActionMeta(id, actions, systemActions))
-        .filter(Boolean)
-        .slice(0, 4);
-      const btnCols =
-        resolved.length <= 1
-          ? 1
-          : c.w === 1
-            ? 1
-            : resolved.length === 2
-              ? 2
-              : c.h >= 2
-                ? 2
-                : Math.min(resolved.length, 4);
-      const itemsHTML =
-        resolved.length > 0
-          ? resolved
-              .map((a) => {
-                const iconHTML = String(a.icon || "").startsWith("sys:")
-                  ? renderSystemIconSVG(a.icon, resolved.length >= 4 && c.h === 1 ? 14 : 16)
-                  : a.icon
-                    ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
-                    : escapeHTML((a.label || "?").slice(0, 2).toUpperCase());
-                return `
-                  <div class="lx04-mini-act" style="${a.color ? `--tile-accent:${escapeHTML(a.color)}` : ""}">
-                    <span class="lx04-mini-act-ico" style="${a.color ? `color:${escapeHTML(a.color)}` : ""}">${iconHTML}</span>
-                    <span class="lx04-mini-act-lbl">${escapeHTML(a.label)}</span>
-                  </div>`;
-              })
-              .join("")
-          : `<div class="lx04-sub" style="margin:auto">${escapeHTML(t("home.actionsEmpty"))}</div>`;
-      inner = `<div class="lx04-bento-actions" style="--act-cols:${btnCols}">${itemsHTML}</div>`;
-    } else if (c.type === "metric") {
-      const slot = {
-        metric: c.metric || "cpu",
-        style: c.style || "sparkline",
-        label: c.title || "",
-        fields: c.fields,
-        unit: c.unit || "",
-        color: c.color || "",
-        target: c.target || "",
-      };
-      const w = synthesizeSlotWidget(slot, snap, hist, thresholds);
-      inner = renderMetricWidgetInner(w, c.w >= 2);
-    }
+        </div>`,
+    };
+  }
 
-    return `<div class="lx04-slot lx04-bento-card ${extraCls} ${sel}" draggable="true" data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${inner}</div>`;
+  if (c.type === "action_grid" || c.type === "actions") {
+    const cap = actionGridCapacity(c.w, c.h, c.density || "auto");
+    const resolved = (c.action_ids || [])
+      .map((id) => resolveActionMeta(id, actions, systemActions))
+      .filter(Boolean);
+    const visible = resolved.slice(0, cap.capacity);
+    const overflow = Math.max(0, resolved.length - cap.capacity);
+    const effRows = Math.max(1, Math.min(cap.rows, Math.ceil(visible.length / cap.cols)));
+    const iconPx = isShort ? 13 : cap.rows >= 3 ? 16 : c.w >= 10 && c.h >= 3 ? 22 : 16;
+    const itemsHTML =
+      visible.length > 0
+        ? visible
+            .map((a) => {
+              const iconHTML = renderActionIconHTML(a, iconPx);
+              return `
+                <div class="lx04-mini-act ${isShort ? "row" : ""}" style="${a.color ? `--tile-accent:${escapeHTML(a.color)}` : ""}">
+                  <span class="lx04-mini-act-ico" style="${a.color ? `color:${escapeHTML(a.color)}` : ""}">${iconHTML}</span>
+                  <span class="lx04-mini-act-lbl">${escapeHTML(a.label)}</span>
+                </div>`;
+            })
+            .join("")
+        : `<div class="lx04-sub" style="margin:auto">${escapeHTML(t("canvas.bindActionsHint"))}</div>`;
+    const overflowBadge =
+      overflow > 0 ? `<span class="lx04-overflow-pill mono">+${overflow}</span>` : "";
+    return {
+      extraCls: "",
+      html: `${overflowBadge}<div class="lx04-bento-actions" style="--act-cols:${cap.cols};--act-rows:${effRows}">${itemsHTML}</div>`,
+    };
+  }
+
+  if (c.type === "action_tile") {
+    const resolved = c.action_id ? resolveActionMeta(c.action_id, actions, systemActions) : null;
+    if (!resolved) {
+      return {
+        extraCls: "",
+        html: `<div class="lx04-sub" style="margin:auto">${escapeHTML(t("canvas.bindSingleAction"))}</div>`,
+      };
+    }
+    const label = c.title || resolved.label;
+    const color = accent || resolved.color || "";
+    const iconHTML = renderActionIconHTML(resolved, isShort ? 15 : 22);
+    return {
+      extraCls: "tile-card",
+      html: `
+        <div class="lx04-single-tile ${isShort ? "row" : ""}" style="${color ? `--tile-accent:${escapeHTML(color)}` : ""}">
+          <span class="lx04-single-tile-ico" style="${color ? `color:${escapeHTML(color)}` : ""}">${iconHTML}</span>
+          <span class="lx04-single-tile-lbl">${escapeHTML(label)}</span>
+        </div>`,
+    };
+  }
+
+  if (c.type === "metric") {
+    const slot = {
+      metric: c.metric || "cpu",
+      style: c.style || "sparkline",
+      label: c.title || "",
+      fields: c.fields,
+      unit: c.unit || "",
+      color: c.color || "",
+      target: c.target || "",
+    };
+    const w = synthesizeSlotWidget(slot, snap, hist, thresholds);
+    if (isShort && w.kind === "metric") {
+      const color = barColorFor(w);
+      const pct = Math.max(0, Math.min(100, Math.round((w.progress ?? 0) * 100)));
+      return {
+        extraCls: "compact-row",
+        html: `
+          <div class="lx04-short-metric">
+            <div class="lx04-short-metric-top">
+              <span class="lx04-head-lbl">${escapeHTML(w.label)}</span>
+              <span class="lx04-short-val mono ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}<span class="lx04-unit">${escapeHTML(w.unit || "")}</span></span>
+            </div>
+            <div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;background:${color}"></div></div>
+          </div>`,
+      };
+    }
+    return {
+      extraCls: isNarrow ? "dense-card" : "",
+      html: renderMetricWidgetInner(w, isWide),
+    };
+  }
+
+  return { extraCls: "", html: "" };
+}
+
+export function renderCanvasPreview(container, opts) {
+  const {
+    hostName,
+    os,
+    page,
+    pageIndex = 0,
+    totalPages = 1,
+    deviceMode = "lx04",
+    actions,
+    systemActions,
+    snap,
+    hist,
+    audio,
+    weather,
+    pushItems,
+    thresholds,
+    selectedCardId,
+    onSelectCard,
+    onDropCard,
+    onResizeCard,
+    onVolumeOp,
+    onResizeStateChange,
+  } = opts;
+
+  const cols = page?.cols || 12;
+  const rows = page?.rows || 4;
+  const cards = page?.cards || [];
+  const isPortrait = deviceMode === "phone_portrait";
+
+  const sortedCards = isPortrait ? [...cards].sort((a, b) => a.y - b.y || a.x - b.x) : cards;
+
+  const dots = Array.from(
+    { length: Math.max(totalPages, 1) },
+    (_, i) => `<span class="${i === pageIndex ? "active" : ""}"></span>`,
+  ).join("");
+
+  const cardCtx = {
+    hostName,
+    os,
+    actions,
+    systemActions,
+    snap,
+    hist,
+    audio,
+    weather,
+    pushItems,
+    thresholds,
+  };
+
+  const cardEls = sortedCards.map((c) => {
+    const sel = c.id === selectedCardId ? "selected" : "";
+    const accent = (c.color || "").trim();
+    const posStyle = isPortrait
+      ? `${c.w > cols / 2 ? "grid-column:span 2" : "grid-column:span 1"}`
+      : `grid-column:${c.x + 1} / span ${c.w};grid-row:${c.y + 1} / span ${c.h}`;
+    const style = `${posStyle}${accent ? `;--card-accent:${escapeHTML(accent)}` : ""}`;
+    const { extraCls, html } = renderCanvasCardInner(c, cardCtx);
+    const handlesHTML = isPortrait
+      ? ""
+      : `
+        <span class="resize-handle handle-e" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="e" title="Resize width"></span>
+        <span class="resize-handle handle-s" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="s" title="Resize height"></span>
+        <span class="resize-handle handle-se" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="se" title="Resize"></span>`;
+    return `<div class="lx04-slot lx04-bento-card ${extraCls} ${sel}" ${isPortrait ? "" : 'draggable="true"'} data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${html}${handlesHTML}</div>`;
   });
 
-  const emptyEls = [];
-  for (let r = 0; r < rows; r++) {
-    for (let col = 0; col < cols; col++) {
-      if (occ[r][col]) continue;
-      const isSel = selectedEmptyCell && selectedEmptyCell.x === col && selectedEmptyCell.y === r;
-      emptyEls.push(
-        `<div class="lx04-slot lx04-bento-empty ${isSel ? "selected" : ""}" data-empty-x="${col}" data-empty-y="${r}" style="grid-column:${col + 1};grid-row:${r + 1}">+</div>`,
-      );
+  // Subtle background 12x4 guide cells for drop targets in landscape modes.
+  const guideCells = [];
+  if (!isPortrait) {
+    const occ = buildOccWithout(cards, cols, rows, null);
+    for (let r = 0; r < rows; r++) {
+      for (let col = 0; col < cols; col++) {
+        if (occ[r][col]) continue;
+        guideCells.push(
+          `<div class="lx04-canvas-cell" data-drop-x="${col}" data-drop-y="${r}" style="grid-column:${col + 1};grid-row:${r + 1}"></div>`,
+        );
+      }
     }
   }
 
   container.innerHTML = `
-    <div class="lx04-bezel">
-      <div class="lx04-screen">
+    <div class="lx04-bezel device-${escapeHTML(deviceMode)}">
+      <div class="lx04-screen device-${escapeHTML(deviceMode)}">
         <div class="lx04-topbar">
           <span class="mono">${clockNow()}</span>
           <span class="lx04-pill"><span>${escapeHTML(hostName || "ondee")}</span><span class="lx04-pill-dot"></span></span>
         </div>
-        <div class="lx04-bento">${cardEls.join("")}${emptyEls.join("")}</div>
-        <div class="lx04-dots"><span class="active"></span><span></span><span></span></div>
+        <div class="lx04-canvas-grid ${isPortrait ? "portrait" : ""}" style="--cv-cols:${cols};--cv-rows:${rows}">
+          ${guideCells.join("")}
+          ${cardEls.join("")}
+        </div>
+        <div class="lx04-dots">${dots}</div>
       </div>
     </div>`;
 
@@ -1108,222 +1336,148 @@ export function renderHomePreview(container, opts) {
     });
   });
 
+  const gridEl = container.querySelector(".lx04-canvas-grid");
+  let dragCardId = null;
+
   container.querySelectorAll("[data-card-id]").forEach((el) => {
     const id = el.dataset.cardId;
     const x = Number(el.dataset.x);
     const y = Number(el.dataset.y);
-    el.addEventListener("click", () => onSelectCard?.(id));
-    el.addEventListener("dragstart", (e) => {
-      dragCardId = id;
-      e.dataTransfer.effectAllowed = "move";
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-resize-dir]")) return;
+      onSelectCard?.(id);
     });
-    el.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      el.classList.add("drag-over");
-    });
-    el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
-    el.addEventListener("drop", (e) => {
-      e.preventDefault();
-      el.classList.remove("drag-over");
-      if (dragCardId && dragCardId !== id) {
-        onDropCard?.(dragCardId, x, y, id);
-      }
-      dragCardId = null;
-    });
-  });
-
-  container.querySelectorAll("[data-empty-x]").forEach((el) => {
-    const x = Number(el.dataset.emptyX);
-    const y = Number(el.dataset.emptyY);
-    el.addEventListener("click", () => onSelectEmpty?.(x, y));
-    el.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      el.classList.add("drag-over");
-    });
-    el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
-    el.addEventListener("drop", (e) => {
-      e.preventDefault();
-      el.classList.remove("drag-over");
-      if (dragCardId) {
-        onDropCard?.(dragCardId, x, y, null);
-      }
-      dragCardId = null;
-    });
-  });
-}
-
-export function renderMonitorPreview(container, opts) {
-  const {
-    hostName,
-    page,
-    pageIndex,
-    totalPages,
-    selectedSlot,
-    snap,
-    hist,
-    thresholds,
-    onSelectSlot,
-    onSwapSlots,
-  } = opts;
-
-  const tmpl = page.template || "grid_2x2";
-  const slots = page.slots || [];
-  let dragFrom = -1;
-
-  const dots = Array.from(
-    { length: Math.max(totalPages, 1) },
-    (_, i) => `<span class="${i === pageIndex ? "active" : ""}"></span>`,
-  ).join("");
-
-  const cardsHTML = slots
-    .map((slot, idx) => {
-      const w = synthesizeSlotWidget(slot, snap, hist, thresholds);
-      const isHero = (tmpl === "hero_left_2" || tmpl === "hero_left_3") && idx === 0;
-      const isWide = tmpl === "wide_2x1";
-      const cls = [
-        "lx04-slot",
-        idx === selectedSlot ? "selected" : "",
-        w.kind === "empty" ? "empty" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-
-      if (w.kind === "empty") {
-        return `<div class="${cls}" draggable="true" data-slot="${idx}">+ ${escapeHTML(t("monitor.emptySlot"))}</div>`;
-      }
-      return `<div class="${cls}" draggable="true" data-slot="${idx}">${renderMetricWidgetInner(w, isHero || isWide)}</div>`;
-    })
-    .join("");
-
-  container.innerHTML = `
-    <div class="lx04-bezel">
-      <div class="lx04-screen">
-        <div class="lx04-topbar">
-          <span class="mono">${clockNow()}</span>
-          <span class="lx04-pill"><span>${escapeHTML(hostName || "ondee")}</span><span class="lx04-pill-dot"></span></span>
-        </div>
-        <div class="lx04-grid ${escapeHTML(tmpl)}">${cardsHTML}</div>
-        <div class="lx04-dots">${dots}</div>
-      </div>
-    </div>`;
-
-  container.querySelectorAll(".lx04-slot").forEach((el) => {
-    const idx = Number(el.dataset.slot);
-    el.addEventListener("click", () => onSelectSlot?.(idx));
-    el.addEventListener("dragstart", (e) => {
-      dragFrom = idx;
-      e.dataTransfer.effectAllowed = "move";
-    });
-    el.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      el.classList.add("drag-over");
-    });
-    el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
-    el.addEventListener("drop", (e) => {
-      e.preventDefault();
-      el.classList.remove("drag-over");
-      if (dragFrom >= 0 && dragFrom !== idx) {
-        onSwapSlots?.(dragFrom, idx);
-      }
-      dragFrom = -1;
-    });
-  });
-}
-
-export function renderLauncherPreview(container, opts) {
-  const {
-    hostName,
-    actions,
-    cols = 4,
-    rows = 2,
-    pageIndex = 0,
-    selectedIndex = -1,
-    onSelectAction,
-    onClickEmpty,
-    onReorder,
-  } = opts;
-
-  const perPage = Math.max(1, cols * rows);
-  const totalPages = Math.max(1, Math.ceil(((actions?.length || 0) + 1) / perPage));
-  const cur = Math.min(pageIndex, totalPages - 1);
-  const start = cur * perPage;
-
-  // Auto-scale icon and font size cleanly for 3x2 / 4x2 / 3x3 / 4x3 / 5x2
-  const iconPx = rows >= 3 ? (cols >= 4 ? 26 : 28) : cols >= 5 ? 30 : cols <= 3 ? 40 : 34;
-  const fontPx = rows >= 3 ? 10 : cols >= 5 ? 10.5 : 11.5;
-
-  let dragFrom = -1;
-  const cells = [];
-  for (let i = 0; i < perPage; i++) {
-    const globalIdx = start + i;
-    const a = actions?.[globalIdx];
-    if (a) {
-      const accent = (a.color || "").trim();
-      const tileStyle = accent ? `--tile-accent:${escapeHTML(accent)}` : "";
-      const isSysIcon = String(a.icon || "").startsWith("sys:");
-      const iconBg =
-        a.icon && !isSysIcon
-          ? "transparent"
-          : accent
-            ? `color-mix(in srgb, ${escapeHTML(accent)} 34%, rgba(255,255,255,0.08))`
-            : "rgba(30, 58, 95, 0.72)";
-      const iconHTML = isSysIcon
-        ? `<span style="display:flex;align-items:center;justify-content:center;color:${escapeHTML(accent || "#7dd3fc")}">${renderSystemIconSVG(a.icon, Math.max(16, Math.round(iconPx * 0.58)))}</span>`
-        : a.icon
-          ? `<img src="/api/console/icons/${encodeURIComponent(a.icon)}.png" alt="" />`
-          : escapeHTML((a.label || "?").trim().slice(0, 2).toUpperCase());
-      cells.push(`
-        <div class="lx04-tile ${accent ? "tinted" : ""} ${globalIdx === selectedIndex ? "selected" : ""}" draggable="true" data-tile-idx="${globalIdx}" style="${tileStyle}">
-          <div class="lx04-tile-icon" style="background:${escapeHTML(iconBg)}">${iconHTML}</div>
-          <div class="lx04-tile-label">${escapeHTML(a.label)}</div>
-        </div>`);
-    } else {
-      cells.push(`<div class="lx04-tile empty-add" data-empty-add="1" title="+">+</div>`);
+    if (!isPortrait) {
+      el.addEventListener("dragstart", (e) => {
+        if (e.target.closest("[data-resize-dir]")) {
+          e.preventDefault();
+          return;
+        }
+        dragCardId = id;
+        e.dataTransfer.effectAllowed = "move";
+      });
+      el.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        el.classList.add("drag-over");
+      });
+      el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+      el.addEventListener("drop", (e) => {
+        e.preventDefault();
+        el.classList.remove("drag-over");
+        if (dragCardId && dragCardId !== id) {
+          onDropCard?.(dragCardId, x, y, id);
+        }
+        dragCardId = null;
+      });
     }
+  });
+
+  if (!isPortrait) {
+    container.querySelectorAll("[data-drop-x]").forEach((el) => {
+      const x = Number(el.dataset.dropX);
+      const y = Number(el.dataset.dropY);
+      el.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        el.classList.add("drag-over");
+      });
+      el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+      el.addEventListener("drop", (e) => {
+        e.preventDefault();
+        el.classList.remove("drag-over");
+        if (dragCardId) {
+          onDropCard?.(dragCardId, x, y, null);
+        }
+        dragCardId = null;
+      });
+    });
+
+    // Hard-clamped edge & corner drag-resize with max-expandable footprint highlight.
+    container.querySelectorAll("[data-resize-dir]").forEach((handle) => {
+      handle.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const cardId = handle.dataset.resizeCard;
+        const dir = handle.dataset.resizeDir;
+        const card = cards.find((item) => item.id === cardId);
+        const cardEl = handle.closest("[data-card-id]");
+        if (!card || !cardEl || !gridEl) return;
+
+        onSelectCard?.(cardId);
+        onResizeStateChange?.(true);
+
+        const env = computeResizeEnvelope(cards, card, dir, cols, rows);
+        const gridRect = gridEl.getBoundingClientRect();
+        const padX = 8;
+        const padY = 6;
+        const cellW = Math.max(10, (gridRect.width - padX * 2) / cols);
+        const cellH = Math.max(10, (gridRect.height - padY * 2) / rows);
+
+        // Highlight maximum collision-free expansion footprint.
+        const guideEl = document.createElement("div");
+        guideEl.className = "lx04-resize-guide";
+        guideEl.style.gridColumn = `${card.x + 1} / span ${env.maxW}`;
+        guideEl.style.gridRow = `${card.y + 1} / span ${env.maxH}`;
+        gridEl.appendChild(guideEl);
+
+        const pillEl = document.createElement("div");
+        pillEl.className = "lx04-resize-pill mono";
+        pillEl.textContent = `${card.w}×${card.h}`;
+        cardEl.appendChild(pillEl);
+        cardEl.classList.add("resizing");
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let curW = card.w;
+        let curH = card.h;
+
+        const onMove = (mv) => {
+          let nextW = card.w;
+          let nextH = card.h;
+          if (dir === "e" || dir === "se") {
+            const dxCells = Math.round((mv.clientX - startX) / cellW);
+            nextW = Math.max(env.minW, Math.min(env.maxW, card.w + dxCells));
+          }
+          if (dir === "s" || dir === "se") {
+            const dyCells = Math.round((mv.clientY - startY) / cellH);
+            nextH = Math.max(env.minH, Math.min(env.maxH, card.h + dyCells));
+          }
+          // For diagonal SE resize, hard-clamp against L-shaped neighbor corners.
+          if (dir === "se" && !rectFree(env.occ, card.x, card.y, nextW, nextH, cols, rows)) {
+            if (rectFree(env.occ, card.x, card.y, nextW, curH, cols, rows)) {
+              nextH = curH;
+            } else if (rectFree(env.occ, card.x, card.y, curW, nextH, cols, rows)) {
+              nextW = curW;
+            } else {
+              nextW = curW;
+              nextH = curH;
+            }
+          }
+          if (nextW !== curW || nextH !== curH) {
+            curW = nextW;
+            curH = nextH;
+            cardEl.style.gridColumn = `${card.x + 1} / span ${curW}`;
+            cardEl.style.gridRow = `${card.y + 1} / span ${curH}`;
+            pillEl.textContent = `${curW}×${curH}`;
+          }
+        };
+
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          guideEl.remove();
+          pillEl.remove();
+          cardEl.classList.remove("resizing");
+          onResizeStateChange?.(false);
+          if (curW !== card.w || curH !== card.h) {
+            onResizeCard?.(card.id, curW, curH);
+          }
+        };
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      });
+    });
   }
-
-  const dots = Array.from(
-    { length: totalPages },
-    (_, i) => `<span class="${i === cur ? "active" : ""}"></span>`,
-  ).join("");
-
-  container.innerHTML = `
-    <div class="lx04-bezel">
-      <div class="lx04-screen">
-        <div class="lx04-topbar">
-          <span class="mono">${clockNow()}</span>
-          <span class="lx04-pill"><span>${escapeHTML(hostName || "ondee")}</span><span class="lx04-pill-dot"></span></span>
-        </div>
-        <div class="lx04-launcher-grid" style="--lc-cols:${cols};--lc-rows:${rows};--lc-icon:${iconPx}px;--lc-font:${fontPx}px">
-          ${cells.join("")}
-        </div>
-        <div class="lx04-dots">${dots}</div>
-      </div>
-    </div>`;
-
-  container.querySelectorAll("[data-tile-idx]").forEach((el) => {
-    const idx = Number(el.dataset.tileIdx);
-    el.addEventListener("click", () => onSelectAction?.(idx));
-    el.addEventListener("dragstart", (e) => {
-      dragFrom = idx;
-      e.dataTransfer.effectAllowed = "move";
-    });
-    el.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      el.classList.add("drag-over");
-    });
-    el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
-    el.addEventListener("drop", (e) => {
-      e.preventDefault();
-      el.classList.remove("drag-over");
-      if (dragFrom >= 0 && dragFrom !== idx) {
-        onReorder?.(dragFrom, idx);
-      }
-      dragFrom = -1;
-    });
-  });
-
-  container.querySelectorAll("[data-empty-add]").forEach((el) => {
-    el.addEventListener("click", () => onClickEmpty?.());
-  });
 }
