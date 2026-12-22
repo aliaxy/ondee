@@ -10,8 +10,18 @@ function esc(s) {
 }
 
 export function renderSettings(root, ctx) {
-  const { draft, status, uiState, onSaveGeneral, onThemeChange, onLangChange, toast, rerender } =
-    ctx;
+  const {
+    draft,
+    status,
+    uiState,
+    onSaveGeneral,
+    onSaveWeather,
+    onSaveStandby,
+    onThemeChange,
+    onLangChange,
+    toast,
+    rerender,
+  } = ctx;
   const tab = uiState.settingsTab || "general";
   const diag = uiState.diagnostics || null;
   const logsData = uiState.logsData || null;
@@ -19,7 +29,7 @@ export function renderSettings(root, ctx) {
 
   const tabsHTML = `
     <div class="sub-tabs" role="tablist">
-      ${["general", "sensors", "logs"]
+      ${["general", "weather", "standby", "sensors", "logs"]
         .map(
           (id) =>
             `<button type="button" class="sub-tab ${tab === id ? "active" : ""}" data-st-tab="${id}">${esc(t(`settings.tab.${id}`))}</button>`,
@@ -62,6 +72,140 @@ export function renderSettings(root, ctx) {
               <option value="light" ${draft.ui?.theme === "light" ? "selected" : ""}>${esc(t("theme.light"))}</option>
               <option value="system" ${draft.ui?.theme === "system" ? "selected" : ""}>${esc(t("theme.system"))}</option>
             </select>
+          </label>
+        </div>
+      </section>`;
+  } else if (tab === "weather") {
+    const wx = draft.weather || {
+      enabled: false,
+      city: "",
+      lat: 0,
+      lon: 0,
+      unit: "c",
+      interval_min: 20,
+    };
+    const geoResults = uiState.weatherGeoResults || [];
+    const geoHTML =
+      geoResults.length > 0
+        ? `<div class="geo-results">
+            ${geoResults
+              .map(
+                (g, i) => `
+              <button type="button" class="geo-item" data-geo-idx="${i}">
+                <strong>${esc(g.name)}</strong>
+                <span class="muted">${esc([g.admin1, g.country].filter(Boolean).join(", "))}</span>
+                <span class="mono muted">${esc(g.lat)}, ${esc(g.lon)}</span>
+              </button>`,
+              )
+              .join("")}
+          </div>`
+        : "";
+    bodyHTML = `
+      <section class="card stack" style="gap:12px">
+        <div class="card-head" style="margin-bottom:0">
+          <div>
+            <h2>${esc(t("weather.title"))}</h2>
+            <p class="hint">${esc(t("weather.hint"))}</p>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn small" id="wx-test">${esc(t("weather.testFetch"))}</button>
+            <button type="button" class="btn small primary" id="wx-save">${esc(t("common.save"))}</button>
+          </div>
+        </div>
+        <label class="switch-inline" style="color:var(--text);font-weight:550">
+          <input type="checkbox" id="wx-enabled" ${wx.enabled ? "checked" : ""} />
+          <span>${esc(t("weather.enabled"))}</span>
+        </label>
+        <div class="field">
+          <span>${esc(t("weather.searchLabel"))}</span>
+          <div class="btn-group" style="width:100%">
+            <input type="text" id="wx-search-q" value="${esc(uiState.weatherSearchQ || "")}" placeholder="${esc(t("weather.searchPlaceholder"))}" style="flex:1;min-width:200px" />
+            <button type="button" class="btn small" id="wx-search-btn">${esc(t("weather.searchBtn"))}</button>
+          </div>
+        </div>
+        ${geoHTML}
+        <div class="grid-2">
+          <label class="field">
+            <span>${esc(t("weather.city"))}</span>
+            <input type="text" id="wx-city" value="${esc(wx.city || "")}" maxlength="64" />
+          </label>
+          <label class="field">
+            <span>${esc(t("weather.unit"))}</span>
+            <select id="wx-unit">
+              <option value="c" ${(wx.unit || "c") === "c" ? "selected" : ""}>°C (Celsius)</option>
+              <option value="f" ${wx.unit === "f" ? "selected" : ""}>°F (Fahrenheit)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>${esc(t("weather.lat"))}</span>
+            <input type="number" id="wx-lat" step="0.0001" min="-90" max="90" value="${esc(wx.lat ?? 0)}" />
+          </label>
+          <label class="field">
+            <span>${esc(t("weather.lon"))}</span>
+            <input type="number" id="wx-lon" step="0.0001" min="-180" max="180" value="${esc(wx.lon ?? 0)}" />
+          </label>
+          <label class="field">
+            <span>${esc(t("weather.interval"))}</span>
+            <input type="number" id="wx-interval" min="15" max="60" value="${esc(wx.interval_min ?? 20)}" />
+          </label>
+        </div>
+      </section>`;
+  } else if (tab === "standby") {
+    const sb = draft.standby || {
+      style: "minimal",
+      night: { enabled: false, start: "23:00", end: "07:00", mode: "dim", brightness: 5 },
+    };
+    const night = sb.night || {
+      enabled: false,
+      start: "23:00",
+      end: "07:00",
+      mode: "dim",
+      brightness: 5,
+    };
+    const bright = night.brightness ?? 5;
+    bodyHTML = `
+      <section class="card stack" style="gap:12px">
+        <div class="card-head" style="margin-bottom:0">
+          <div>
+            <h2>${esc(t("standby.title"))}</h2>
+            <p class="hint">${esc(t("standby.hint"))}</p>
+          </div>
+          <button type="button" class="btn small primary" id="sb-save">${esc(t("common.savePush"))}</button>
+        </div>
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">${esc(t("standby.style"))}</div>
+          <div class="seg-control" id="sb-style-seg">
+            ${["minimal", "flip", "info"]
+              .map(
+                (st) =>
+                  `<button type="button" class="seg-btn ${(sb.style || "minimal") === st ? "active" : ""}" data-sb-style="${st}">${esc(t(`standby.style.${st}`))}</button>`,
+              )
+              .join("")}
+          </div>
+        </div>
+        <label class="switch-inline" style="color:var(--text);font-weight:550">
+          <input type="checkbox" id="sb-night-enabled" ${night.enabled ? "checked" : ""} />
+          <span>${esc(t("standby.nightEnabled"))}</span>
+        </label>
+        <div class="grid-2">
+          <label class="field">
+            <span>${esc(t("standby.nightStart"))}</span>
+            <input type="time" id="sb-night-start" value="${esc(night.start || "23:00")}" />
+          </label>
+          <label class="field">
+            <span>${esc(t("standby.nightEnd"))}</span>
+            <input type="time" id="sb-night-end" value="${esc(night.end || "07:00")}" />
+          </label>
+          <label class="field">
+            <span>${esc(t("standby.nightMode"))}</span>
+            <select id="sb-night-mode">
+              <option value="dim" ${(night.mode || "dim") === "dim" ? "selected" : ""}>${esc(t("standby.mode.dim"))}</option>
+              <option value="sleep" ${night.mode === "sleep" ? "selected" : ""}>${esc(t("standby.mode.sleep"))}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>${esc(t("standby.brightness"))}: <strong class="mono" id="sb-bright-lbl">${esc(bright)}%</strong></span>
+            <input type="range" id="sb-night-bright" min="1" max="100" value="${esc(bright)}" />
           </label>
         </div>
       </section>`;
@@ -209,6 +353,105 @@ export function renderSettings(root, ctx) {
       lhm_url: lhmURL,
       lang: draft.ui?.lang || "zh",
       theme: draft.ui?.theme || "dark",
+    });
+  });
+
+  // Weather handlers
+  const readWeatherForm = () => ({
+    enabled: Boolean(root.querySelector("#wx-enabled")?.checked),
+    city: root.querySelector("#wx-city")?.value.trim() || "",
+    lat: Number(root.querySelector("#wx-lat")?.value) || 0,
+    lon: Number(root.querySelector("#wx-lon")?.value) || 0,
+    unit: root.querySelector("#wx-unit")?.value || "c",
+    interval_min: Number(root.querySelector("#wx-interval")?.value) || 20,
+  });
+
+  root.querySelector("#wx-search-btn")?.addEventListener("click", async () => {
+    const q = root.querySelector("#wx-search-q")?.value.trim() || "";
+    uiState.weatherSearchQ = q;
+    if (!q) return;
+    try {
+      uiState.weatherGeoResults = await api.searchWeather(q, draft.ui?.lang || "zh");
+      rerender();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  root.querySelectorAll("[data-geo-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const g = (uiState.weatherGeoResults || [])[Number(btn.dataset.geoIdx)];
+      if (!g) return;
+      draft.weather = {
+        ...(draft.weather || {}),
+        ...readWeatherForm(),
+        city: g.name,
+        lat: g.lat,
+        lon: g.lon,
+      };
+      uiState.weatherGeoResults = [];
+      rerender();
+    });
+  });
+
+  root.querySelector("#wx-test")?.addEventListener("click", async () => {
+    const form = readWeatherForm();
+    try {
+      const info = await api.refreshWeather({
+        lat: form.lat,
+        lon: form.lon,
+        unit: form.unit,
+        city: form.city,
+      });
+      toast(
+        t("weather.testOk", {
+          temp: info.temp,
+          unit: (info.unit || "c").toUpperCase(),
+          cond: info.condition || "",
+        }),
+      );
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  root.querySelector("#wx-save")?.addEventListener("click", () => {
+    onSaveWeather?.(readWeatherForm());
+  });
+
+  // Standby & Night Schedule handlers
+  let selectedStandbyStyle = draft.standby?.style || "minimal";
+  root.querySelectorAll("[data-sb-style]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedStandbyStyle = btn.dataset.sbStyle;
+      root.querySelectorAll("[data-sb-style]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.sbStyle === selectedStandbyStyle);
+      });
+    });
+  });
+
+  root.querySelector("#sb-night-bright")?.addEventListener("input", (e) => {
+    const lbl = root.querySelector("#sb-bright-lbl");
+    if (lbl) lbl.textContent = `${e.target.value}%`;
+  });
+
+  root.querySelector("#sb-save")?.addEventListener("click", () => {
+    const start = root.querySelector("#sb-night-start")?.value || "23:00";
+    const end = root.querySelector("#sb-night-end")?.value || "07:00";
+    const mode = root.querySelector("#sb-night-mode")?.value || "dim";
+    const brightness = Math.max(
+      1,
+      Math.min(100, Number(root.querySelector("#sb-night-bright")?.value) || 5),
+    );
+    onSaveStandby?.({
+      style: selectedStandbyStyle,
+      night: {
+        enabled: Boolean(root.querySelector("#sb-night-enabled")?.checked),
+        start,
+        end,
+        mode,
+        brightness,
+      },
     });
   });
 

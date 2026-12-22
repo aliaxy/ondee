@@ -988,6 +988,164 @@ body {
   white-space: nowrap;
 }
 
+.lx04-meta {
+  font-weight: 500;
+  font-size: 9.5px;
+  color: #6b7d99;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 65%;
+  text-align: right;
+}
+
+.lx04-val-side {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lx04-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #1b2434;
+  border: 1px solid #2b3a52;
+  color: #cbd5e1;
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lx04-sr-mem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.lx04-sr-disks {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(var(--sr-cols, 2), minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.lx04-sr-item {
+  min-width: 0;
+}
+
+.lx04-sr-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 9.5px;
+  line-height: 1.1;
+}
+
+.lx04-sr-lbl {
+  color: #8b9bb4;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lx04-sr-val {
+  color: #edf2f9;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.lx04-sr-val.warn {
+  color: #f5b041;
+}
+
+.lx04-sr-val.crit {
+  color: #f06565;
+}
+
+.lx04-bento-card.borderless {
+  background: transparent;
+  border-color: transparent;
+}
+
+.lx04-bento-card.borderless:hover {
+  border-color: rgba(125, 211, 252, 0.35);
+}
+
+.lx04-bento-card.borderless.selected {
+  border-color: #7dd3fc;
+}
+
+.lx04-clock-colon {
+  opacity: 0.45;
+  margin: 0 1px;
+}
+
+.lx04-clock-sec {
+  font-size: 0.4em;
+  opacity: 0.65;
+  margin-left: 2px;
+  vertical-align: super;
+}
+
+.lx04-clock-wx {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+
+.lx04-wx-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: auto 0;
+}
+
+.lx04-text-body {
+  margin: auto 0;
+  font-size: 13px;
+  color: #edf2f9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.geo-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.geo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.geo-item:hover {
+  border-color: var(--accent-2);
+  background: var(--accent-soft);
+}
+
 .lx04-val-row {
   display: flex;
   align-items: baseline;
@@ -1713,6 +1871,11 @@ body {
 .home-pick-desc {
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+.lx04-bento-clock.hero .lx04-bento-clock-time {
+  font-weight: 300;
+  letter-spacing: -0.02em;
 }
 
 @media (max-width: 980px) {

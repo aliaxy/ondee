@@ -44,4 +44,20 @@ export const api = {
     requestJSON("/api/console/autostart", { method: "PUT", body: JSON.stringify({ enabled }) }),
   diagnostics: () => requestJSON("/api/console/diagnostics"),
   logs: (lines = 200) => requestJSON(`/api/console/logs?lines=${encodeURIComponent(lines)}`),
+  listPush: () => requestJSON("/api/console/push"),
+  upsertPush: (id, widget, ttl = 0) =>
+    requestJSON(
+      `/api/push/${encodeURIComponent(id)}${ttl > 0 ? `?ttl=${encodeURIComponent(ttl)}` : ""}`,
+      { method: "POST", body: JSON.stringify(widget) },
+    ),
+  deletePush: (id) => requestJSON(`/api/push/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  searchWeather: (q, lang = "") =>
+    requestJSON(
+      `/api/console/weather/search?q=${encodeURIComponent(q)}${lang ? `&lang=${encodeURIComponent(lang)}` : ""}`,
+    ),
+  refreshWeather: (payload = {}) =>
+    requestJSON("/api/console/weather/refresh", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

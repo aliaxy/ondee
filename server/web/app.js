@@ -5,9 +5,10 @@ import { getLang, setLang, t } from "./js/i18n.js";
 import { renderLauncher } from "./js/launcher.js";
 import { patchMonitorPreview, renderMonitor } from "./js/monitor.js";
 import { patchOverviewPulse, renderOverview } from "./js/overview.js";
+import { renderPush } from "./js/push.js";
 import { renderSettings } from "./js/settings.js";
 
-const ROUTES = ["overview", "home", "monitor", "launcher", "devices", "settings"];
+const ROUTES = ["overview", "home", "monitor", "launcher", "push", "devices", "settings"];
 
 const state = {
   route: "overview",
@@ -16,6 +17,7 @@ const state = {
   draftConfig: null,
   pending: [],
   devices: [],
+  pushItems: [],
   preview: null,
   selectedPage: 0,
   selectedSlot: 0,
@@ -50,6 +52,7 @@ const el = {
   langToggle: document.getElementById("lang-toggle"),
   workspace: document.getElementById("workspace"),
   navPending: document.getElementById("nav-pending-badge"),
+  navPush: document.getElementById("nav-push-badge"),
   navHomeDirty: document.getElementById("nav-home-dirty"),
   navMonitorDirty: document.getElementById("nav-monitor-dirty"),
   navLauncherDirty: document.getElementById("nav-launcher-dirty"),
@@ -133,6 +136,10 @@ function updateSidebarChrome() {
 
   el.navPending.hidden = state.pending.length === 0;
   el.navPending.textContent = String(state.pending.length);
+  if (el.navPush) {
+    el.navPush.hidden = state.pushItems.length === 0;
+    el.navPush.textContent = String(state.pushItems.length);
+  }
   if (el.navHomeDirty) el.navHomeDirty.hidden = !isHomeDirty();
   el.navMonitorDirty.hidden = !isMonitorDirty();
   el.navLauncherDirty.hidden = !isLauncherDirty();
@@ -207,11 +214,12 @@ async function loadDiagnosticsAndLogs() {
 
 async function refreshServerState(preserveDraft = true) {
   try {
-    const [status, cfg, pending, devices] = await Promise.all([
+    const [status, cfg, pending, devices, pushItems] = await Promise.all([
       api.status(),
       api.getConfig(),
       api.pairing(),
       api.devices(),
+      api.listPush(),
     ]);
     const hadDirty = isHomeDirty() || isMonitorDirty() || isLauncherDirty();
     state.status = status;
@@ -221,6 +229,7 @@ async function refreshServerState(preserveDraft = true) {
     }
     state.pending = pending || [];
     state.devices = devices || [];
+    state.pushItems = pushItems || [];
 
     if (!localStorage.getItem("ondee_lang") && cfg.ui?.lang) {
       setLang(cfg.ui.lang);
@@ -282,6 +291,7 @@ function buildHomeCtx() {
     dirty: isHomeDirty(),
     preview: state.preview,
     getPreview: () => state.preview,
+    pushItems: state.pushItems,
     status: state.status,
     uiState: state.uiState,
     toast,
@@ -381,6 +391,15 @@ function renderActivePage() {
         },
       });
       break;
+    case "push":
+      renderPush(el.workspace, {
+        pushItems: state.pushItems,
+        status: state.status,
+        draft: state.draftConfig,
+        onRefresh: () => refreshServerState(true),
+        toast,
+      });
+      break;
     case "devices":
       renderDevices(el.workspace, {
         pending: state.pending,
@@ -420,6 +439,16 @@ function renderActivePage() {
           applyTheme(theme);
           await saveDraftConfig(next);
           await loadDiagnosticsAndLogs();
+        },
+        onSaveWeather: async (weather) => {
+          const next = deepClone(state.savedConfig);
+          next.weather = weather;
+          await saveDraftConfig(next);
+        },
+        onSaveStandby: async (standby) => {
+          const next = deepClone(state.savedConfig);
+          next.standby = standby;
+          await saveDraftConfig(next);
         },
       });
       break;

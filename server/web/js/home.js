@@ -11,7 +11,16 @@ import {
 const HOME_COLS = 4;
 const HOME_ROWS = 2;
 
-const CARD_TYPES = ["clock", "stats_quad", "volume", "actions", "host", "metric"];
+const CARD_TYPES = [
+  "clock",
+  "weather",
+  "stats_quad",
+  "volume",
+  "actions",
+  "host",
+  "metric",
+  "push",
+];
 const QUAD_METRICS = ["cpu", "gpu", "ram", "net", "disk", "battery", "uptime"];
 const SPAN_PRESETS = [
   { w: 1, h: 1, label: "1×1" },
@@ -208,6 +217,8 @@ function defaultCardForType(type, x, y, cards) {
         unit: meta.defaultUnit,
       };
     }
+    case "push":
+      return { ...base, push_id: "ai_quota" };
     default:
       return base;
   }
@@ -229,6 +240,8 @@ function renderPreviewInto(root, ctx) {
     snap: preview?.snapshot || null,
     hist: preview?.history || null,
     audio: preview?.audio || null,
+    weather: preview?.weather || null,
+    pushItems: ctx.pushItems || [],
     thresholds: draft.thresholds,
     selectedCardId: uiState.selectedHomeCardId || null,
     selectedEmptyCell: uiState.selectedHomeEmpty || null,
@@ -290,10 +303,47 @@ export function renderHome(root, ctx) {
     let specificHTML = "";
     if (selCard.type === "clock") {
       specificHTML = `
-        <label class="switch-inline">
-          <input type="checkbox" id="hm-show-sec" ${selCard.show_seconds ? "checked" : ""} />
-          <span>${esc(t("home.showSeconds"))}</span>
-        </label>`;
+        <div class="stack" style="gap:8px">
+          <label class="switch-inline">
+            <input type="checkbox" id="hm-show-sec" ${selCard.show_seconds ? "checked" : ""} />
+            <span>${esc(t("home.showSeconds"))}</span>
+          </label>
+          <label class="switch-inline">
+            <input type="checkbox" id="hm-borderless" ${selCard.borderless ? "checked" : ""} />
+            <span>${esc(t("home.borderless"))}</span>
+          </label>
+          <label class="switch-inline">
+            <input type="checkbox" id="hm-show-weather" ${selCard.show_weather ? "checked" : ""} />
+            <span>${esc(t("home.showWeather"))}</span>
+          </label>
+        </div>`;
+    } else if (selCard.type === "weather") {
+      specificHTML = `<p class="hint" style="margin:0">${esc(t("home.weatherHint"))}</p>`;
+    } else if (selCard.type === "push") {
+      const activePush = ctx.pushItems || [];
+      specificHTML = `
+        <div class="stack" style="gap:8px">
+          <label class="field">
+            <span>${esc(t("home.pushId"))}</span>
+            <input type="text" id="hm-push-id" value="${esc(selCard.push_id || "")}" placeholder="ai_quota" maxlength="64" />
+          </label>
+          <p class="hint" style="margin:0">${esc(t("home.pushIdHint"))}</p>
+          ${
+            activePush.length > 0
+              ? `<div>
+                  <div class="hint" style="margin:0 0 4px">${esc(t("home.pushPickActive"))}</div>
+                  <div class="field-chips">
+                    ${activePush
+                      .map(
+                        (p) =>
+                          `<button type="button" class="field-chip ${selCard.push_id === p.id ? "active" : ""}" data-hm-push-pick="${esc(p.id)}">${esc(p.id)}</button>`,
+                      )
+                      .join("")}
+                  </div>
+                </div>`
+              : ""
+          }
+        </div>`;
     } else if (selCard.type === "stats_quad") {
       const curMetrics = selCard.metrics?.length ? selCard.metrics : ["cpu", "gpu", "ram", "net"];
       specificHTML = `
@@ -610,6 +660,38 @@ export function renderHome(root, ctx) {
     onMutate((d) => {
       const c = ensureHome(d).cards.find((x) => x.id === selCard.id);
       if (c) c.show_seconds = e.target.checked;
+    });
+  });
+
+  root.querySelector("#hm-borderless")?.addEventListener("change", (e) => {
+    onMutate((d) => {
+      const c = ensureHome(d).cards.find((x) => x.id === selCard.id);
+      if (c) c.borderless = e.target.checked;
+    });
+  });
+
+  root.querySelector("#hm-show-weather")?.addEventListener("change", (e) => {
+    onMutate((d) => {
+      const c = ensureHome(d).cards.find((x) => x.id === selCard.id);
+      if (c) c.show_weather = e.target.checked;
+    });
+  });
+
+  root.querySelector("#hm-push-id")?.addEventListener("change", (e) => {
+    const val = e.target.value.trim();
+    onMutate((d) => {
+      const c = ensureHome(d).cards.find((x) => x.id === selCard.id);
+      if (c) c.push_id = val;
+    });
+  });
+
+  root.querySelectorAll("[data-hm-push-pick]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.hmPushPick;
+      onMutate((d) => {
+        const c = ensureHome(d).cards.find((x) => x.id === selCard.id);
+        if (c) c.push_id = val;
+      });
     });
   });
 

@@ -8,7 +8,26 @@ export const TEMPLATES = [
   { id: "wide_2x1", slots: 2 },
 ];
 
-export const CARD_ACCENTS = ["", "#7dd3fc", "#38bdf8", "#34d399", "#a78bfa", "#f5b041", "#fb7185"];
+export const CARD_ACCENTS = [
+  "",
+  "#34d399",
+  "#a3e635",
+  "#a78bfa",
+  "#38bdf8",
+  "#f59e0b",
+  "#94a3b8",
+  "#fb7185",
+];
+
+const SEMANTIC_COLORS = {
+  cpu: "#34d399",
+  gpu: "#a3e635",
+  ram: "#a78bfa",
+  storage_ram: "#a78bfa",
+  disk: "#94a3b8",
+  netUp: "#38bdf8",
+  netDown: "#f59e0b",
+};
 
 export const METRICS = [
   {
@@ -37,6 +56,15 @@ export const METRICS = [
     defaultFields: ["used_total"],
     units: ["gb", "pct"],
     defaultUnit: "gb",
+  },
+  {
+    id: "storage_ram",
+    styles: ["storage_ram"],
+    defaultStyle: "storage_ram",
+    fields: ["uptime", "vram", "disks"],
+    defaultFields: ["uptime", "vram", "disks"],
+    units: [],
+    defaultUnit: "",
   },
   {
     id: "net",
@@ -117,10 +145,12 @@ function formatClock(mhz) {
 
 export function isMetricAvailable(metric, snap) {
   if (!metric) return true;
-  if (!snap) return metric === "cpu" || metric === "ram" || metric === "net";
+  if (!snap)
+    return metric === "cpu" || metric === "ram" || metric === "storage_ram" || metric === "net";
   switch (metric) {
     case "cpu":
     case "ram":
+    case "storage_ram":
     case "net":
       return true;
     case "gpu":
@@ -185,24 +215,27 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
   switch (m) {
     case "cpu": {
       const pct = Math.round(snap.cpu_percent || 0);
-      const subs = [];
+      const badges = [];
       if (fields.includes("temp") && snap.cpu_temp_c != null)
-        subs.push(`${Math.round(snap.cpu_temp_c)}°C`);
+        badges.push(`${Math.round(snap.cpu_temp_c)}°C`);
+      if (fields.includes("power") && snap.cpu_power_w != null && snap.cpu_power_w > 0)
+        badges.push(`${Math.round(snap.cpu_power_w)}W`);
+      const subs = [];
       if (fields.includes("clock") && snap.cpu_clock_mhz != null)
         subs.push(formatClock(snap.cpu_clock_mhz));
-      if (fields.includes("power") && snap.cpu_power_w != null)
-        subs.push(`${Math.round(snap.cpu_power_w)}W`);
       if (fields.includes("fan") && snap.fan_rpm != null)
         subs.push(`${Math.round(snap.fan_rpm)} RPM`);
       return {
         kind: singleKind(style),
         label: label || "CPU",
+        meta: snap.cpu_model || "",
+        badge: badges.join(" · "),
         value: String(pct),
         unit: "%",
         sub: subs.join(" · "),
         progress: pct / 100,
         level: levelFor(pct, thresholds?.cpu),
-        color,
+        color: color || SEMANTIC_COLORS.cpu,
         series: h.cpu || [pct],
       };
     }
@@ -211,9 +244,12 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
         return { kind: "metric", label: label || "GPU", value: "—", unit: "", sub: "N/A" };
       }
       const pct = Math.round(snap.gpu_percent);
-      const subs = [];
+      const badges = [];
       if (fields.includes("temp") && snap.gpu_temp_c != null)
-        subs.push(`${Math.round(snap.gpu_temp_c)}°C`);
+        badges.push(`${Math.round(snap.gpu_temp_c)}°C`);
+      if (fields.includes("power") && snap.gpu_power_w != null && snap.gpu_power_w > 0)
+        badges.push(`${Math.round(snap.gpu_power_w)}W`);
+      const subs = [];
       if (fields.includes("vram")) {
         if (snap.vram_used_gb != null && snap.vram_total_gb) {
           subs.push(`${snap.vram_used_gb.toFixed(1)}/${Math.round(snap.vram_total_gb)} GB`);
@@ -221,8 +257,6 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
           subs.push(`${snap.vram_used_gb.toFixed(1)} GB`);
         }
       }
-      if (fields.includes("power") && snap.gpu_power_w != null)
-        subs.push(`${Math.round(snap.gpu_power_w)}W`);
       if (fields.includes("clock") && snap.gpu_clock_mhz != null)
         subs.push(formatClock(snap.gpu_clock_mhz));
       if (fields.includes("fan") && snap.gpu_fan_pct != null)
@@ -230,12 +264,14 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
       return {
         kind: singleKind(style),
         label: label || "GPU",
+        meta: snap.gpu_model || "",
+        badge: badges.join(" · "),
         value: String(pct),
         unit: "%",
         sub: subs.join(" · "),
         progress: pct / 100,
         level: levelFor(pct, thresholds?.gpu),
-        color,
+        color: color || SEMANTIC_COLORS.gpu,
         series: h.gpu || [pct],
       };
     }
@@ -259,19 +295,110 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
         sub: subs.join(" · "),
         progress: pct / 100,
         level: levelFor(pct, thresholds?.ram),
-        color,
+        color: color || SEMANTIC_COLORS.ram,
         series: h.ram || [pct],
+      };
+    }
+    case "storage_ram": {
+      const ramPct = Math.round(snap.ram_percent || 0);
+      const ramColor = color || SEMANTIC_COLORS.storage_ram;
+      const bars = [
+        {
+          label: "RAM",
+          value: `${(snap.ram_used_gb || 0).toFixed(1)}/${Math.round(snap.ram_total_gb || 0)}G`,
+          progress: ramPct / 100,
+          level: levelFor(ramPct, thresholds?.ram),
+          color: ramColor,
+          group: "mem",
+        },
+      ];
+      if (fields.includes("vram") && snap.vram_total_gb > 0) {
+        const vu = Math.max(0, snap.vram_used_gb || 0);
+        const vp = Math.min(100, Math.round((vu / snap.vram_total_gb) * 100));
+        bars.push({
+          label: "VRAM",
+          value: `${vu.toFixed(1)}/${Math.round(snap.vram_total_gb)}G`,
+          progress: vp / 100,
+          level: levelFor(vp, thresholds?.gpu),
+          color: SEMANTIC_COLORS.gpu,
+          group: "mem",
+        });
+      }
+      if (fields.includes("disks")) {
+        const rawVols =
+          Array.isArray(snap.disk_volumes) && snap.disk_volumes.length > 0
+            ? [...snap.disk_volumes]
+            : snap.disk_percent != null
+              ? [
+                  {
+                    id: "/",
+                    label: "/",
+                    total_gb: snap.disk_total_gb || 0,
+                    percent: snap.disk_percent,
+                  },
+                ]
+              : [];
+        const isSys = (v) =>
+          v.id === "/" ||
+          String(v.id || "")
+            .toUpperCase()
+            .startsWith("C:") ||
+          String(v.label || "")
+            .toLowerCase()
+            .includes("system");
+        rawVols.sort((a, b) => {
+          const sa = isSys(a);
+          const sb = isSys(b);
+          if (sa !== sb) return sa ? -1 : 1;
+          if ((b.total_gb || 0) !== (a.total_gb || 0)) return (b.total_gb || 0) - (a.total_gb || 0);
+          return String(a.id || "").localeCompare(String(b.id || ""));
+        });
+        for (const v of rawVols.slice(0, 3)) {
+          const p = Math.round(v.percent || 0);
+          const id = String(v.id || "").trim();
+          const dLbl =
+            id === "/"
+              ? "/"
+              : id.length >= 2 && id[1] === ":"
+                ? id.slice(0, 2).toUpperCase()
+                : v.label || id || "DISK";
+          bars.push({
+            label: dLbl,
+            value: `${p}%`,
+            progress: p / 100,
+            level: levelFor(p, thresholds?.ram),
+            color: SEMANTIC_COLORS.disk,
+            group: "disk",
+          });
+        }
+      }
+      return {
+        kind: "storage_ram",
+        label: label || "RAM & DISK",
+        meta:
+          fields.includes("uptime") && snap.uptime_sec != null
+            ? `UP ${formatCompactUptime(snap.uptime_sec)}`
+            : "",
+        level: levelFor(ramPct, thresholds?.ram),
+        color: ramColor,
+        bars,
       };
     }
     case "net": {
       const fmt = unitPref === "bits" ? formatRateBits : formatRate;
-      const sub =
-        fields.includes("ping") && snap.ping_ms != null ? `${Math.round(snap.ping_ms)} ms` : "";
+      let sub = "";
+      if (fields.includes("ping") && snap.ping_ms != null) {
+        sub =
+          snap.ping_loss_pct != null
+            ? `Ping ${Math.round(snap.ping_ms)}ms · ${Math.round(snap.ping_loss_pct)}%`
+            : `Ping ${Math.round(snap.ping_ms)}ms`;
+      }
       return {
         kind: style === "stat_pair" ? "stat_pair" : "sparkline",
         label: label || "NET",
         sub,
-        color,
+        color: color || SEMANTIC_COLORS.netUp,
+        color_b: SEMANTIC_COLORS.netDown,
         a_label: "↑",
         a_value: fmt(snap.net_tx_bytes_ps),
         b_label: "↓",
@@ -397,14 +524,18 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
   }
 }
 
-function accentColorFor(w) {
+function barColorFor(w) {
   if (w.level === "crit") return "#f06565";
   if (w.level === "warn") return "#f5b041";
   if (w.color) return w.color;
   return "#7dd3fc";
 }
 
-function buildSparkSVG(seriesA, seriesB, colorA, showGrid) {
+function primaryColorFor(w) {
+  return w.color || "#7dd3fc";
+}
+
+function buildSparkSVG(seriesA, seriesB, colorA, _showGrid, colorB = "#f59e0b") {
   const W = 200;
   const H = 60;
   const toPoints = (arr) => {
@@ -419,23 +550,21 @@ function buildSparkSVG(seriesA, seriesB, colorA, showGrid) {
   };
 
   let inner = "";
-  if (showGrid) {
-    inner += `<line x1="0" y1="15" x2="${W}" y2="15" stroke="#222c3f" stroke-width="0.7" />`;
-    inner += `<line x1="0" y1="30" x2="${W}" y2="30" stroke="#222c3f" stroke-width="0.7" />`;
-    inner += `<line x1="0" y1="45" x2="${W}" y2="45" stroke="#222c3f" stroke-width="0.7" />`;
+  inner += `<line x1="0" y1="15" x2="${W}" y2="15" stroke="#222c3f" stroke-opacity="0.65" stroke-width="0.7" />`;
+  inner += `<line x1="0" y1="30" x2="${W}" y2="30" stroke="#222c3f" stroke-opacity="0.65" stroke-width="0.7" />`;
+  inner += `<line x1="0" y1="45" x2="${W}" y2="45" stroke="#222c3f" stroke-opacity="0.65" stroke-width="0.7" />`;
+
+  if (seriesB && seriesB.length > 0) {
+    const ptsB = toPoints(seriesB);
+    const polyB = ptsB.join(" ");
+    inner += `<polygon points="0,${H} ${polyB} ${W},${H}" fill="${colorB}" fill-opacity="0.14" />`;
+    inner += `<polyline points="${polyB}" fill="none" stroke="${colorB}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
   }
 
   const ptsA = toPoints(seriesA);
   const polyA = ptsA.join(" ");
   inner += `<polygon points="0,${H} ${polyA} ${W},${H}" fill="${colorA}" fill-opacity="0.16" />`;
   inner += `<polyline points="${polyA}" fill="none" stroke="${colorA}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
-
-  if (seriesB && seriesB.length > 0) {
-    const ptsB = toPoints(seriesB);
-    const polyB = ptsB.join(" ");
-    inner += `<polygon points="0,${H} ${polyB} ${W},${H}" fill="#67e8f9" fill-opacity="0.13" />`;
-    inner += `<polyline points="${polyB}" fill="none" stroke="#67e8f9" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
-  }
 
   return `<svg class="lx04-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${inner}</svg>`;
 }
@@ -487,6 +616,39 @@ export function renderSystemIconSVG(iconOrTarget, size = 18) {
     default:
       return `<svg ${common}><circle cx="12" cy="12" r="8"/></svg>`;
   }
+}
+
+export function renderWeatherIconSVG(icon, size = 18) {
+  const common = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"`;
+  switch (icon) {
+    case "sun":
+      return `<svg ${common} style="color:#fbbf24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`;
+    case "moon":
+      return `<svg ${common} style="color:#93c5fd"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`;
+    case "partly_cloudy":
+      return `<svg ${common} style="color:#cbd5e1"><path d="M12 3v1.5M5.6 5.6l1.1 1.1M18.4 5.6l-1.1 1.1" stroke="#fbbf24"/><circle cx="12" cy="10" r="3" stroke="#fbbf24"/><path d="M7 18h10a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8 11.5 3 3 0 0 0 7 18z" fill="#131823"/></svg>`;
+    case "fog":
+      return `<svg ${common} style="color:#94a3b8"><path d="M4 10h16M3 14h18M6 18h12"/></svg>`;
+    case "rain":
+      return `<svg ${common} style="color:#38bdf8"><path d="M6 14h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8 7.5 3 3 0 0 0 6 14z" stroke="#94a3b8"/><path d="M8 17l-1 3m5-3-1 3m5-3-1 3"/></svg>`;
+    case "snow":
+      return `<svg ${common} style="color:#e0f2fe"><path d="M6 13h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8 6.5 3 3 0 0 0 6 13z" stroke="#94a3b8"/><circle cx="8" cy="17.5" r="1" fill="currentColor"/><circle cx="12" cy="19" r="1" fill="currentColor"/><circle cx="16" cy="17.5" r="1" fill="currentColor"/></svg>`;
+    case "storm":
+      return `<svg ${common} style="color:#f59e0b"><path d="M6 13h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8 6.5 3 3 0 0 0 6 13z" stroke="#94a3b8"/><polygon points="13 13 9 18 12 18 11 22 15 16 12 16 13 13" fill="currentColor" stroke="none"/></svg>`;
+    default:
+      return `<svg ${common} style="color:#94a3b8"><path d="M6.5 17h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8.5 10.5 3 3 0 0 0 6.5 17z"/></svg>`;
+  }
+}
+
+function renderClockTimeHTML(showSeconds = false, hero = false) {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  if (!hero) {
+    return showSeconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
+  }
+  return `${hh}<span class="lx04-clock-colon">:</span>${mm}${showSeconds ? `<sup class="lx04-clock-sec">${ss}</sup>` : ""}`;
 }
 
 function clockNow(showSeconds = false) {
@@ -599,7 +761,40 @@ function renderPairValueHTML(raw) {
 }
 
 function renderMetricWidgetInner(w, wide) {
+  if (w.kind === "text") {
+    return `
+      <div class="lx04-head">
+        <span>${escapeHTML(w.label || "")}</span>
+        <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
+      </div>
+      <div class="lx04-text-body">${escapeHTML(w.body || "—")}</div>`;
+  }
+  if (w.kind === "storage_ram") {
+    const bars = Array.isArray(w.bars) ? w.bars : [];
+    const memBars = bars.filter((b) => b.group !== "disk");
+    const diskBars = bars.filter((b) => b.group === "disk");
+    const renderBar = (b) => {
+      const pct = Math.max(0, Math.min(100, Math.round((b.progress ?? 0) * 100)));
+      const fill = barColorFor(b);
+      return `
+        <div class="lx04-sr-item">
+          <div class="lx04-sr-row">
+            <span class="lx04-sr-lbl">${escapeHTML(b.label)}</span>
+            <span class="lx04-sr-val mono ${escapeHTML(b.level || "")}">${escapeHTML(b.value)}</span>
+          </div>
+          <div class="lx04-bar" style="margin-top:2px"><div class="lx04-bar-fill" style="width:${pct}%;background:${escapeHTML(fill)}"></div></div>
+        </div>`;
+    };
+    return `
+      <div class="lx04-head">
+        <span>${escapeHTML(w.label || "RAM & DISK")}</span>
+        <span class="lx04-meta mono">${escapeHTML(w.meta || "")}</span>
+      </div>
+      <div class="lx04-sr-mem">${memBars.map(renderBar).join("")}</div>
+      ${diskBars.length > 0 ? `<div class="lx04-sr-disks" style="--sr-cols:${diskBars.length}">${diskBars.map(renderBar).join("")}</div>` : ""}`;
+  }
   if (w.kind === "stat_pair") {
+    const cB = w.color_b || "#f59e0b";
     return `
       <div class="lx04-head">
         <span>${escapeHTML(w.label)}</span>
@@ -607,13 +802,16 @@ function renderMetricWidgetInner(w, wide) {
       </div>
       <div class="lx04-pair">
         <div><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</div>
-        <div><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</div>
+        <div><span class="lx04-pair-b" style="color:${escapeHTML(cB)}">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</div>
       </div>`;
   }
   if (w.kind === "ring") {
-    const color = accentColorFor(w);
+    const color = barColorFor(w);
     return `
-      <div class="lx04-head"><span>${escapeHTML(w.label)}</span></div>
+      <div class="lx04-head">
+        <span>${escapeHTML(w.label)}</span>
+        ${w.meta ? `<span class="lx04-meta">${escapeHTML(w.meta)}</span>` : ""}
+      </div>
       <div class="lx04-ring-wrap">
         ${buildRingSVG(w.progress, color)}
         <div class="lx04-ring-center">
@@ -621,49 +819,66 @@ function renderMetricWidgetInner(w, wide) {
           <span class="lx04-ring-unit">${escapeHTML(w.unit || "")}</span>
         </div>
       </div>
-      ${w.sub ? `<div class="lx04-ring-sub">${escapeHTML(w.sub)}</div>` : ""}`;
+      ${w.badge || w.sub ? `<div class="lx04-ring-sub">${escapeHTML(w.badge || w.sub)}</div>` : ""}`;
   }
   if (w.kind === "sparkline" && w.a_value != null) {
-    const spark = buildSparkSVG(w.series, w.series_b, w.color || "#38bdf8", wide);
+    const cA = primaryColorFor(w);
+    const cB = w.color_b || "#f59e0b";
+    const spark = buildSparkSVG(w.series, w.series_b, cA, wide, cB);
     return `
       <div class="lx04-head">
         <span>${escapeHTML(w.label)}</span>
         <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
       </div>
       <div class="lx04-pair-inline">
-        <span class="lx04-pair-cell"><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${renderPairValueHTML(w.a_value)}</span>
-        <span class="lx04-pair-cell"><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${renderPairValueHTML(w.b_value)}</span>
+        <span class="lx04-pair-cell"><span class="lx04-pair-a" style="color:${escapeHTML(cA)}">${escapeHTML(w.a_label)}</span>${renderPairValueHTML(w.a_value)}</span>
+        <span class="lx04-pair-cell"><span class="lx04-pair-b" style="color:${escapeHTML(cB)}">${escapeHTML(w.b_label)}</span>${renderPairValueHTML(w.b_value)}</span>
       </div>
       ${spark}`;
   }
   if (w.kind === "sparkline") {
-    const color = accentColorFor(w);
-    const spark = buildSparkSVG(w.series, w.series_b, color, wide);
+    const sparkColor = primaryColorFor(w);
+    const spark = buildSparkSVG(w.series, w.series_b, sparkColor, true, w.color_b || "#f59e0b");
+    const rightHeader = w.meta
+      ? `<span class="lx04-meta">${escapeHTML(w.meta)}</span>`
+      : `<span class="lx04-sub">${escapeHTML(w.sub || "")}</span>`;
+    const rightValStack =
+      w.badge || (w.meta && w.sub)
+        ? `<div class="lx04-val-side">
+            ${w.badge ? `<span class="lx04-badge mono">${escapeHTML(w.badge)}</span>` : ""}
+            ${w.meta && w.sub ? `<span class="lx04-sub">${escapeHTML(w.sub)}</span>` : ""}
+          </div>`
+        : "";
     return `
       <div class="lx04-head">
         <span>${escapeHTML(w.label)}</span>
-        <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
+        ${rightHeader}
       </div>
       <div class="lx04-val-row">
         <span class="lx04-val ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}</span>
         <span class="lx04-unit">${escapeHTML(w.unit || "")}</span>
+        ${rightValStack}
       </div>
       ${spark}`;
   }
-  const color = accentColorFor(w);
+  const color = barColorFor(w);
   const pct = Math.max(0, Math.min(100, Math.round((w.progress ?? 0) * 100)));
   const bar =
     w.progress != null
       ? `<div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;background:${color}"></div></div>`
       : "";
+  const rightHeader = w.meta
+    ? `<span class="lx04-meta">${escapeHTML(w.meta)}</span>`
+    : `<span class="lx04-sub">${escapeHTML(w.sub || "")}</span>`;
   return `
     <div class="lx04-head">
       <span>${escapeHTML(w.label)}</span>
-      <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
+      ${rightHeader}
     </div>
     <div class="lx04-val-row">
       <span class="lx04-val ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}</span>
       <span class="lx04-unit">${escapeHTML(w.unit || "")}</span>
+      ${w.badge ? `<div class="lx04-val-side"><span class="lx04-badge mono">${escapeHTML(w.badge)}</span></div>` : ""}
     </div>
     ${bar}`;
 }
@@ -678,6 +893,8 @@ export function renderHomePreview(container, opts) {
     snap,
     hist,
     audio,
+    weather,
+    pushItems,
     thresholds,
     selectedCardId,
     selectedEmptyCell,
@@ -708,14 +925,58 @@ export function renderHomePreview(container, opts) {
     const style = `grid-column:${c.x + 1} / span ${c.w};grid-row:${c.y + 1} / span ${c.h}${accent ? `;--card-accent:${escapeHTML(accent)}` : ""}`;
     let inner = "";
 
+    let extraCls = "";
     if (c.type === "clock") {
       const compact = c.w === 1;
+      if (c.borderless) extraCls = "borderless";
+      const wInfo = c.show_weather ? weather : null;
+      let weatherHTML = "";
+      if (wInfo) {
+        const uSym = wInfo.unit === "f" ? "°F" : "°";
+        if (c.h <= 1) {
+          weatherHTML = `<div class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, 13)}<span class="mono">${Math.round(wInfo.temp)}${uSym}</span></div>`;
+        } else {
+          weatherHTML = `<div class="lx04-clock-wx full">${renderWeatherIconSVG(wInfo.icon, 16)}<span class="mono">${Math.round(wInfo.temp)}${uSym}</span><span>${escapeHTML(wInfo.condition || "")}</span><span class="muted mono">${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span></div>`;
+        }
+      }
       inner = `
-        <div class="lx04-bento-clock ${compact ? "compact" : ""}">
-          <div class="lx04-bento-clock-time mono" style="${accent ? `color:${escapeHTML(accent)}` : ""}">${clockNow(Boolean(c.show_seconds))}</div>
+        <div class="lx04-bento-clock ${compact ? "compact" : ""} ${c.borderless ? "hero" : ""}">
+          <div class="lx04-bento-clock-time mono" style="${accent ? `color:${escapeHTML(accent)}` : ""}">${renderClockTimeHTML(Boolean(c.show_seconds), Boolean(c.borderless || c.show_weather))}</div>
           <div class="lx04-bento-clock-date">${escapeHTML(dateNowFormatted())}</div>
+          ${weatherHTML}
           ${c.title ? `<div class="lx04-bento-clock-sub">${escapeHTML(c.title)}</div>` : ""}
         </div>`;
+    } else if (c.type === "weather") {
+      const wInfo = weather;
+      if (!wInfo) {
+        inner = `
+          <div class="lx04-head"><span>${escapeHTML(c.title || "WEATHER")}</span></div>
+          <div class="lx04-sub" style="margin:auto">—</div>`;
+      } else {
+        const uSym = wInfo.unit === "f" ? "°F" : "°C";
+        inner = `
+          <div class="lx04-head">
+            <span>${escapeHTML(c.title || wInfo.city || "WEATHER")}</span>
+            <span class="lx04-sub">${escapeHTML(wInfo.condition || "")}</span>
+          </div>
+          <div class="lx04-wx-main">
+            ${renderWeatherIconSVG(wInfo.icon, c.w === 1 ? 22 : 26)}
+            <span class="lx04-val mono">${Math.round(wInfo.temp)}<span class="lx04-unit">${uSym}</span></span>
+          </div>
+          ${c.w >= 2 ? `<div class="lx04-sub mono">${Math.round(wInfo.lo)}° / ${Math.round(wInfo.hi)}° · ${Math.round(wInfo.feels_like)}°</div>` : ""}`;
+      }
+    } else if (c.type === "push") {
+      const hit = (pushItems || []).find((p) => p.id === c.push_id);
+      if (hit?.widget) {
+        inner = renderMetricWidgetInner(hit.widget, c.w >= 2);
+      } else {
+        inner = `
+          <div class="lx04-head">
+            <span>${escapeHTML(c.title || c.push_id || "PUSH")}</span>
+            <span class="lx04-meta mono">${escapeHTML(c.push_id || "")}</span>
+          </div>
+          <div class="lx04-sub" style="margin:auto">—</div>`;
+      }
     } else if (c.type === "stats_quad") {
       const metrics = c.metrics?.length ? c.metrics : ["cpu", "gpu", "ram", "net"];
       const tiles = metrics
@@ -814,7 +1075,7 @@ export function renderHomePreview(container, opts) {
       inner = renderMetricWidgetInner(w, c.w >= 2);
     }
 
-    return `<div class="lx04-slot lx04-bento-card ${sel}" draggable="true" data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${inner}</div>`;
+    return `<div class="lx04-slot lx04-bento-card ${extraCls} ${sel}" draggable="true" data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${inner}</div>`;
   });
 
   const emptyEls = [];
@@ -930,89 +1191,7 @@ export function renderMonitorPreview(container, opts) {
       if (w.kind === "empty") {
         return `<div class="${cls}" draggable="true" data-slot="${idx}">+ ${escapeHTML(t("monitor.emptySlot"))}</div>`;
       }
-
-      if (w.kind === "stat_pair") {
-        return `
-          <div class="${cls}" draggable="true" data-slot="${idx}">
-            <div class="lx04-head">
-              <span>${escapeHTML(w.label)}</span>
-              <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
-            </div>
-            <div class="lx04-pair">
-              <div><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</div>
-              <div><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</div>
-            </div>
-          </div>`;
-      }
-
-      if (w.kind === "ring") {
-        const color = accentColorFor(w);
-        return `
-          <div class="${cls}" draggable="true" data-slot="${idx}">
-            <div class="lx04-head"><span>${escapeHTML(w.label)}</span></div>
-            <div class="lx04-ring-wrap">
-              ${buildRingSVG(w.progress, color)}
-              <div class="lx04-ring-center">
-                <span class="lx04-ring-val ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}</span>
-                <span class="lx04-ring-unit">${escapeHTML(w.unit || "")}</span>
-              </div>
-            </div>
-            ${w.sub ? `<div class="lx04-ring-sub">${escapeHTML(w.sub)}</div>` : ""}
-          </div>`;
-      }
-
-      if (w.kind === "sparkline" && w.a_value != null) {
-        const spark = buildSparkSVG(w.series, w.series_b, w.color || "#38bdf8", isHero || isWide);
-        return `
-          <div class="${cls}" draggable="true" data-slot="${idx}">
-            <div class="lx04-head">
-              <span>${escapeHTML(w.label)}</span>
-              <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
-            </div>
-            <div class="lx04-pair-inline">
-              <span class="lx04-pair-cell"><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${renderPairValueHTML(w.a_value)}</span>
-              <span class="lx04-pair-cell"><span class="lx04-pair-b">${escapeHTML(w.b_label)}</span>${renderPairValueHTML(w.b_value)}</span>
-            </div>
-            ${spark}
-          </div>`;
-      }
-
-      if (w.kind === "sparkline") {
-        const color = accentColorFor(w);
-        const spark = buildSparkSVG(w.series, w.series_b, color, isHero || isWide);
-        return `
-          <div class="${cls}" draggable="true" data-slot="${idx}">
-            <div class="lx04-head">
-              <span>${escapeHTML(w.label)}</span>
-              <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
-            </div>
-            <div class="lx04-val-row">
-              <span class="lx04-val ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}</span>
-              <span class="lx04-unit">${escapeHTML(w.unit || "")}</span>
-            </div>
-            ${spark}
-          </div>`;
-      }
-
-      // metric card with horizontal progress bar
-      const color = accentColorFor(w);
-      const pct = Math.max(0, Math.min(100, Math.round((w.progress ?? 0) * 100)));
-      const bar =
-        w.progress != null
-          ? `<div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;background:${color}"></div></div>`
-          : "";
-      return `
-        <div class="${cls}" draggable="true" data-slot="${idx}">
-          <div class="lx04-head">
-            <span>${escapeHTML(w.label)}</span>
-            <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
-          </div>
-          <div class="lx04-val-row">
-            <span class="lx04-val ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}</span>
-            <span class="lx04-unit">${escapeHTML(w.unit || "")}</span>
-          </div>
-          ${bar}
-        </div>`;
+      return `<div class="${cls}" draggable="true" data-slot="${idx}">${renderMetricWidgetInner(w, isHero || isWide)}</div>`;
     })
     .join("");
 
