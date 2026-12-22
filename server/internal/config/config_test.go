@@ -72,36 +72,11 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 		}
 	}
 
-	// Monitor template & action kind validation.
-	if len(cfg.Monitor.Pages) != 1 || cfg.Monitor.Pages[0].Template != TemplateGrid2x2 || len(cfg.Monitor.Pages[0].Slots) != 4 {
-		t.Fatalf("unexpected default monitor config: %+v", cfg.Monitor)
+	// Default canvas pages & action kind validation.
+	if len(cfg.Pages) != 2 || cfg.Pages[0].Cols != CanvasGridCols || cfg.Pages[0].Rows != CanvasGridRows {
+		t.Fatalf("unexpected default canvas config: %+v", cfg.Pages)
 	}
 	multi := cfg.Clone()
-	multi.Monitor.Pages = []MonitorPage{
-		{
-			ID:       "p1",
-			Title:    "Core",
-			Template: TemplateHeroLeft2,
-			Slots: []MonitorSlot{
-				{Metric: MetricCPU, Style: SlotStyleSparkline},
-				{Metric: MetricNet, Style: SlotStyleStatPair},
-				{Metric: MetricEmpty},
-			},
-		},
-		{
-			ID:       "p2",
-			Title:    "Sensors",
-			Template: TemplateGrid3x2,
-			Slots: []MonitorSlot{
-				{Metric: MetricDiskIO},
-				{Metric: MetricDiskSpace},
-				{Metric: MetricBattery},
-				{Metric: MetricPowerFan},
-				{Metric: MetricTemps},
-				{Metric: MetricRAM},
-			},
-		},
-	}
 	multi.Actions = []Action{
 		{ID: "web", Kind: ActionKindURL, Label: "Docs", Target: "https://example.com"},
 		{ID: "dir", Kind: ActionKindFolder, Label: "Home", Target: "/tmp"},
@@ -109,13 +84,7 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 	}
 	multi.Normalize()
 	if err := multi.Validate(); err != nil {
-		t.Fatalf("expected multi-page monitor + custom actions to pass: %v", err)
-	}
-
-	badTemplate := cfg.Clone()
-	badTemplate.Monitor.Pages[0].Template = "free_99x99"
-	if err := badTemplate.Validate(); err == nil {
-		t.Fatal("expected unsupported template to fail validation")
+		t.Fatalf("expected custom actions to pass: %v", err)
 	}
 
 	badKind := cfg.Clone()
@@ -124,22 +93,32 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 		t.Fatal("expected invalid action kind to fail validation")
 	}
 
-	// Legacy disk_io/disk_space/ping normalize cleanly, and explicit empty fields [] survive save/reload.
+	// Legacy disk_io/disk_space/ping metric aliases normalize cleanly on canvas cards,
+	// and explicit empty fields [] survive save/reload.
 	legacy := cfg.Clone()
-	legacy.Launcher = LauncherGridConfig{Cols: 3, Rows: 3}
-	legacy.Monitor.Pages[0].Slots[0] = MonitorSlot{Metric: MetricDiskIO, Style: SlotStyleSparkline}
-	legacy.Monitor.Pages[0].Slots[1] = MonitorSlot{Metric: MetricCPU, Style: SlotStyleRing, Fields: []string{"temp", "fan"}, Color: "#34D399"}
-	legacy.Monitor.Pages[0].Slots[2] = MonitorSlot{Metric: MetricPing, Style: SlotStyleSparkline}
-	legacy.Monitor.Pages[0].Slots[3] = MonitorSlot{Metric: MetricNet, Style: SlotStyleSparkline, Fields: []string{}}
+	legacy.Pages = []CanvasPage{
+		{
+			ID:    "legacy-metrics",
+			Title: "Legacy",
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: "d", Type: CanvasCardMetric, X: 0, Y: 0, W: 6, H: 2, Metric: MetricDiskIO, Style: SlotStyleSparkline},
+				{ID: "c", Type: CanvasCardMetric, X: 6, Y: 0, W: 6, H: 2, Metric: MetricCPU, Style: SlotStyleRing, Fields: []string{"temp", "fan"}, Color: "#34D399"},
+				{ID: "p", Type: CanvasCardMetric, X: 0, Y: 2, W: 6, H: 2, Metric: MetricPing, Style: SlotStyleSparkline},
+				{ID: "n", Type: CanvasCardMetric, X: 6, Y: 2, W: 6, H: 2, Metric: MetricNet, Style: SlotStyleSparkline, Fields: []string{}},
+			},
+		},
+	}
 	legacy.Normalize()
-	if legacy.Monitor.Pages[0].Slots[0].Metric != MetricDisk {
-		t.Fatalf("expected legacy disk_io normalized to disk, got %+v", legacy.Monitor.Pages[0].Slots[0])
+	if legacy.Pages[0].Cards[0].Metric != MetricDisk {
+		t.Fatalf("expected legacy disk_io normalized to disk, got %+v", legacy.Pages[0].Cards[0])
 	}
-	if legacy.Monitor.Pages[0].Slots[2].Metric != MetricNet {
-		t.Fatalf("expected legacy ping normalized to net, got %+v", legacy.Monitor.Pages[0].Slots[2])
+	if legacy.Pages[0].Cards[2].Metric != MetricNet {
+		t.Fatalf("expected legacy ping normalized to net, got %+v", legacy.Pages[0].Cards[2])
 	}
-	if legacy.Monitor.Pages[0].Slots[3].Fields == nil || len(legacy.Monitor.Pages[0].Slots[3].Fields) != 0 {
-		t.Fatalf("expected explicit empty NET fields [] preserved, got %#v", legacy.Monitor.Pages[0].Slots[3].Fields)
+	if legacy.Pages[0].Cards[3].Fields == nil || len(legacy.Pages[0].Cards[3].Fields) != 0 {
+		t.Fatalf("expected explicit empty NET fields [] preserved, got %#v", legacy.Pages[0].Cards[3].Fields)
 	}
 	if err := SaveAtomic(dir, &legacy); err != nil {
 		t.Fatalf("SaveAtomic legacy: %v", err)
@@ -148,27 +127,18 @@ func TestConfigLoadSaveAndValidate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load legacy: %v", err)
 	}
-	if reloadedLegacy.Monitor.Pages[0].Slots[3].Fields == nil || len(reloadedLegacy.Monitor.Pages[0].Slots[3].Fields) != 0 {
-		t.Fatalf("expected explicit empty NET fields [] preserved across reload, got %#v", reloadedLegacy.Monitor.Pages[0].Slots[3].Fields)
-	}
-	badGrid := cfg.Clone()
-	badGrid.Launcher = LauncherGridConfig{Cols: 9, Rows: 9}
-	if err := badGrid.Validate(); err == nil {
-		t.Fatal("expected 9x9 launcher grid to fail validation")
+	if reloadedLegacy.Pages[0].Cards[3].Fields == nil || len(reloadedLegacy.Pages[0].Cards[3].Fields) != 0 {
+		t.Fatalf("expected explicit empty NET fields [] preserved across reload, got %#v", reloadedLegacy.Pages[0].Cards[3].Fields)
 	}
 }
 
 func TestHomeConfigAndSystemActions(t *testing.T) {
-	dir := t.TempDir()
 	cfg := Default()
-	if !cfg.Home.IsEnabled() || cfg.Home.Cols != HomeGridCols || cfg.Home.Rows != HomeGridRows || len(cfg.Home.Cards) != 4 {
-		t.Fatalf("unexpected default home config: %+v", cfg.Home)
+	if !cfg.Pages[0].NeedsTelemetry() || !cfg.Pages[0].NeedsAudio() {
+		t.Fatalf("default page 0 (Home) should need both telemetry and audio")
 	}
-	if !cfg.Home.NeedsTelemetry() || !cfg.Home.NeedsAudio() {
-		t.Fatalf("default home should need both telemetry and audio")
-	}
-	if !cfg.Home.AllowsVolumeControl(cfg.Actions) {
-		t.Fatalf("default home volume card should authorize volume control")
+	if !cfg.AllowsVolumeControl() {
+		t.Fatalf("default volume card should authorize volume control")
 	}
 
 	// System action kind normalization & validation.
@@ -188,86 +158,15 @@ func TestHomeConfigAndSystemActions(t *testing.T) {
 	if err := badSys.Validate(); err == nil {
 		t.Fatal("expected unknown system action target to fail validation")
 	}
-
-	// Overlapping cards must fail validation.
-	overlap := cfg.Clone()
-	overlap.Home.Cards = []HomeCard{
-		{ID: "a", Type: HomeCardClock, X: 0, Y: 0, W: 2, H: 1},
-		{ID: "b", Type: HomeCardVolume, X: 1, Y: 0, W: 2, H: 1},
-	}
-	if err := overlap.Validate(); err == nil {
-		t.Fatal("expected overlapping home cards to fail validation")
-	}
-
-	// Out-of-bounds card must fail validation.
-	oob := cfg.Clone()
-	oob.Home.Cards = []HomeCard{
-		{ID: "a", Type: HomeCardClock, X: 3, Y: 0, W: 2, H: 1},
-	}
-	if err := oob.Validate(); err == nil {
-		t.Fatal("expected out-of-bounds home card to fail validation")
-	}
-
-	// Explicit enabled=false, explicit empty cards=[], and metric card explicit empty fields=[] survive save/reload.
-	custom := cfg.Clone()
-	disabled := false
-	custom.Home = HomeConfig{
-		Enabled: &disabled,
-		Cols:    HomeGridCols,
-		Rows:    HomeGridRows,
-		Cards:   []HomeCard{},
-	}
-	if err := SaveAtomic(dir, &custom); err != nil {
-		t.Fatalf("SaveAtomic empty disabled home: %v", err)
-	}
-	reloaded, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load empty disabled home: %v", err)
-	}
-	if reloaded.Home.IsEnabled() {
-		t.Fatal("expected home.enabled=false to survive reload")
-	}
-	if reloaded.Home.Cards == nil || len(reloaded.Home.Cards) != 0 {
-		t.Fatalf("expected explicit empty home.cards [] to survive reload, got %#v", reloaded.Home.Cards)
-	}
-
-	// Pure clock+actions home requires zero telemetry and zero audio.
-	enabled := true
-	clockOnly := cfg.Clone()
-	clockOnly.Home = HomeConfig{
-		Enabled: &enabled,
-		Cols:    HomeGridCols,
-		Rows:    HomeGridRows,
-		Cards: []HomeCard{
-			{ID: "c", Type: HomeCardClock, X: 0, Y: 0, W: 2, H: 2},
-			{ID: "m", Type: HomeCardMetric, X: 2, Y: 0, W: 2, H: 1, Metric: MetricCPU, Style: SlotStyleRing, Fields: []string{}},
-		},
-	}
-	if err := SaveAtomic(dir, &clockOnly); err != nil {
-		t.Fatalf("SaveAtomic metric home: %v", err)
-	}
-	reloadedMetric, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load metric home: %v", err)
-	}
-	if reloadedMetric.Home.Cards[1].Fields == nil || len(reloadedMetric.Home.Cards[1].Fields) != 0 {
-		t.Fatalf("expected explicit empty HomeCard.Fields [] preserved, got %#v", reloadedMetric.Home.Cards[1].Fields)
-	}
-	if reloadedMetric.Home.NeedsAudio() {
-		t.Fatal("home without volume card should not need audio")
-	}
-	if !reloadedMetric.Home.NeedsTelemetry() {
-		t.Fatal("home with metric card should need telemetry")
-	}
 }
 
 func TestV040ConfigWeatherStandbyStorageRAMAndPush(t *testing.T) {
 	dir := t.TempDir()
 	cfg := Default()
 
-	// Fresh default monitor config places storage_ram in bottom-left slot (index 2).
-	if got := cfg.Monitor.Pages[0].Slots[2].Metric; got != MetricStorageRAM {
-		t.Fatalf("expected default slot[2] metric %q, got %q", MetricStorageRAM, got)
+	// Fresh default monitor page places storage_ram in bottom-left card (index 2).
+	if got := cfg.Pages[1].Cards[2].Metric; got != MetricStorageRAM {
+		t.Fatalf("expected default monitor card[2] metric %q, got %q", MetricStorageRAM, got)
 	}
 
 	// Default weather is disabled (zero-cost) and standby defaults to minimal + 5% dim.
@@ -278,48 +177,58 @@ func TestV040ConfigWeatherStandbyStorageRAMAndPush(t *testing.T) {
 		t.Fatalf("unexpected default standby config: %+v", cfg.Standby)
 	}
 
-	// Home with only clock + weather + push must NOT start hardware telemetry collectors.
-	enabled := true
-	nonTelHome := cfg.Clone()
-	nonTelHome.Home = HomeConfig{
-		Enabled: &enabled,
-		Cols:    HomeGridCols,
-		Rows:    HomeGridRows,
-		Cards: []HomeCard{
-			{ID: "c", Type: HomeCardClock, X: 0, Y: 0, W: 2, H: 2, Borderless: true, ShowWeather: true},
-			{ID: "w", Type: HomeCardWeather, X: 2, Y: 0, W: 1, H: 1},
-			{ID: "p", Type: HomeCardPush, X: 3, Y: 0, W: 1, H: 1, PushID: "ai_quota"},
+	// Canvas page with only clock + weather + push must NOT start hardware telemetry collectors.
+	nonTel := cfg.Clone()
+	nonTel.Pages = []CanvasPage{
+		{
+			ID:    "quiet",
+			Title: "Quiet",
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: "c", Type: CanvasCardClock, X: 0, Y: 0, W: 6, H: 4, Borderless: true, ShowWeather: true},
+				{ID: "w", Type: CanvasCardWeather, X: 6, Y: 0, W: 3, H: 2},
+				{ID: "p", Type: CanvasCardPush, X: 9, Y: 0, W: 3, H: 2, PushID: "ai_quota"},
+			},
 		},
 	}
-	nonTelHome.Normalize()
-	if err := nonTelHome.Validate(); err != nil {
-		t.Fatalf("valid v0.4.0 home failed: %v", err)
+	nonTel.Normalize()
+	if err := nonTel.Validate(); err != nil {
+		t.Fatalf("valid quiet canvas failed: %v", err)
 	}
-	if nonTelHome.Home.NeedsTelemetry() {
-		t.Fatal("clock/weather/push-only home must NOT require hardware telemetry")
+	if nonTel.Pages[0].NeedsTelemetry() {
+		t.Fatal("clock/weather/push-only page must NOT require hardware telemetry")
 	}
-	mounted := nonTelHome.Home.MountedPushIDs()
+	mounted := nonTel.MountedPushIDs()
 	if _, ok := mounted["ai_quota"]; !ok || len(mounted) != 1 {
 		t.Fatalf("unexpected mounted push IDs: %+v", mounted)
 	}
 
-	// Home with embedded storage_ram metric card MUST require telemetry.
-	srHome := cfg.Clone()
-	srHome.Home.Cards = []HomeCard{
-		{ID: "sr", Type: HomeCardMetric, X: 0, Y: 0, W: 2, H: 1, Metric: MetricStorageRAM},
+	// Canvas page with embedded storage_ram metric card MUST require telemetry.
+	srPage := cfg.Clone()
+	srPage.Pages = []CanvasPage{
+		{
+			ID:    "sr",
+			Title: "Storage",
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: "sr", Type: CanvasCardMetric, X: 0, Y: 0, W: 6, H: 2, Metric: MetricStorageRAM},
+			},
+		},
 	}
-	srHome.Normalize()
-	if err := srHome.Validate(); err != nil {
-		t.Fatalf("storage_ram home metric failed: %v", err)
+	srPage.Normalize()
+	if err := srPage.Validate(); err != nil {
+		t.Fatalf("storage_ram canvas metric failed: %v", err)
 	}
-	if !srHome.Home.NeedsTelemetry() {
-		t.Fatal("home with storage_ram card must require hardware telemetry")
+	if !srPage.Pages[0].NeedsTelemetry() {
+		t.Fatal("page with storage_ram card must require hardware telemetry")
 	}
 
 	// Reserved or malformed push_id fails validation.
 	for _, badPush := range []string{"", "cpu", "gpu", "ram", "net", "bad id!"} {
-		bad := nonTelHome.Clone()
-		bad.Home.Cards[2].PushID = badPush
+		bad := nonTel.Clone()
+		bad.Pages[0].Cards[2].PushID = badPush
 		if err := bad.Validate(); err == nil {
 			t.Fatalf("expected push_id %q to fail validation", badPush)
 		}

@@ -1,0 +1,1030 @@
+package config
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Unified 12x4 multi-page canvas constants, card types, densities, and presets.
+const (
+	// ConfigBackupFileName stores the verbatim legacy config.yaml before first v0.5.0 migration save.
+	ConfigBackupFileName = "config.yaml.bak"
+
+	CanvasGridCols = 12
+	CanvasGridRows = 4
+	maxCanvasPages = 8
+
+	CanvasCardClock      = "clock"
+	CanvasCardWeather    = "weather"
+	CanvasCardStatsQuad  = "stats_quad"
+	CanvasCardHost       = "host"
+	CanvasCardVolume     = "volume"
+	CanvasCardActionGrid = "action_grid"
+	CanvasCardActionTile = "action_tile"
+	CanvasCardMetric     = "metric"
+	CanvasCardPush       = "push"
+
+	ActionDensityAuto        = "auto"
+	ActionDensityComfortable = "comfortable"
+	ActionDensityCompact     = "compact"
+
+	PresetBlank        = "blank"
+	PresetHome         = "home"
+	PresetMonitor2x2   = "monitor_2x2"
+	PresetMonitor3x2   = "monitor_3x2"
+	PresetLauncher     = "launcher"
+	PresetMinimalClock = "minimal_clock"
+
+	maxCanvasActionGridIDs = 24
+)
+
+// CanvasCard configures one positioned card on a 12x4 multi-page canvas.
+type CanvasCard struct {
+	ID          string   `yaml:"id" json:"id"`
+	Type        string   `yaml:"type" json:"type"`
+	X           int      `yaml:"x" json:"x"`
+	Y           int      `yaml:"y" json:"y"`
+	W           int      `yaml:"w" json:"w"`
+	H           int      `yaml:"h" json:"h"`
+	Title       string   `yaml:"title,omitempty" json:"title,omitempty"`
+	Color       string   `yaml:"color,omitempty" json:"color,omitempty"`
+	ShowSeconds bool     `yaml:"show_seconds,omitempty" json:"show_seconds,omitempty"`
+	Borderless  bool     `yaml:"borderless,omitempty" json:"borderless,omitempty"`
+	ShowWeather bool     `yaml:"show_weather,omitempty" json:"show_weather,omitempty"`
+	PushID      string   `yaml:"push_id,omitempty" json:"push_id,omitempty"`
+	Metric      string   `yaml:"metric,omitempty" json:"metric,omitempty"`
+	Style       string   `yaml:"style,omitempty" json:"style,omitempty"`
+	Fields      []string `yaml:"fields" json:"fields"`
+	Unit        string   `yaml:"unit,omitempty" json:"unit,omitempty"`
+	Target      string   `yaml:"target,omitempty" json:"target,omitempty"`
+	Metrics     []string `yaml:"metrics,omitempty" json:"metrics,omitempty"`
+	ActionIDs   []string `yaml:"action_ids,omitempty" json:"action_ids,omitempty"`
+	ActionID    string   `yaml:"action_id,omitempty" json:"action_id,omitempty"`
+	Density     string   `yaml:"density,omitempty" json:"density,omitempty"`
+}
+
+// CanvasPage defines one 12x4 logical grid page on connected panels.
+type CanvasPage struct {
+	ID    string       `yaml:"id" json:"id"`
+	Title string       `yaml:"title,omitempty" json:"title,omitempty"`
+	Cols  int          `yaml:"cols,omitempty" json:"cols"`
+	Rows  int          `yaml:"rows,omitempty" json:"rows"`
+	Cards []CanvasCard `yaml:"cards" json:"cards"`
+}
+
+// CardMinSize returns the minimum (w, h) span in 12x4 logical cells for cardType and style
+// so cards remain legible on 4-inch LX04 (533x320 dp) displays.
+func CardMinSize(cardType, style string) (int, int) {
+	switch strings.TrimSpace(cardType) {
+	case CanvasCardMetric:
+		switch strings.TrimSpace(style) {
+		case SlotStyleSparkline, SlotStyleStorageRAM:
+			return 4, 2
+		case SlotStyleMetric:
+			return 3, 1
+		default:
+			return 3, 2
+		}
+	case CanvasCardStatsQuad, CanvasCardHost, CanvasCardClock, CanvasCardWeather:
+		return 3, 2
+	case CanvasCardVolume:
+		return 4, 1
+	case CanvasCardActionGrid, CanvasCardActionTile, CanvasCardPush:
+		return 3, 1
+	default:
+		return 3, 1
+	}
+}
+
+// ActionGridCapacity returns the deterministic (cols, rows, capacity) for an action_grid card
+// spanning (w, h) cells on a 12x4 canvas. Kept identical across Go, Web Console, and Android.
+func ActionGridCapacity(w, h int, density string) (cols, rows, capacity int) {
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	switch strings.TrimSpace(density) {
+	case ActionDensityComfortable:
+		cols = max(1, w/3)
+		rows = max(1, h/2)
+	case ActionDensityCompact:
+		switch {
+		case w >= 10:
+			cols = 5
+		case w >= 8:
+			cols = 4
+		case w >= 6:
+			cols = 3
+		case w >= 4:
+			cols = 2
+		default:
+			cols = 1
+		}
+		rows = min(h, 3)
+	default:
+		cols = max(1, w/3)
+		switch {
+		case h >= 4:
+			rows = 3
+		case h >= 2:
+			rows = 2
+		default:
+			rows = 1
+		}
+	}
+	return cols, rows, cols * rows
+}
+
+// NeedsTelemetry reports whether any card on this canvas page requires host hardware telemetry.
+func (p *CanvasPage) NeedsTelemetry() bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.Cards {
+		switch p.Cards[i].Type {
+		case CanvasCardMetric, CanvasCardStatsQuad, CanvasCardHost:
+			return true
+		}
+	}
+	return false
+}
+
+// NeedsAudio reports whether any card on this canvas page displays a live system volume control.
+func (p *CanvasPage) NeedsAudio() bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.Cards {
+		if p.Cards[i].Type == CanvasCardVolume {
+			return true
+		}
+	}
+	return false
+}
+
+// PageByID looks up a configured canvas page by its ID.
+func (c *Config) PageByID(id string) *CanvasPage {
+	if c == nil || id == "" {
+		return nil
+	}
+	for i := range c.Pages {
+		if c.Pages[i].ID == id {
+			return &c.Pages[i]
+		}
+	}
+	return nil
+}
+
+// AnyPageNeedsTelemetry reports whether any configured canvas page needs hardware telemetry.
+func (c *Config) AnyPageNeedsTelemetry() bool {
+	if c == nil {
+		return false
+	}
+	for i := range c.Pages {
+		if c.Pages[i].NeedsTelemetry() {
+			return true
+		}
+	}
+	return false
+}
+
+// AnyPageNeedsAudio reports whether any configured canvas page needs host master audio polling.
+func (c *Config) AnyPageNeedsAudio() bool {
+	if c == nil {
+		return false
+	}
+	for i := range c.Pages {
+		if c.Pages[i].NeedsAudio() {
+			return true
+		}
+	}
+	return false
+}
+
+// MountedPushIDs returns the set of push widget IDs explicitly mounted on any canvas page.
+func (c *Config) MountedPushIDs() map[string]struct{} {
+	if c == nil {
+		return nil
+	}
+	var out map[string]struct{}
+	for i := range c.Pages {
+		for j := range c.Pages[i].Cards {
+			card := &c.Pages[i].Cards[j]
+			if card.Type == CanvasCardPush && card.PushID != "" {
+				if out == nil {
+					out = make(map[string]struct{})
+				}
+				out[card.PushID] = struct{}{}
+			}
+		}
+	}
+	return out
+}
+
+// HasSystemActionID reports whether any canvas action_grid or action_tile card references
+// an inline built-in system action (e.g. "sys:lock_screen").
+func (c *Config) HasSystemActionID(actionID string) bool {
+	if c == nil || actionID == "" {
+		return false
+	}
+	for i := range c.Pages {
+		for j := range c.Pages[i].Cards {
+			card := &c.Pages[i].Cards[j]
+			switch card.Type {
+			case CanvasCardActionGrid:
+				if slices.Contains(card.ActionIDs, actionID) {
+					return true
+				}
+			case CanvasCardActionTile:
+				if card.ActionID == actionID {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// AllowsVolumeControl reports whether connected panels are authorized to call /api/v1/system/volume.
+func (c *Config) AllowsVolumeControl() bool {
+	if c == nil {
+		return false
+	}
+	if c.AnyPageNeedsAudio() {
+		return true
+	}
+	for _, target := range []string{SystemTargetMuteToggle, SystemTargetVolumeUp, SystemTargetVolumeDown} {
+		if c.HasSystemActionID(SystemActionIDPrefix + target) {
+			return true
+		}
+	}
+	for i := range c.Actions {
+		if c.Actions[i].Kind != ActionKindSystem {
+			continue
+		}
+		switch c.Actions[i].Target {
+		case SystemTargetMuteToggle, SystemTargetVolumeUp, SystemTargetVolumeDown:
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultCanvasPages returns the default v0.5.0 multi-page 12x4 canvas layout:
+// Page 0 (Home Dashboard) + Page 1 (2x2 Hardware Monitor).
+func DefaultCanvasPages() []CanvasPage {
+	return []CanvasPage{
+		PagePreset(PresetHome, "home", "Home", nil),
+		PagePreset(PresetMonitor2x2, "monitor", "Monitor", nil),
+	}
+}
+
+// PagePreset constructs an editable 12x4 CanvasPage from a built-in preset identifier.
+func PagePreset(preset, id, title string, actions []Action) CanvasPage {
+	switch preset {
+	case PresetBlank:
+		if title == "" {
+			title = "Blank"
+		}
+		return CanvasPage{ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows, Cards: []CanvasCard{}}
+	case PresetMonitor2x2:
+		if title == "" {
+			title = "Monitor"
+		}
+		return CanvasPage{
+			ID:    id,
+			Title: title,
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: []CanvasCard{
+				{
+					ID: id + "-cpu", Type: CanvasCardMetric, X: 0, Y: 0, W: 6, H: 2,
+					Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "power"},
+				},
+				{
+					ID: id + "-gpu", Type: CanvasCardMetric, X: 6, Y: 0, W: 6, H: 2,
+					Metric: MetricGPU, Style: SlotStyleSparkline, Fields: []string{"temp", "vram", "power"},
+				},
+				{
+					ID: id + "-storage", Type: CanvasCardMetric, X: 0, Y: 2, W: 6, H: 2,
+					Metric: MetricStorageRAM, Style: SlotStyleStorageRAM, Fields: []string{"uptime", "vram", "disks"},
+				},
+				{
+					ID: id + "-net", Type: CanvasCardMetric, X: 6, Y: 2, W: 6, H: 2,
+					Metric: MetricNet, Style: SlotStyleSparkline, Fields: []string{"ping"}, Unit: "bytes",
+				},
+			},
+		}
+	case PresetMonitor3x2:
+		if title == "" {
+			title = "Metrics 3×2"
+		}
+		return CanvasPage{
+			ID:    id,
+			Title: title,
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: []CanvasCard{
+				{
+					ID: id + "-cpu", Type: CanvasCardMetric, X: 0, Y: 0, W: 4, H: 2,
+					Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock"},
+				},
+				{
+					ID: id + "-gpu", Type: CanvasCardMetric, X: 4, Y: 0, W: 4, H: 2,
+					Metric: MetricGPU, Style: SlotStyleSparkline, Fields: []string{"temp", "vram"},
+				},
+				{
+					ID: id + "-ram", Type: CanvasCardMetric, X: 8, Y: 0, W: 4, H: 2,
+					Metric: MetricRAM, Style: SlotStyleRing, Fields: []string{"used_total"}, Unit: "gb",
+				},
+				{
+					ID: id + "-storage", Type: CanvasCardMetric, X: 0, Y: 2, W: 4, H: 2,
+					Metric: MetricStorageRAM, Style: SlotStyleStorageRAM, Fields: []string{"uptime", "disks"},
+				},
+				{
+					ID: id + "-net", Type: CanvasCardMetric, X: 4, Y: 2, W: 4, H: 2,
+					Metric: MetricNet, Style: SlotStyleSparkline, Fields: []string{"ping"}, Unit: "bytes",
+				},
+				{
+					ID: id + "-disk", Type: CanvasCardMetric, X: 8, Y: 2, W: 4, H: 2,
+					Metric: MetricDisk, Style: SlotStyleMetric, Fields: []string{"space", "io"},
+				},
+			},
+		}
+	case PresetLauncher:
+		if title == "" {
+			title = "Launcher"
+		}
+		_, _, capCount := ActionGridCapacity(CanvasGridCols, CanvasGridRows, ActionDensityAuto)
+		ids := make([]string, 0, min(len(actions), capCount))
+		for i := range actions {
+			if len(ids) >= capCount {
+				break
+			}
+			ids = append(ids, actions[i].ID)
+		}
+		return CanvasPage{
+			ID:    id,
+			Title: title,
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: []CanvasCard{
+				{
+					ID:        id + "-grid",
+					Type:      CanvasCardActionGrid,
+					X:         0,
+					Y:         0,
+					W:         CanvasGridCols,
+					H:         CanvasGridRows,
+					Density:   ActionDensityAuto,
+					ActionIDs: ids,
+				},
+			},
+		}
+	case PresetMinimalClock:
+		if title == "" {
+			title = "Clock"
+		}
+		return CanvasPage{
+			ID:    id,
+			Title: title,
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: []CanvasCard{
+				{
+					ID:          id + "-clock",
+					Type:        CanvasCardClock,
+					X:           0,
+					Y:           0,
+					W:           CanvasGridCols,
+					H:           CanvasGridRows,
+					Borderless:  true,
+					ShowWeather: true,
+				},
+			},
+		}
+	default: // PresetHome
+		if title == "" {
+			title = "Home"
+		}
+		return CanvasPage{
+			ID:    id,
+			Title: title,
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: []CanvasCard{
+				{
+					ID:          id + "-clock",
+					Type:        CanvasCardClock,
+					X:           0,
+					Y:           0,
+					W:           6,
+					H:           2,
+					ShowWeather: true,
+				},
+				{
+					ID:      id + "-stats",
+					Type:    CanvasCardStatsQuad,
+					X:       0,
+					Y:       2,
+					W:       6,
+					H:       2,
+					Metrics: []string{MetricCPU, MetricGPU, MetricRAM, MetricNet},
+				},
+				{
+					ID:   id + "-volume",
+					Type: CanvasCardVolume,
+					X:    6,
+					Y:    0,
+					W:    6,
+					H:    2,
+				},
+				{
+					ID:      id + "-actions",
+					Type:    CanvasCardActionGrid,
+					X:       6,
+					Y:       2,
+					W:       6,
+					H:       2,
+					Density: ActionDensityAuto,
+					ActionIDs: []string{
+						SystemActionIDPrefix + SystemTargetLockScreen,
+						SystemActionIDPrefix + SystemTargetDisplayOff,
+						SystemActionIDPrefix + SystemTargetScreenshot,
+						SystemActionIDPrefix + SystemTargetMediaPlayPause,
+					},
+				},
+			},
+		}
+	}
+}
+
+// MigrateLegacyToPages converts a legacy v0.1–v0.4 config (home + monitor + launcher/actions)
+// losslessly into unified 12x4 CanvasPage slices.
+func MigrateLegacyToPages(c *Config) []CanvasPage {
+	if c == nil {
+		return DefaultCanvasPages()
+	}
+	legacyHome := cloneHomeConfig(&c.Home)
+	normalizeHomeConfig(&legacyHome)
+
+	pages := make([]CanvasPage, 0, len(c.Monitor.Pages)+3)
+	usedPageIDs := make(map[string]struct{})
+	uniquePageID := func(base string) string {
+		clean := strings.TrimSpace(base)
+		if clean == "" {
+			clean = "page"
+		}
+		if _, dup := usedPageIDs[clean]; !dup {
+			usedPageIDs[clean] = struct{}{}
+			return clean
+		}
+		for n := 2; ; n++ {
+			cand := fmt.Sprintf("%s-%d", clean, n)
+			if _, dup := usedPageIDs[cand]; !dup {
+				usedPageIDs[cand] = struct{}{}
+				return cand
+			}
+		}
+	}
+
+	// 1. Legacy 4x2 Bento Home -> 12x4 canvas (x*3, y*2, w*3, h*2).
+	if legacyHome.IsEnabled() {
+		cards := make([]CanvasCard, 0, len(legacyHome.Cards))
+		for i := range legacyHome.Cards {
+			hc := &legacyHome.Cards[i]
+			cardType := hc.Type
+			if cardType == HomeCardActions {
+				cardType = CanvasCardActionGrid
+			}
+			cc := CanvasCard{
+				ID:          hc.ID,
+				Type:        cardType,
+				X:           hc.X * 3,
+				Y:           hc.Y * 2,
+				W:           hc.W * 3,
+				H:           hc.H * 2,
+				Title:       hc.Title,
+				Color:       hc.Color,
+				ShowSeconds: hc.ShowSeconds,
+				Borderless:  hc.Borderless,
+				ShowWeather: hc.ShowWeather,
+				PushID:      hc.PushID,
+				Metric:      hc.Metric,
+				Style:       hc.Style,
+				Fields:      slices.Clone(hc.Fields),
+				Unit:        hc.Unit,
+				Target:      hc.Target,
+				Metrics:     slices.Clone(hc.Metrics),
+				ActionIDs:   slices.Clone(hc.ActionIDs),
+			}
+			if cc.Type == CanvasCardActionGrid {
+				cc.Density = ActionDensityAuto
+			}
+			ensureCardMeetsMinSize(&cc)
+			cards = append(cards, cc)
+		}
+		pages = append(pages, CanvasPage{
+			ID:    uniquePageID("home"),
+			Title: "Home",
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: cards,
+		})
+	}
+
+	// 2. Legacy Monitor pages -> exact 12x4 geometry.
+	monPages := c.Monitor.Pages
+	if len(monPages) == 0 {
+		monPages = DefaultMonitorConfig().Pages
+	}
+	for i := range monPages {
+		mp := monPages[i]
+		if strings.TrimSpace(mp.Template) == "" {
+			mp.Template = TemplateGrid2x2
+		}
+		rects := legacyMonitorTemplateRects(mp.Template)
+		cards := make([]CanvasCard, 0, len(mp.Slots))
+		for j := range mp.Slots {
+			if j >= len(rects) {
+				break
+			}
+			sl := mp.Slots[j]
+			sl.Fields = slices.Clone(sl.Fields)
+			normalizeMonitorSlot(&sl)
+			if sl.Metric == MetricEmpty {
+				continue
+			}
+			r := rects[j]
+			cc := CanvasCard{
+				ID:     fmt.Sprintf("%s-slot-%d", strings.TrimSpace(mp.ID), j+1),
+				Type:   CanvasCardMetric,
+				X:      r[0],
+				Y:      r[1],
+				W:      r[2],
+				H:      r[3],
+				Title:  sl.Label,
+				Metric: sl.Metric,
+				Style:  sl.Style,
+				Fields: sl.Fields,
+				Unit:   sl.Unit,
+				Color:  sl.Color,
+				Target: sl.Target,
+			}
+			ensureCardMeetsMinSize(&cc)
+			cards = append(cards, cc)
+		}
+		pid := uniquePageID(mp.ID)
+		title := strings.TrimSpace(mp.Title)
+		if title == "" {
+			title = "Monitor"
+		}
+		pages = append(pages, CanvasPage{
+			ID:    pid,
+			Title: title,
+			Cols:  CanvasGridCols,
+			Rows:  CanvasGridRows,
+			Cards: cards,
+		})
+	}
+
+	// 3. Legacy Launcher actions -> 1+ full-page 12x4 action_grid pages (auto-split on overflow).
+	if len(c.Actions) > 0 {
+		density := legacyLauncherDensity(c.Launcher)
+		_, _, perPage := ActionGridCapacity(CanvasGridCols, CanvasGridRows, density)
+		actionIDs := make([]string, len(c.Actions))
+		for i := range c.Actions {
+			actionIDs[i] = c.Actions[i].ID
+		}
+		for start := 0; start < len(actionIDs); start += perPage {
+			if len(pages) >= maxCanvasPages {
+				break
+			}
+			end := min(start+perPage, len(actionIDs))
+			pageNum := start/perPage + 1
+			baseID := "launcher"
+			title := "Launcher"
+			if pageNum > 1 {
+				baseID = fmt.Sprintf("launcher-%d", pageNum)
+				title = fmt.Sprintf("Launcher %d", pageNum)
+			}
+			pid := uniquePageID(baseID)
+			pages = append(pages, CanvasPage{
+				ID:    pid,
+				Title: title,
+				Cols:  CanvasGridCols,
+				Rows:  CanvasGridRows,
+				Cards: []CanvasCard{
+					{
+						ID:        pid + "-grid",
+						Type:      CanvasCardActionGrid,
+						X:         0,
+						Y:         0,
+						W:         CanvasGridCols,
+						H:         CanvasGridRows,
+						Density:   density,
+						ActionIDs: slices.Clone(actionIDs[start:end]),
+					},
+				},
+			})
+		}
+	}
+
+	if len(pages) == 0 {
+		return DefaultCanvasPages()
+	}
+	if len(pages) > maxCanvasPages {
+		pages = pages[:maxCanvasPages]
+	}
+	return pages
+}
+
+func legacyMonitorTemplateRects(tmpl string) [][4]int {
+	switch tmpl {
+	case TemplateGrid3x2:
+		return [][4]int{
+			{0, 0, 4, 2},
+			{4, 0, 4, 2},
+			{8, 0, 4, 2},
+			{0, 2, 4, 2},
+			{4, 2, 4, 2},
+			{8, 2, 4, 2},
+		}
+	case TemplateHeroLeft2:
+		return [][4]int{
+			{0, 0, 6, 4},
+			{6, 0, 6, 2},
+			{6, 2, 6, 2},
+		}
+	case TemplateHeroLeft3:
+		return [][4]int{
+			{0, 0, 6, 4},
+			{6, 0, 6, 2},
+			{6, 2, 3, 2},
+			{9, 2, 3, 2},
+		}
+	case TemplateWide2x1:
+		return [][4]int{
+			{0, 0, 6, 4},
+			{6, 0, 6, 4},
+		}
+	default: // TemplateGrid2x2
+		return [][4]int{
+			{0, 0, 6, 2},
+			{6, 0, 6, 2},
+			{0, 2, 6, 2},
+			{6, 2, 6, 2},
+		}
+	}
+}
+
+func legacyLauncherDensity(grid LauncherGridConfig) string {
+	perPage := grid.Cols * grid.Rows
+	switch {
+	case perPage <= 0:
+		return ActionDensityAuto
+	case perPage <= 8:
+		return ActionDensityComfortable
+	case perPage <= 12:
+		return ActionDensityAuto
+	default:
+		return ActionDensityCompact
+	}
+}
+
+func ensureCardMeetsMinSize(cc *CanvasCard) {
+	if cc.Type != CanvasCardMetric {
+		return
+	}
+	minW, minH := CardMinSize(cc.Type, cc.Style)
+	if cc.W >= minW && cc.H >= minH {
+		return
+	}
+	// Narrow migrated legacy 1x1 Home or hero_left_3 (3x2) sparkline/storage_ram cards
+	// smoothly downgrade to a valid compact style so migration never fails validation.
+	switch cc.Metric {
+	case MetricNet:
+		cc.Style = SlotStyleStatPair
+	case MetricStorageRAM:
+		cc.Metric = MetricRAM
+		cc.Style = SlotStyleMetric
+		cc.Fields = defaultSlotFields(MetricRAM)
+		cc.Unit = defaultSlotUnit(MetricRAM)
+	default:
+		cc.Style = SlotStyleMetric
+	}
+}
+
+func cloneCanvasPages(src []CanvasPage) []CanvasPage {
+	if src == nil {
+		return nil
+	}
+	out := make([]CanvasPage, len(src))
+	for i := range src {
+		p := src[i]
+		if src[i].Cards != nil {
+			p.Cards = make([]CanvasCard, len(src[i].Cards))
+			for j := range src[i].Cards {
+				card := src[i].Cards[j]
+				card.Fields = slices.Clone(card.Fields)
+				card.Metrics = slices.Clone(card.Metrics)
+				card.ActionIDs = slices.Clone(card.ActionIDs)
+				p.Cards[j] = card
+			}
+		}
+		out[i] = p
+	}
+	return out
+}
+
+func normalizeCanvasPages(pages []CanvasPage) {
+	for i := range pages {
+		p := &pages[i]
+		p.ID = strings.TrimSpace(p.ID)
+		if p.ID == "" {
+			p.ID = fmt.Sprintf("page-%d", i+1)
+		}
+		p.Title = strings.TrimSpace(p.Title)
+		if p.Title == "" {
+			p.Title = fmt.Sprintf("Page %d", i+1)
+		}
+		if p.Cols == 0 {
+			p.Cols = CanvasGridCols
+		}
+		if p.Rows == 0 {
+			p.Rows = CanvasGridRows
+		}
+		if p.Cards == nil {
+			p.Cards = []CanvasCard{}
+		}
+		for j := range p.Cards {
+			normalizeCanvasCard(&p.Cards[j], p.ID, j)
+		}
+	}
+}
+
+func normalizeCanvasCard(card *CanvasCard, pageID string, idx int) {
+	card.ID = strings.TrimSpace(card.ID)
+	if card.ID == "" {
+		card.ID = fmt.Sprintf("%s-card-%d", pageID, idx+1)
+	}
+	card.Type = strings.TrimSpace(card.Type)
+	if card.Type == HomeCardActions {
+		card.Type = CanvasCardActionGrid
+	}
+	card.Title = strings.TrimSpace(card.Title)
+	card.Color = strings.TrimSpace(card.Color)
+	card.Metric = strings.TrimSpace(card.Metric)
+	card.Style = strings.TrimSpace(card.Style)
+	card.Unit = strings.TrimSpace(card.Unit)
+	card.Target = strings.TrimSpace(card.Target)
+	card.PushID = strings.TrimSpace(card.PushID)
+	card.ActionID = strings.TrimSpace(card.ActionID)
+	card.Density = strings.ToLower(strings.TrimSpace(card.Density))
+
+	if card.Type != CanvasCardClock {
+		card.ShowSeconds = false
+		card.Borderless = false
+		card.ShowWeather = false
+	}
+	if card.Type != CanvasCardPush {
+		card.PushID = ""
+	}
+	if card.Type != CanvasCardActionTile {
+		card.ActionID = ""
+	}
+	if card.Type != CanvasCardActionGrid {
+		card.Density = ""
+	}
+
+	switch card.Type {
+	case CanvasCardMetric:
+		sl := MonitorSlot{
+			Metric: card.Metric,
+			Style:  card.Style,
+			Label:  card.Title,
+			Fields: card.Fields,
+			Unit:   card.Unit,
+			Color:  card.Color,
+			Target: card.Target,
+		}
+		if sl.Metric == "" {
+			sl.Metric = MetricCPU
+		}
+		normalizeMonitorSlot(&sl)
+		card.Metric = sl.Metric
+		card.Style = sl.Style
+		card.Fields = sl.Fields
+		card.Unit = sl.Unit
+		card.Color = sl.Color
+		card.Target = sl.Target
+		card.Metrics = nil
+		card.ActionIDs = nil
+	case CanvasCardStatsQuad:
+		if len(card.Metrics) == 0 {
+			card.Metrics = []string{MetricCPU, MetricGPU, MetricRAM, MetricNet}
+		} else {
+			cleaned := make([]string, 0, min(len(card.Metrics), 4))
+			for _, m := range card.Metrics {
+				mt := normalizeQuadMetric(m)
+				if mt != "" {
+					cleaned = append(cleaned, mt)
+				}
+				if len(cleaned) == 4 {
+					break
+				}
+			}
+			if len(cleaned) == 0 {
+				cleaned = []string{MetricCPU, MetricGPU, MetricRAM, MetricNet}
+			}
+			card.Metrics = cleaned
+		}
+		card.Metric = ""
+		card.Style = ""
+		card.Fields = nil
+		card.Unit = ""
+		card.ActionIDs = nil
+	case CanvasCardActionGrid:
+		if card.Density == "" {
+			card.Density = ActionDensityAuto
+		}
+		if len(card.ActionIDs) > maxCanvasActionGridIDs {
+			card.ActionIDs = slices.Clone(card.ActionIDs[:maxCanvasActionGridIDs])
+		}
+		cleaned := make([]string, 0, len(card.ActionIDs))
+		for _, id := range card.ActionIDs {
+			if t := strings.TrimSpace(id); t != "" {
+				cleaned = append(cleaned, t)
+			}
+		}
+		card.ActionIDs = cleaned
+		card.Metric = ""
+		card.Style = ""
+		card.Fields = nil
+		card.Unit = ""
+		card.Metrics = nil
+	default:
+		card.Metric = ""
+		card.Style = ""
+		card.Fields = nil
+		card.Unit = ""
+		card.Metrics = nil
+		card.ActionIDs = nil
+	}
+}
+
+func validateCanvasPages(pages []CanvasPage) error {
+	if len(pages) == 0 {
+		return fmt.Errorf("%w: pages must have at least 1 page", ErrInvalidConfig)
+	}
+	if len(pages) > maxCanvasPages {
+		return fmt.Errorf("%w: pages exceeds max %d", ErrInvalidConfig, maxCanvasPages)
+	}
+	seenPages := make(map[string]struct{}, len(pages))
+	for i := range pages {
+		p := &pages[i]
+		if strings.TrimSpace(p.ID) == "" {
+			return fmt.Errorf("%w: pages[%d] missing id", ErrInvalidConfig, i)
+		}
+		if _, dup := seenPages[p.ID]; dup {
+			return fmt.Errorf("%w: duplicate page id %q", ErrInvalidConfig, p.ID)
+		}
+		seenPages[p.ID] = struct{}{}
+		if p.Cols != CanvasGridCols || p.Rows != CanvasGridRows {
+			return fmt.Errorf("%w: pages[%d] (%s) grid must be %dx%d, got %dx%d",
+				ErrInvalidConfig, i, p.ID, CanvasGridCols, CanvasGridRows, p.Cols, p.Rows)
+		}
+		if err := validateCanvasPageCards(i, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateCanvasPageCards(pageIdx int, p *CanvasPage) error {
+	var occ [CanvasGridRows][CanvasGridCols]bool
+	seenCards := make(map[string]struct{}, len(p.Cards))
+
+	for j := range p.Cards {
+		c := &p.Cards[j]
+		if strings.TrimSpace(c.ID) == "" {
+			return fmt.Errorf("%w: pages[%d].cards[%d] missing id", ErrInvalidConfig, pageIdx, j)
+		}
+		if _, dup := seenCards[c.ID]; dup {
+			return fmt.Errorf("%w: pages[%d] duplicate card id %q", ErrInvalidConfig, pageIdx, c.ID)
+		}
+		seenCards[c.ID] = struct{}{}
+
+		if !isValidCanvasCardType(c.Type) {
+			return fmt.Errorf("%w: pages[%d].cards[%d] invalid type %q", ErrInvalidConfig, pageIdx, j, c.Type)
+		}
+		minW, minH := CardMinSize(c.Type, c.Style)
+		if c.W < minW || c.H < minH {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) size %dx%d below min %dx%d",
+				ErrInvalidConfig, pageIdx, j, c.ID, c.W, c.H, minW, minH)
+		}
+		if c.X < 0 || c.Y < 0 || c.X+c.W > p.Cols || c.Y+c.H > p.Rows {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) bounds (%d,%d,%dx%d) outside %dx%d grid",
+				ErrInvalidConfig, pageIdx, j, c.ID, c.X, c.Y, c.W, c.H, p.Cols, p.Rows)
+		}
+		for row := c.Y; row < c.Y+c.H; row++ {
+			for col := c.X; col < c.X+c.W; col++ {
+				if occ[row][col] {
+					return fmt.Errorf("%w: pages[%d].cards[%d] (%s) overlaps cell (%d,%d)",
+						ErrInvalidConfig, pageIdx, j, c.ID, col, row)
+				}
+				occ[row][col] = true
+			}
+		}
+		if err := validateCanvasCardPayload(pageIdx, j, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateCanvasCardPayload(pageIdx, cardIdx int, c *CanvasCard) error {
+	switch c.Type {
+	case CanvasCardMetric:
+		if c.Metric == "" || !isValidMetricKey(c.Metric) {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid metric %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.Metric)
+		}
+		if c.Style != "" && c.Style != SlotStyleSparkline && c.Style != SlotStyleRing &&
+			c.Style != SlotStyleMetric && c.Style != SlotStyleStatPair && c.Style != SlotStyleStorageRAM {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid style %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.Style)
+		}
+	case CanvasCardPush:
+		if !validHomePushIDPattern.MatchString(c.PushID) {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid push_id %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.PushID)
+		}
+		switch c.PushID {
+		case MetricCPU, MetricGPU, MetricRAM, MetricNet:
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) reserved push_id %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.PushID)
+		}
+	case CanvasCardStatsQuad:
+		if len(c.Metrics) == 0 || len(c.Metrics) > 4 {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) stats_quad requires 1..4 metrics", ErrInvalidConfig, pageIdx, cardIdx, c.ID)
+		}
+		for _, m := range c.Metrics {
+			if normalizeQuadMetric(m) == "" {
+				return fmt.Errorf("%w: pages[%d].cards[%d] (%s) unsupported stats_quad metric %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, m)
+			}
+		}
+	case CanvasCardActionGrid:
+		switch c.Density {
+		case "", ActionDensityAuto, ActionDensityComfortable, ActionDensityCompact:
+		default:
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid density %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.Density)
+		}
+		if len(c.ActionIDs) > maxCanvasActionGridIDs {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) exceeds max %d actions", ErrInvalidConfig, pageIdx, cardIdx, c.ID, maxCanvasActionGridIDs)
+		}
+		for _, id := range c.ActionIDs {
+			if strings.HasPrefix(id, SystemActionIDPrefix) {
+				if _, ok := ParseSystemActionID(id); !ok {
+					return fmt.Errorf("%w: pages[%d].cards[%d] (%s) unknown system action %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, id)
+				}
+			}
+		}
+	case CanvasCardActionTile:
+		if strings.HasPrefix(c.ActionID, SystemActionIDPrefix) {
+			if _, ok := ParseSystemActionID(c.ActionID); !ok {
+				return fmt.Errorf("%w: pages[%d].cards[%d] (%s) unknown system action %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.ActionID)
+			}
+		}
+	}
+	return nil
+}
+
+func isValidCanvasCardType(kind string) bool {
+	switch kind {
+	case CanvasCardClock, CanvasCardWeather, CanvasCardStatsQuad, CanvasCardHost,
+		CanvasCardVolume, CanvasCardActionGrid, CanvasCardActionTile, CanvasCardMetric, CanvasCardPush:
+		return true
+	default:
+		return false
+	}
+}
+
+// yamlHasTopLevelKey checks whether raw YAML bytes define a given top-level mapping key.
+func yamlHasTopLevelKey(data []byte, key string) bool {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
+		return false
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return false
+	}
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
+}

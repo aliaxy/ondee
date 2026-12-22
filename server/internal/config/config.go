@@ -36,9 +36,8 @@ const (
 	// DefaultPingTarget is the default TCP latency probe target (DNS TCP port, no root ICMP required).
 	DefaultPingTarget = "223.5.5.5:53"
 
-	minIntervalMS   = 250
-	maxIntervalMS   = 10000
-	maxMonitorPages = 6
+	minIntervalMS = 250
+	maxIntervalMS = 10000
 
 	minWeatherIntervalMin = 15
 	maxWeatherIntervalMin = 60
@@ -214,21 +213,23 @@ type WindowsConfig struct {
 
 // Config is the user-editable server configuration persisted in config.yaml.
 type Config struct {
-	HostName   string             `yaml:"host_name" json:"host_name"`
-	AdminAddr  string             `yaml:"admin_addr" json:"admin_addr"`
-	TLSAddr    string             `yaml:"tls_addr" json:"tls_addr"`
-	UDPPort    int                `yaml:"udp_port" json:"udp_port"`
-	IntervalMS int                `yaml:"interval_ms" json:"interval_ms"`
-	PingTarget string             `yaml:"ping_target,omitempty" json:"ping_target,omitempty"`
-	Thresholds Thresholds         `yaml:"thresholds" json:"thresholds"`
-	Home       HomeConfig         `yaml:"home,omitempty" json:"home"`
-	Monitor    MonitorConfig      `yaml:"monitor,omitempty" json:"monitor"`
-	Launcher   LauncherGridConfig `yaml:"launcher,omitempty" json:"launcher"`
-	Actions    []Action           `yaml:"actions" json:"actions"`
-	Weather    WeatherConfig      `yaml:"weather,omitempty" json:"weather"`
-	Standby    StandbyConfig      `yaml:"standby,omitempty" json:"standby"`
-	UI         UIConfig           `yaml:"ui,omitempty" json:"ui"`
-	Windows    WindowsConfig      `yaml:"windows,omitempty" json:"windows,omitzero"`
+	HostName           string             `yaml:"host_name" json:"host_name"`
+	AdminAddr          string             `yaml:"admin_addr" json:"admin_addr"`
+	TLSAddr            string             `yaml:"tls_addr" json:"tls_addr"`
+	UDPPort            int                `yaml:"udp_port" json:"udp_port"`
+	IntervalMS         int                `yaml:"interval_ms" json:"interval_ms"`
+	PingTarget         string             `yaml:"ping_target,omitempty" json:"ping_target,omitempty"`
+	Thresholds         Thresholds         `yaml:"thresholds" json:"thresholds"`
+	Pages              []CanvasPage       `yaml:"pages" json:"pages"`
+	Home               HomeConfig         `yaml:"home,omitempty" json:"home,omitzero"`
+	Monitor            MonitorConfig      `yaml:"monitor,omitempty" json:"monitor,omitzero"`
+	Launcher           LauncherGridConfig `yaml:"launcher,omitempty" json:"launcher,omitzero"`
+	Actions            []Action           `yaml:"actions" json:"actions"`
+	Weather            WeatherConfig      `yaml:"weather,omitempty" json:"weather"`
+	Standby            StandbyConfig      `yaml:"standby,omitempty" json:"standby"`
+	UI                 UIConfig           `yaml:"ui,omitempty" json:"ui"`
+	Windows            WindowsConfig      `yaml:"windows,omitempty" json:"windows,omitzero"`
+	MigratedFromLegacy bool               `yaml:"-" json:"-"`
 }
 
 // TemplateSlotCount returns the fixed slot capacity for a monitor template, or 0 if invalid.
@@ -309,12 +310,10 @@ func Default() Config {
 			GPU: Threshold{Warn: 75, Crit: 90},
 			RAM: Threshold{Warn: 80, Crit: 92},
 		},
-		Home:     DefaultHomeConfig(),
-		Monitor:  DefaultMonitorConfig(),
-		Launcher: LauncherGridConfig{Cols: 4, Rows: 2},
-		Actions:  []Action{},
-		Weather:  DefaultWeatherConfig(),
-		Standby:  DefaultStandbyConfig(),
+		Pages:   DefaultCanvasPages(),
+		Actions: []Action{},
+		Weather: DefaultWeatherConfig(),
+		Standby: DefaultStandbyConfig(),
 		UI: UIConfig{
 			Lang:  "zh",
 			Theme: "dark",
@@ -387,35 +386,16 @@ func (c *Config) Normalize() {
 			}
 		}
 	}
-	normalizeHomeConfig(&c.Home)
-	if len(c.Monitor.Pages) == 0 {
-		c.Monitor = DefaultMonitorConfig()
-	} else {
-		for i := range c.Monitor.Pages {
-			p := &c.Monitor.Pages[i]
-			if strings.TrimSpace(p.ID) == "" {
-				p.ID = fmt.Sprintf("page-%d", i+1)
-			}
-			if strings.TrimSpace(p.Template) == "" {
-				p.Template = TemplateGrid2x2
-			}
-			if capSlots := TemplateSlotCount(p.Template); capSlots > 0 {
-				if len(p.Slots) < capSlots {
-					padded := make([]MonitorSlot, capSlots)
-					copy(padded, p.Slots)
-					p.Slots = padded
-				} else if len(p.Slots) > capSlots {
-					p.Slots = slices.Clone(p.Slots[:capSlots])
-				}
-			}
-			for j := range p.Slots {
-				normalizeMonitorSlot(&p.Slots[j])
-			}
+	if c.Pages == nil {
+		if c.hasLegacyLayout() {
+			c.normalizeLegacyLayout()
+			c.Pages = MigrateLegacyToPages(c)
+			c.MigratedFromLegacy = true
+		} else {
+			c.Pages = DefaultCanvasPages()
 		}
 	}
-	if c.Launcher.Cols == 0 && c.Launcher.Rows == 0 {
-		c.Launcher = def.Launcher
-	}
+	normalizeCanvasPages(c.Pages)
 	if strings.TrimSpace(c.PingTarget) == "" {
 		c.PingTarget = DefaultPingTarget
 	} else {
@@ -460,13 +440,7 @@ func (c *Config) Validate() error {
 	if err := validateLHMURL(c.Windows.LHMURL); err != nil {
 		return fmt.Errorf("%w: windows.lhm_url: %w", ErrInvalidConfig, err)
 	}
-	if err := validateHomeConfig(&c.Home); err != nil {
-		return err
-	}
-	if err := validateMonitorConfig(&c.Monitor); err != nil {
-		return err
-	}
-	if err := validateLauncherGrid(&c.Launcher); err != nil {
+	if err := validateCanvasPages(c.Pages); err != nil {
 		return err
 	}
 	if err := validateWeatherConfig(&c.Weather); err != nil {
@@ -507,6 +481,7 @@ func (c *Config) Validate() error {
 // Clone returns a deep copy of Config.
 func (c *Config) Clone() Config {
 	out := *c
+	out.Pages = cloneCanvasPages(c.Pages)
 	out.Home = cloneHomeConfig(&c.Home)
 	if c.Standby.Night.Brightness != nil {
 		v := *c.Standby.Night.Brightness
@@ -562,8 +537,22 @@ func Load(dir string) (Config, error) {
 		return Config{}, err
 	}
 	cfg := Default()
+	cfg.Pages = nil
+	cfg.Home = HomeConfig{}
+	cfg.Monitor = MonitorConfig{}
+	cfg.Launcher = LauncherGridConfig{}
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", ConfigFileName, err)
+	}
+	if !yamlHasTopLevelKey(data, "pages") && cfg.Pages == nil {
+		if yamlHasTopLevelKey(data, "home") || yamlHasTopLevelKey(data, "monitor") ||
+			yamlHasTopLevelKey(data, "launcher") || len(cfg.Actions) > 0 {
+			cfg.normalizeLegacyLayout()
+			cfg.Pages = MigrateLegacyToPages(&cfg)
+			cfg.MigratedFromLegacy = true
+		} else {
+			cfg.Pages = DefaultCanvasPages()
+		}
 	}
 	cfg.Normalize()
 	if err := cfg.Validate(); err != nil {
@@ -573,6 +562,8 @@ func Load(dir string) (Config, error) {
 }
 
 // SaveAtomic validates and atomically persists config.yaml inside dir.
+// If an existing config.yaml on disk uses the legacy format (no top-level pages key),
+// it is backed up verbatim to config.yaml.bak before writing the unified v0.5.0 schema.
 func SaveAtomic(dir string, cfg *Config) error {
 	cp := cfg.Clone()
 	cp.Normalize()
@@ -582,12 +573,58 @@ func SaveAtomic(dir string, cfg *Config) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create config dir: %w", err)
 	}
+	if existing, err := readFileInDir(dir, ConfigFileName); err == nil && !yamlHasTopLevelKey(existing, "pages") {
+		if bakErr := writeFileAtomic(dir, ConfigBackupFileName, existing, 0o600); bakErr != nil {
+			return fmt.Errorf("backup legacy %s: %w", ConfigFileName, bakErr)
+		}
+	}
+	cp.Home = HomeConfig{}
+	cp.Monitor = MonitorConfig{}
+	cp.Launcher = LauncherGridConfig{}
+	cp.MigratedFromLegacy = false
 	data, err := yaml.Marshal(&cp)
 	if err != nil {
 		return fmt.Errorf("marshal %s: %w", ConfigFileName, err)
 	}
 	header := "# ondee server configuration (hot-reloaded on save)\n"
 	return writeFileAtomic(dir, ConfigFileName, append([]byte(header), data...), 0o600)
+}
+
+func (c *Config) hasLegacyLayout() bool {
+	return c.Home.Enabled != nil || len(c.Home.Cards) > 0 || len(c.Monitor.Pages) > 0 ||
+		c.Launcher.Cols > 0 || c.Launcher.Rows > 0
+}
+
+func (c *Config) normalizeLegacyLayout() {
+	normalizeHomeConfig(&c.Home)
+	if len(c.Monitor.Pages) == 0 {
+		c.Monitor = DefaultMonitorConfig()
+	} else {
+		for i := range c.Monitor.Pages {
+			p := &c.Monitor.Pages[i]
+			if strings.TrimSpace(p.ID) == "" {
+				p.ID = fmt.Sprintf("page-%d", i+1)
+			}
+			if strings.TrimSpace(p.Template) == "" {
+				p.Template = TemplateGrid2x2
+			}
+			if capSlots := TemplateSlotCount(p.Template); capSlots > 0 {
+				if len(p.Slots) < capSlots {
+					padded := make([]MonitorSlot, capSlots)
+					copy(padded, p.Slots)
+					p.Slots = padded
+				} else if len(p.Slots) > capSlots {
+					p.Slots = slices.Clone(p.Slots[:capSlots])
+				}
+			}
+			for j := range p.Slots {
+				normalizeMonitorSlot(&p.Slots[j])
+			}
+		}
+	}
+	if c.Launcher.Cols == 0 && c.Launcher.Rows == 0 {
+		c.Launcher = LauncherGridConfig{Cols: 4, Rows: 2}
+	}
 }
 
 // NewUUIDv4 generates a random RFC 4122 version 4 UUID using crypto/rand.
@@ -770,53 +807,6 @@ func normalizeSlotStyle(metric, style string, fields []string) string {
 		}
 		return SlotStyleSparkline
 	}
-}
-
-func validateLauncherGrid(l *LauncherGridConfig) error {
-	if l.Cols == 0 && l.Rows == 0 {
-		return nil
-	}
-	if l.Cols < 2 || l.Cols > 6 || l.Rows < 1 || l.Rows > 4 {
-		return fmt.Errorf("%w: launcher grid %dx%d out of safe range (cols 2..6, rows 1..4)", ErrInvalidConfig, l.Cols, l.Rows)
-	}
-	return nil
-}
-
-func validateMonitorConfig(m *MonitorConfig) error {
-	if len(m.Pages) == 0 {
-		return fmt.Errorf("%w: monitor.pages must have at least 1 page", ErrInvalidConfig)
-	}
-	if len(m.Pages) > maxMonitorPages {
-		return fmt.Errorf("%w: monitor.pages exceeds max %d", ErrInvalidConfig, maxMonitorPages)
-	}
-	seen := make(map[string]struct{}, len(m.Pages))
-	for i := range m.Pages {
-		p := &m.Pages[i]
-		if strings.TrimSpace(p.ID) == "" {
-			return fmt.Errorf("%w: monitor.pages[%d] missing id", ErrInvalidConfig, i)
-		}
-		if _, dup := seen[p.ID]; dup {
-			return fmt.Errorf("%w: duplicate monitor page id %q", ErrInvalidConfig, p.ID)
-		}
-		seen[p.ID] = struct{}{}
-		expected := TemplateSlotCount(p.Template)
-		if expected == 0 {
-			return fmt.Errorf("%w: monitor.pages[%d] unsupported template %q", ErrInvalidConfig, i, p.Template)
-		}
-		if len(p.Slots) != expected {
-			return fmt.Errorf("%w: monitor.pages[%d] template %q requires %d slots, got %d", ErrInvalidConfig, i, p.Template, expected, len(p.Slots))
-		}
-		for j := range p.Slots {
-			sl := &p.Slots[j]
-			if !isValidMetricKey(sl.Metric) {
-				return fmt.Errorf("%w: monitor.pages[%d].slots[%d] unknown metric %q", ErrInvalidConfig, i, j, sl.Metric)
-			}
-			if sl.Style != "" && sl.Style != SlotStyleSparkline && sl.Style != SlotStyleRing && sl.Style != SlotStyleMetric && sl.Style != SlotStyleStatPair && sl.Style != SlotStyleStorageRAM {
-				return fmt.Errorf("%w: monitor.pages[%d].slots[%d] invalid style %q", ErrInvalidConfig, i, j, sl.Style)
-			}
-		}
-	}
-	return nil
 }
 
 func validateUIConfig(u *UIConfig) error {
