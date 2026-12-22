@@ -92,7 +92,9 @@ func CardMinSize(cardType, style string) (int, int) {
 		return 3, 2
 	case CanvasCardVolume:
 		return 4, 1
-	case CanvasCardActionGrid, CanvasCardActionTile, CanvasCardPush:
+	case CanvasCardActionTile:
+		return 2, 1
+	case CanvasCardActionGrid, CanvasCardPush:
 		return 3, 1
 	default:
 		return 3, 1
@@ -360,10 +362,10 @@ func PagePreset(preset, id, title string, actions []Action) CanvasPage {
 		if title == "" {
 			title = "Launcher"
 		}
-		_, _, capCount := ActionGridCapacity(CanvasGridCols, CanvasGridRows, ActionDensityAuto)
-		ids := make([]string, 0, min(len(actions), capCount))
+		const maxTiles = 8
+		ids := make([]string, 0, min(len(actions), maxTiles))
 		for i := range actions {
-			if len(ids) >= capCount {
+			if len(ids) >= maxTiles {
 				break
 			}
 			ids = append(ids, actions[i].ID)
@@ -373,18 +375,7 @@ func PagePreset(preset, id, title string, actions []Action) CanvasPage {
 			Title: title,
 			Cols:  CanvasGridCols,
 			Rows:  CanvasGridRows,
-			Cards: []CanvasCard{
-				{
-					ID:        id + "-grid",
-					Type:      CanvasCardActionGrid,
-					X:         0,
-					Y:         0,
-					W:         CanvasGridCols,
-					H:         CanvasGridRows,
-					Density:   ActionDensityAuto,
-					ActionIDs: ids,
-				},
-			},
+			Cards: buildLauncherTileCards(id, ids),
 		}
 	case PresetMinimalClock:
 		if title == "" {
@@ -593,10 +584,9 @@ func MigrateLegacyToPages(c *Config) []CanvasPage {
 		})
 	}
 
-	// 3. Legacy Launcher actions -> 1+ full-page 12x4 action_grid pages (auto-split on overflow).
+	// 3. Legacy Launcher actions -> independent 3x2 action_tile cards (8 per 12x4 page, no wrapper).
 	if len(c.Actions) > 0 {
-		density := legacyLauncherDensity(c.Launcher)
-		_, _, perPage := ActionGridCapacity(CanvasGridCols, CanvasGridRows, density)
+		const perPage = 8
 		actionIDs := make([]string, len(c.Actions))
 		for i := range c.Actions {
 			actionIDs[i] = c.Actions[i].ID
@@ -619,18 +609,7 @@ func MigrateLegacyToPages(c *Config) []CanvasPage {
 				Title: title,
 				Cols:  CanvasGridCols,
 				Rows:  CanvasGridRows,
-				Cards: []CanvasCard{
-					{
-						ID:        pid + "-grid",
-						Type:      CanvasCardActionGrid,
-						X:         0,
-						Y:         0,
-						W:         CanvasGridCols,
-						H:         CanvasGridRows,
-						Density:   density,
-						ActionIDs: slices.Clone(actionIDs[start:end]),
-					},
-				},
+				Cards: buildLauncherTileCards(pid, actionIDs[start:end]),
 			})
 		}
 	}
@@ -683,18 +662,43 @@ func legacyMonitorTemplateRects(tmpl string) [][4]int {
 	}
 }
 
-func legacyLauncherDensity(grid LauncherGridConfig) string {
-	perPage := grid.Cols * grid.Rows
-	switch {
-	case perPage <= 0:
-		return ActionDensityAuto
-	case perPage <= 8:
-		return ActionDensityComfortable
-	case perPage <= 12:
-		return ActionDensityAuto
-	default:
-		return ActionDensityCompact
+// buildLauncherTileCards lays out up to 8 independent 3x2 action_tile cards in a 4x2 grid on a
+// 12x4 canvas so launcher pages behave identically to any other canvas page with no outer wrapper.
+func buildLauncherTileCards(pageID string, actionIDs []string) []CanvasCard {
+	const (
+		tileW = 3
+		tileH = 2
+		cols  = CanvasGridCols / tileW // 4
+		limit = cols * (CanvasGridRows / tileH)
+	)
+	if len(actionIDs) == 0 {
+		cards := make([]CanvasCard, 0, cols)
+		for i := range cols {
+			cards = append(cards, CanvasCard{
+				ID:   fmt.Sprintf("%s-tile-%d", pageID, i+1),
+				Type: CanvasCardActionTile,
+				X:    i * tileW,
+				Y:    0,
+				W:    tileW,
+				H:    tileH,
+			})
+		}
+		return cards
 	}
+	n := min(len(actionIDs), limit)
+	cards := make([]CanvasCard, 0, n)
+	for i := range n {
+		cards = append(cards, CanvasCard{
+			ID:       fmt.Sprintf("%s-tile-%d", pageID, i+1),
+			Type:     CanvasCardActionTile,
+			X:        (i % cols) * tileW,
+			Y:        (i / cols) * tileH,
+			W:        tileW,
+			H:        tileH,
+			ActionID: actionIDs[i],
+		})
+	}
+	return cards
 }
 
 func ensureCardMeetsMinSize(cc *CanvasCard) {

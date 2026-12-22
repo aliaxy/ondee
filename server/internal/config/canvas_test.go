@@ -148,16 +148,16 @@ func TestCanvasMinSizeAndOverlapValidation(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "action_tile 2x1 too narrow",
+			name: "action_tile 1x1 too narrow",
 			cards: []CanvasCard{
-				{ID: "c1", Type: CanvasCardActionTile, X: 0, Y: 0, W: 2, H: 1},
+				{ID: "c1", Type: CanvasCardActionTile, X: 0, Y: 0, W: 1, H: 1},
 			},
 			wantErr: true,
 		},
 		{
-			name: "action_tile 3x1 ok",
+			name: "action_tile 2x1 ok",
 			cards: []CanvasCard{
-				{ID: "c1", Type: CanvasCardActionTile, X: 0, Y: 0, W: 3, H: 1},
+				{ID: "c1", Type: CanvasCardActionTile, X: 0, Y: 0, W: 2, H: 1},
 			},
 			wantErr: false,
 		},
@@ -399,13 +399,13 @@ actions:
 		t.Fatalf("expected explicit empty net fields [] preserved in migration: %+v", dense.Cards[4])
 	}
 
-	// Verify 14 launcher actions split 12 + 2 across two 12x4 pages.
+	// Verify 14 launcher actions split 8 + 6 as independent 3x2 action_tile cards across two 12x4 pages.
 	l1, l2 := cfg.Pages[3], cfg.Pages[4]
-	if len(l1.Cards) != 1 || len(l1.Cards[0].ActionIDs) != 12 {
-		t.Fatalf("expected 12 actions on first launcher page, got %+v", l1)
+	if len(l1.Cards) != 8 || l1.Cards[0].Type != CanvasCardActionTile || l1.Cards[0].W != 3 || l1.Cards[0].H != 2 {
+		t.Fatalf("expected 8 independent 3x2 action_tile cards on first launcher page, got %+v", l1)
 	}
-	if len(l2.Cards) != 1 || len(l2.Cards[0].ActionIDs) != 2 {
-		t.Fatalf("expected 2 overflow actions on second launcher page, got %+v", l2)
+	if len(l2.Cards) != 6 || l2.Cards[0].Type != CanvasCardActionTile || l2.Cards[0].ActionID != "app-09" {
+		t.Fatalf("expected 6 overflow action_tile cards starting at app-09 on second launcher page, got %+v", l2)
 	}
 
 	// Backup file must NOT exist yet before user saves.
