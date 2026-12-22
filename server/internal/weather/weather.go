@@ -20,11 +20,13 @@ import (
 )
 
 const (
-	defaultForecastURL  = "https://api.open-meteo.com/v1/forecast"
-	defaultGeocodingURL = "https://geocoding-api.open-meteo.com/v1/search"
-	httpTimeout         = 8 * time.Second
-	maxResponseBytes    = 1 << 20 // 1 MiB
-	maxSearchResults    = 6
+	defaultForecastURL   = "https://api.open-meteo.com/v1/forecast"
+	defaultAirQualityURL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+	defaultGeocodingURL  = "https://geocoding-api.open-meteo.com/v1/search"
+	httpTimeout          = 8 * time.Second
+	aqiSubTimeout        = 4 * time.Second
+	maxResponseBytes     = 1 << 20 // 1 MiB
+	maxSearchResults     = 6
 )
 
 // ErrInvalidQuery indicates a missing or empty search query or coordinate payload.
@@ -40,27 +42,30 @@ type GeoResult struct {
 	Lon         float64 `json:"lon"`
 }
 
-// Client queries Open-Meteo's keyless forecast and geocoding endpoints on demand.
+// Client queries Open-Meteo's keyless forecast, air-quality, and geocoding endpoints on demand.
 type Client struct {
-	httpClient       *http.Client
-	forecastBaseURL  string
-	geocodingBaseURL string
-	nowFn            func() time.Time
+	httpClient        *http.Client
+	forecastBaseURL   string
+	airQualityBaseURL string
+	geocodingBaseURL  string
+	nowFn             func() time.Time
 }
 
 // NewClient creates a keyless Open-Meteo HTTP client with bounded timeouts.
 func NewClient() *Client {
 	return &Client{
-		httpClient:       &http.Client{Timeout: httpTimeout},
-		forecastBaseURL:  defaultForecastURL,
-		geocodingBaseURL: defaultGeocodingURL,
-		nowFn:            time.Now,
+		httpClient:        &http.Client{Timeout: httpTimeout},
+		forecastBaseURL:   defaultForecastURL,
+		airQualityBaseURL: defaultAirQualityURL,
+		geocodingBaseURL:  defaultGeocodingURL,
+		nowFn:             time.Now,
 	}
 }
 
 // NewClientWithBaseURLs creates a Client targeting custom base URLs (used in tests).
 func NewClientWithBaseURLs(forecastURL, geocodingURL string, httpClient *http.Client) *Client {
 	c := NewClient()
+	c.airQualityBaseURL = ""
 	if forecastURL != "" {
 		c.forecastBaseURL = forecastURL
 	}
@@ -73,17 +78,46 @@ func NewClientWithBaseURLs(forecastURL, geocodingURL string, httpClient *http.Cl
 	return c
 }
 
+// SetAirQualityBaseURL overrides the Open-Meteo air-quality endpoint URL (used in tests).
+func (c *Client) SetAirQualityBaseURL(u string) {
+	c.airQualityBaseURL = u
+}
+
 type openMeteoForecastResp struct {
 	Current struct {
+		Time                string  `json:"time"`
 		Temperature2m       float64 `json:"temperature_2m"`
 		ApparentTemperature float64 `json:"apparent_temperature"`
+		RelativeHumidity2m  float64 `json:"relative_humidity_2m"`
+		WindSpeed10m        float64 `json:"wind_speed_10m"`
+		UVIndex             float64 `json:"uv_index"`
 		IsDay               int     `json:"is_day"`
 		WeatherCode         int     `json:"weather_code"`
 	} `json:"current"`
+	Hourly struct {
+		Time                     []string  `json:"time"`
+		Temperature2m            []float64 `json:"temperature_2m"`
+		WeatherCode              []int     `json:"weather_code"`
+		PrecipitationProbability []int     `json:"precipitation_probability"`
+		IsDay                    []int     `json:"is_day"`
+	} `json:"hourly"`
 	Daily struct {
-		Temperature2mMax []float64 `json:"temperature_2m_max"`
-		Temperature2mMin []float64 `json:"temperature_2m_min"`
+		Time                        []string  `json:"time"`
+		Temperature2mMax            []float64 `json:"temperature_2m_max"`
+		Temperature2mMin            []float64 `json:"temperature_2m_min"`
+		WeatherCode                 []int     `json:"weather_code"`
+		PrecipitationProbabilityMax []int     `json:"precipitation_probability_max"`
+		Sunrise                     []string  `json:"sunrise"`
+		Sunset                      []string  `json:"sunset"`
 	} `json:"daily"`
+}
+
+type openMeteoAQIResp struct {
+	Current struct {
+		USAQI float64 `json:"us_aqi"`
+		PM25  float64 `json:"pm2_5"`
+		PM10  float64 `json:"pm10"`
+	} `json:"current"`
 }
 
 type openMeteoGeoResp struct {
@@ -115,10 +149,11 @@ func (c *Client) Fetch(ctx context.Context, lat, lon float64, unit, city string)
 	q := u.Query()
 	q.Set("latitude", strconv.FormatFloat(lat, 'f', 4, 64))
 	q.Set("longitude", strconv.FormatFloat(lon, 'f', 4, 64))
-	q.Set("current", "temperature_2m,apparent_temperature,is_day,weather_code")
-	q.Set("daily", "temperature_2m_max,temperature_2m_min")
+	q.Set("current", "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,uv_index,is_day,weather_code")
+	q.Set("hourly", "temperature_2m,weather_code,precipitation_probability,is_day")
+	q.Set("daily", "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset")
 	q.Set("timezone", "auto")
-	q.Set("forecast_days", "1")
+	q.Set("forecast_days", "4")
 	if normUnit == config.WeatherUnitF {
 		q.Set("temperature_unit", "fahrenheit")
 	}
@@ -158,7 +193,7 @@ func (c *Client) Fetch(ctx context.Context, lat, lon float64, unit, city string)
 
 	icon, cond := MapWMO(raw.Current.WeatherCode, raw.Current.IsDay != 0)
 	now := c.nowFn()
-	return &protocol.WeatherInfo{
+	info := &protocol.WeatherInfo{
 		Temp:      roundOneDecimal(raw.Current.Temperature2m),
 		Unit:      normUnit,
 		Code:      raw.Current.WeatherCode,
@@ -169,7 +204,171 @@ func (c *Client) Fetch(ctx context.Context, lat, lon float64, unit, city string)
 		FeelsLike: roundOneDecimal(raw.Current.ApparentTemperature),
 		City:      strings.TrimSpace(city),
 		FetchedAt: now.Unix(),
-	}, nil
+		Humidity:  int(math.Round(raw.Current.RelativeHumidity2m)),
+		WindSpeed: roundOneDecimal(raw.Current.WindSpeed10m),
+		UVIndex:   roundOneDecimal(raw.Current.UVIndex),
+	}
+	if len(raw.Daily.Sunrise) > 0 {
+		info.Sunrise = extractHHMM(raw.Daily.Sunrise[0])
+	}
+	if len(raw.Daily.Sunset) > 0 {
+		info.Sunset = extractHHMM(raw.Daily.Sunset[0])
+	}
+	info.Hourly = buildHourlyForecast(&raw)
+	info.Daily = buildDailyForecast(&raw)
+
+	if c.airQualityBaseURL != "" {
+		aqiCtx, cancel := context.WithTimeout(ctx, aqiSubTimeout)
+		if aqi, pm25, pm10, ok := c.fetchAirQuality(aqiCtx, lat, lon); ok {
+			info.AQI = aqi
+			info.AQILabel = MapUSAQI(aqi)
+			info.PM25 = roundOneDecimal(pm25)
+			info.PM10 = roundOneDecimal(pm10)
+		}
+		cancel()
+	}
+	return info, nil
+}
+
+func (c *Client) fetchAirQuality(ctx context.Context, lat, lon float64) (aqi int, pm25, pm10 float64, ok bool) {
+	u, err := url.Parse(c.airQualityBaseURL)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	q := u.Query()
+	q.Set("latitude", strconv.FormatFloat(lat, 'f', 4, 64))
+	q.Set("longitude", strconv.FormatFloat(lon, 'f', 4, 64))
+	q.Set("current", "us_aqi,pm2_5,pm10")
+	u.RawQuery = q.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, 0, 0, false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	var raw openMeteoAQIResp
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return 0, 0, 0, false
+	}
+	v := int(math.Round(raw.Current.USAQI))
+	if v <= 0 && raw.Current.PM25 <= 0 && raw.Current.PM10 <= 0 {
+		return 0, 0, 0, false
+	}
+	return max(v, 0), max(raw.Current.PM25, 0), max(raw.Current.PM10, 0), true
+}
+
+func extractHHMM(iso string) string {
+	idx := strings.IndexByte(iso, 'T')
+	if idx < 0 || idx+6 > len(iso) {
+		return ""
+	}
+	return iso[idx+1 : idx+6]
+}
+
+func buildHourlyForecast(raw *openMeteoForecastResp) []protocol.WeatherHour {
+	n := min(len(raw.Hourly.Time), len(raw.Hourly.Temperature2m))
+	if n == 0 {
+		return nil
+	}
+	curTime := raw.Current.Time
+	start := 0
+	if curTime != "" {
+		for i := range n {
+			if raw.Hourly.Time[i] >= curTime {
+				start = i
+				break
+			}
+		}
+	}
+	// Sample 6 upcoming slots at 2-hour intervals for a 10–12h outlook.
+	const maxSlots = 6
+	const step = 2
+	out := make([]protocol.WeatherHour, 0, maxSlots)
+	for i := start; i < n && len(out) < maxSlots; i += step {
+		code := 0
+		if i < len(raw.Hourly.WeatherCode) {
+			code = raw.Hourly.WeatherCode[i]
+		}
+		isDay := true
+		if i < len(raw.Hourly.IsDay) {
+			isDay = raw.Hourly.IsDay[i] != 0
+		}
+		pop := 0
+		if i < len(raw.Hourly.PrecipitationProbability) {
+			pop = max(raw.Hourly.PrecipitationProbability[i], 0)
+		}
+		icon, _ := MapWMO(code, isDay)
+		hh := extractHHMM(raw.Hourly.Time[i])
+		if hh == "" {
+			hh = raw.Hourly.Time[i]
+		}
+		out = append(out, protocol.WeatherHour{
+			Time: hh,
+			Temp: roundOneDecimal(raw.Hourly.Temperature2m[i]),
+			Icon: icon,
+			Pop:  pop,
+		})
+	}
+	return out
+}
+
+func buildDailyForecast(raw *openMeteoForecastResp) []protocol.WeatherDay {
+	n := min(len(raw.Daily.Time), min(len(raw.Daily.Temperature2mMax), len(raw.Daily.Temperature2mMin)))
+	if n == 0 {
+		return nil
+	}
+	if n > 4 {
+		n = 4
+	}
+	out := make([]protocol.WeatherDay, 0, n)
+	for i := range n {
+		code := 0
+		if i < len(raw.Daily.WeatherCode) {
+			code = raw.Daily.WeatherCode[i]
+		}
+		pop := 0
+		if i < len(raw.Daily.PrecipitationProbabilityMax) {
+			pop = max(raw.Daily.PrecipitationProbabilityMax[i], 0)
+		}
+		icon, _ := MapWMO(code, true)
+		out = append(out, protocol.WeatherDay{
+			Date: raw.Daily.Time[i],
+			Hi:   roundOneDecimal(raw.Daily.Temperature2mMax[i]),
+			Lo:   roundOneDecimal(raw.Daily.Temperature2mMin[i]),
+			Icon: icon,
+			Pop:  pop,
+		})
+	}
+	return out
+}
+
+// MapUSAQI maps a US EPA Air Quality Index score to a concise standard label.
+func MapUSAQI(aqi int) string {
+	switch {
+	case aqi <= 50:
+		return "Good"
+	case aqi <= 100:
+		return "Moderate"
+	case aqi <= 150:
+		return "Sensitive"
+	case aqi <= 200:
+		return "Unhealthy"
+	case aqi <= 300:
+		return "Very Unhealthy"
+	default:
+		return "Hazardous"
+	}
 }
 
 // SearchCity queries Open-Meteo Geocoding by city name (works even when weather.enabled is false).

@@ -45,7 +45,8 @@
             "feels_like": 24,
             "city": "Shanghai",
             "fetched_at": 1735000000
-          }
+          },
+          "weather_mode": "overview"
         },
         {
           "id": "home-push-live",
@@ -121,10 +122,10 @@
           "h": 2,
           "label": "GPU",
           "meta": "RTX 4070",
-          "badge": "66°C · 165W",
+          "badge": "6.0/12 GB",
           "value": "58",
           "unit": "%",
-          "sub": "6.0/12 GB",
+          "sub": "66°C · 165W",
           "progress": 0.58,
           "level": "ok",
           "color": "#A3E635",
@@ -137,13 +138,14 @@
           "w": 6,
           "h": 2,
           "label": "RAM & DISK",
-          "meta": "UP 14h 22m",
+          "meta": "32G · 3 Disks",
           "level": "ok",
           "color": "#A78BFA",
           "bars": [
             {
               "label": "RAM",
-              "value": "14.2/32G",
+              "tag": "17.8G Free",
+              "value": "14.2/32G · 44%",
               "progress": 0.44,
               "level": "ok",
               "color": "#A78BFA",
@@ -151,7 +153,8 @@
             },
             {
               "label": "VRAM",
-              "value": "6.0/12G",
+              "tag": "RTX 4070",
+              "value": "6.0/12G · 50%",
               "progress": 0.5,
               "level": "ok",
               "color": "#A3E635",
@@ -162,7 +165,7 @@
               "value": "68%",
               "progress": 0.68,
               "level": "ok",
-              "color": "#94A3B8",
+              "color": "#38BDF8",
               "group": "disk"
             },
             {
@@ -170,7 +173,7 @@
               "value": "25%",
               "progress": 0.25,
               "level": "ok",
-              "color": "#94A3B8",
+              "color": "#38BDF8",
               "group": "disk"
             },
             {
@@ -178,7 +181,7 @@
               "value": "42%",
               "progress": 0.42,
               "level": "ok",
-              "color": "#94A3B8",
+              "color": "#38BDF8",
               "group": "disk"
             }
           ]
@@ -243,10 +246,10 @@
       "kind": "sparkline",
       "label": "GPU",
       "meta": "RTX 4070",
-      "badge": "66°C · 165W",
+      "badge": "6.0/12 GB",
       "value": "58",
       "unit": "%",
-      "sub": "6.0/12 GB",
+      "sub": "66°C · 165W",
       "progress": 0.58,
       "level": "ok",
       "color": "#A3E635",
@@ -256,13 +259,14 @@
       "id": "monitor-storage",
       "kind": "storage_ram",
       "label": "RAM & DISK",
-      "meta": "UP 14h 22m",
+      "meta": "32G · 3 Disks",
       "level": "ok",
       "color": "#A78BFA",
       "bars": [
         {
           "label": "RAM",
-          "value": "14.2/32G",
+          "tag": "17.8G Free",
+          "value": "14.2/32G · 44%",
           "progress": 0.44,
           "level": "ok",
           "color": "#A78BFA",
@@ -270,7 +274,8 @@
         },
         {
           "label": "VRAM",
-          "value": "6.0/12G",
+          "tag": "RTX 4070",
+          "value": "6.0/12G · 50%",
           "progress": 0.5,
           "level": "ok",
           "color": "#A3E635",
@@ -281,7 +286,7 @@
           "value": "68%",
           "progress": 0.68,
           "level": "ok",
-          "color": "#94A3B8",
+          "color": "#38BDF8",
           "group": "disk"
         },
         {
@@ -289,7 +294,7 @@
           "value": "25%",
           "progress": 0.25,
           "level": "ok",
-          "color": "#94A3B8",
+          "color": "#38BDF8",
           "group": "disk"
         },
         {
@@ -297,7 +302,7 @@
           "value": "42%",
           "progress": 0.42,
           "level": "ok",
-          "color": "#94A3B8",
+          "color": "#38BDF8",
           "group": "disk"
         }
       ]

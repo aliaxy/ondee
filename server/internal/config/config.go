@@ -308,7 +308,7 @@ func Default() Config {
 		Thresholds: Thresholds{
 			CPU: Threshold{Warn: 75, Crit: 90},
 			GPU: Threshold{Warn: 75, Crit: 90},
-			RAM: Threshold{Warn: 80, Crit: 92},
+			RAM: Threshold{Warn: 90, Crit: 95},
 		},
 		Pages:   DefaultCanvasPages(),
 		Actions: []Action{},

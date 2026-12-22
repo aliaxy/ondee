@@ -325,8 +325,10 @@ func TestBuildFramePagesNetOrderAndSparklineHistory(t *testing.T) {
 	if pages2[0].Widgets[0].Badge != "58°C" || pages2[0].Widgets[0].Sub != "1350 RPM" {
 		t.Fatalf("expected CPU badge/sub respecting selected fields [temp, fan], got badge=%q sub=%q", pages2[0].Widgets[0].Badge, pages2[0].Widgets[0].Sub)
 	}
-	if pages2[0].Widgets[1].Value != "50" || pages2[0].Widgets[1].Unit != "%" || !strings.Contains(pages2[0].Widgets[1].Sub, "16.0G free") {
-		t.Fatalf("expected RAM pct primary + free sub, got %+v", pages2[0].Widgets[1])
+	if pages2[0].Widgets[1].Value != "50" || pages2[0].Widgets[1].Unit != "%" ||
+		!strings.Contains(pages2[0].Widgets[1].Badge, "16.0G Free") ||
+		!strings.Contains(pages2[0].Widgets[1].Meta, "16.0/32 GB") {
+		t.Fatalf("expected RAM pct primary + meta/badge, got %+v", pages2[0].Widgets[1])
 	}
 	if !strings.Contains(pages2[0].Widgets[2].AValue, "Mbps") || !strings.Contains(pages2[0].Widgets[2].BValue, "Mbps") {
 		t.Fatalf("expected Mbps net unit, got %+v", pages2[0].Widgets[2])

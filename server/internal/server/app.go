@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -412,6 +413,83 @@ func (a *App) updateConfigFromAdmin(next *config.Config) (config.Config, error) 
 	a.hub.UpdateConfig(&saved)
 	a.notifyAdminEvent()
 	return saved, nil
+}
+
+var errNoteCardNotFound = errors.New("note card not found")
+
+// toggleNoteChecklist flips one markdown checklist item (- [ ] / - [x]) on a configured note card,
+// persists config.yaml atomically, and pushes an updated frame to all connected clients.
+func (a *App) toggleNoteChecklist(cardID string, lineIndex int) (bool, string, error) {
+	if cardID == "" || lineIndex < 0 {
+		return false, "", errors.New("invalid card_id or line_index")
+	}
+	a.cfgMu.Lock()
+	next := a.cfg.Clone()
+	a.cfgMu.Unlock()
+
+	var target *config.CanvasCard
+	for pi := range next.Pages {
+		for ci := range next.Pages[pi].Cards {
+			c := &next.Pages[pi].Cards[ci]
+			if c.ID == cardID && c.Type == config.CanvasCardNote {
+				target = c
+				break
+			}
+		}
+		if target != nil {
+			break
+		}
+	}
+	if target == nil {
+		return false, "", errNoteCardNotFound
+	}
+
+	lines := strings.Split(target.Body, "\n")
+	if lineIndex >= len(lines) {
+		return false, "", errors.New("line_index out of range")
+	}
+	updatedLine, checked, ok := flipChecklistLine(lines[lineIndex])
+	if !ok {
+		return false, "", errors.New("line is not a checklist item")
+	}
+	lines[lineIndex] = updatedLine
+	target.Body = strings.Join(lines, "\n")
+
+	if err := config.SaveAtomic(a.configDir, &next); err != nil {
+		return false, "", err
+	}
+	saved := next.Clone()
+	a.watcher.SetLast(&saved)
+
+	a.cfgMu.Lock()
+	a.cfg = saved.Clone()
+	a.cfgMu.Unlock()
+
+	a.hub.UpdateConfig(&saved)
+	a.notifyAdminEvent()
+	return checked, target.Body, nil
+}
+
+func flipChecklistLine(line string) (updated string, checked, ok bool) {
+	trimmed := strings.TrimLeft(line, " \t")
+	indent := line[:len(line)-len(trimmed)]
+	if len(trimmed) < 5 {
+		return "", false, false
+	}
+	bullet := trimmed[0]
+	if (bullet != '-' && bullet != '*') || trimmed[1] != ' ' || trimmed[2] != '[' || trimmed[4] != ']' {
+		return "", false, false
+	}
+	mark := trimmed[3]
+	rest := trimmed[5:]
+	switch mark {
+	case ' ':
+		return indent + string(bullet) + " [x]" + rest, true, true
+	case 'x', 'X':
+		return indent + string(bullet) + " [ ]" + rest, false, true
+	default:
+		return "", false, false
+	}
 }
 
 // hydrateActionIcons extracts and caches icons for manually added or retargeted

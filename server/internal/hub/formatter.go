@@ -188,19 +188,28 @@ func buildCanvasCardWidget(
 			Sub:         cfg.HostName,
 			Color:       card.Color,
 			ShowSeconds: card.ShowSeconds,
+			ShowHostBar: card.ShowHostBar,
 			Borderless:  card.Borderless,
 		}
 		if card.ShowWeather && weather != nil {
 			cp := *weather
 			w.Weather = &cp
 		}
+		if card.ShowHostBar && snap != nil {
+			w.KVItems = buildClockHostBarItems(snap)
+		}
 		return w
 	case config.CanvasCardWeather:
+		mode := card.WeatherMode
+		if mode == "" {
+			mode = config.WeatherModeOverview
+		}
 		w := protocol.Widget{
-			ID:    card.ID,
-			Kind:  protocol.WidgetKindWeather,
-			Label: card.Title,
-			Color: card.Color,
+			ID:          card.ID,
+			Kind:        protocol.WidgetKindWeather,
+			Label:       card.Title,
+			Color:       card.Color,
+			WeatherMode: mode,
 		}
 		if weather != nil {
 			cp := *weather
@@ -244,37 +253,7 @@ func buildCanvasCardWidget(
 			Stats: tiles,
 		}
 	case config.CanvasCardHost:
-		aVal := "—"
-		if snap != nil && snap.UptimeSec != nil {
-			aVal = formatCompactUptime(*snap.UptimeSec)
-		}
-		bLabel := "RAM"
-		bVal := "—"
-		if snap != nil {
-			if snap.BatteryPct != nil {
-				bLabel = "BAT"
-				pct := math.Round(clampPercent(*snap.BatteryPct))
-				if snap.BatteryCharging != nil && *snap.BatteryCharging {
-					bVal = fmt.Sprintf("%.0f%% ⚡", pct)
-				} else {
-					bVal = fmt.Sprintf("%.0f%%", pct)
-				}
-			} else {
-				bVal = fmt.Sprintf("%.0f%%", math.Round(clampPercent(snap.RAMPercent)))
-			}
-		}
-		return protocol.Widget{
-			ID:     card.ID,
-			Kind:   protocol.WidgetKindHost,
-			Label:  slotLabel(card.Title, "HOST"),
-			Value:  cfg.HostName,
-			Sub:    strings.ToUpper(runtime.GOOS),
-			ALabel: "UP",
-			AValue: aVal,
-			BLabel: bLabel,
-			BValue: bVal,
-			Color:  card.Color,
-		}
+		return buildHostCardWidget(card, snap, cfg)
 	case config.CanvasCardVolume:
 		label := slotLabel(card.Title, "VOLUME")
 		if audio == nil || !audio.Available {
@@ -480,19 +459,23 @@ func buildQuadStatTile(metric string, snap *platform.Snapshot, th config.Thresho
 			return protocol.StatTile{Label: "CPU", Value: "—", Level: protocol.LevelOK, Color: colorCPU}
 		}
 		pct := math.Round(clampPercent(snap.CPUPercent))
-		return protocol.StatTile{Label: "CPU", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.CPU), Color: colorCPU}
+		p := pct / 100.0
+		return protocol.StatTile{Label: "CPU", Value: fmt.Sprintf("%.0f%%", pct), Progress: &p, Level: levelFor(pct, th.CPU), Color: colorCPU}
 	case config.MetricGPU:
 		if snap == nil || snap.GPUPercent == nil {
 			return protocol.StatTile{Label: "GPU", Value: "—", Level: protocol.LevelOK, Color: colorGPU}
 		}
 		pct := math.Round(clampPercent(*snap.GPUPercent))
-		return protocol.StatTile{Label: "GPU", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.GPU), Color: colorGPU}
+		p := pct / 100.0
+		return protocol.StatTile{Label: "GPU", Value: fmt.Sprintf("%.0f%%", pct), Progress: &p, Level: levelFor(pct, th.GPU), Color: colorGPU}
 	case config.MetricRAM:
 		if snap == nil {
 			return protocol.StatTile{Label: "RAM", Value: "—", Level: protocol.LevelOK, Color: colorRAM}
 		}
 		pct := math.Round(clampPercent(snap.RAMPercent))
-		return protocol.StatTile{Label: "RAM", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.RAM), Color: colorRAM}
+		p := pct / 100.0
+		sub := fmt.Sprintf("%.1f / %.0f GB", math.Round(snap.RAMUsedGB*10)/10, math.Round(snap.RAMTotalGB))
+		return protocol.StatTile{Label: "RAM", Value: fmt.Sprintf("%.0f%%", pct), Sub: sub, Progress: &p, Level: levelFor(pct, th.RAM), Color: colorRAM}
 	case config.MetricNet:
 		if snap == nil {
 			return protocol.StatTile{Label: "NET", Value: "—", Level: protocol.LevelOK, Color: colorNetUp}
@@ -809,32 +792,31 @@ func buildRAMWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 
 	val := fmt.Sprintf("%.1f", usedGB)
 	unit := "GB"
+	meta := fmt.Sprintf("%.0f%% · %.0f GB", ramPct, math.Round(totalGB))
 	if slot.Unit == "pct" {
 		val = fmt.Sprintf("%.0f", ramPct)
 		unit = "%"
+		meta = fmt.Sprintf("%.1f/%.0f GB", usedGB, math.Round(totalGB))
 	}
 
-	var parts []string
-	if hasField(slot.Fields, "used_total", []string{"used_total"}) {
-		parts = append(parts, fmt.Sprintf("%.1f/%.0f GB", usedGB, math.Round(totalGB)))
+	var badge string
+	if hasField(slot.Fields, "free", []string{"used_total", "free", "swap"}) {
+		badge = fmt.Sprintf("%.1fG Free", freeGB)
 	}
-	if hasField(slot.Fields, "free", []string{"used_total"}) {
-		parts = append(parts, fmt.Sprintf("%.1fG free", freeGB))
-	}
-	if hasField(slot.Fields, "pct", []string{"used_total"}) && slot.Unit != "pct" {
-		parts = append(parts, fmt.Sprintf("%.0f%%", ramPct))
-	}
-	if hasField(slot.Fields, "swap", []string{"used_total"}) && snap.SwapUsedGB != nil && snap.SwapTotalGB != nil && *snap.SwapTotalGB > 0 {
-		parts = append(parts, fmt.Sprintf("Swap %.1f/%.0fG", *snap.SwapUsedGB, math.Round(*snap.SwapTotalGB)))
+	var sub string
+	if hasField(slot.Fields, "swap", []string{"used_total", "free", "swap"}) && snap.SwapUsedGB != nil && snap.SwapTotalGB != nil && *snap.SwapTotalGB > 0 {
+		sub = fmt.Sprintf("Swap %.1f/%.0fG", *snap.SwapUsedGB, math.Round(*snap.SwapTotalGB))
 	}
 
 	w := protocol.Widget{
 		ID:       id,
 		Kind:     singleWidgetKind(slot.Style),
 		Label:    label,
+		Meta:     meta,
+		Badge:    badge,
 		Value:    val,
 		Unit:     unit,
-		Sub:      strings.Join(parts, " · "),
+		Sub:      sub,
 		Progress: &prog,
 		Level:    levelFor(ramPct, th),
 		Color:    resolvedColor(slot.Color, colorRAM),
@@ -860,12 +842,7 @@ func buildStorageRAMWidget(id string, slot *config.MonitorSlot, snap *platform.S
 	if snap == nil {
 		return unavailableWidget(id, label)
 	}
-	defs := []string{"uptime", "vram", "disks"}
-
-	var meta string
-	if hasField(slot.Fields, "uptime", defs) && snap.UptimeSec != nil {
-		meta = "UP " + formatCompactUptime(*snap.UptimeSec)
-	}
+	defs := []string{"vram", "disks"}
 
 	ramColor := slot.Color
 	if ramColor == "" {
@@ -875,42 +852,78 @@ func buildStorageRAMWidget(id string, slot *config.MonitorSlot, snap *platform.S
 	ramPct := math.Round(clampPercent(snap.RAMPercent))
 	usedGB := math.Round(snap.RAMUsedGB*10) / 10
 	totalGB := math.Round(snap.RAMTotalGB*10) / 10
+	freeGB := math.Round(max(snap.RAMTotalGB-snap.RAMUsedGB, 0)*10) / 10
+	disks := selectStorageDisks(snap)
+
+	var meta string
+	if snap.SwapUsedGB != nil && snap.SwapTotalGB != nil && *snap.SwapTotalGB > 0 {
+		meta = fmt.Sprintf("Swap %.1f/%.0fG", *snap.SwapUsedGB, math.Round(*snap.SwapTotalGB))
+	} else if len(disks) > 0 {
+		unit := "Disk"
+		if len(disks) > 1 {
+			unit = "Disks"
+		}
+		meta = fmt.Sprintf("%.0fG · %d %s", math.Round(totalGB), len(disks), unit)
+	}
+
 	bars := make([]protocol.CapacityBar, 0, 2+maxStorageDisk)
 	bars = append(bars, protocol.CapacityBar{
 		Label:    "RAM",
-		Value:    fmt.Sprintf("%.1f/%.0fG", usedGB, math.Round(totalGB)),
+		Tag:      fmt.Sprintf("%.1fG Free", freeGB),
+		Value:    fmt.Sprintf("%.1f/%.0fG · %.0f%%", usedGB, math.Round(totalGB), ramPct),
 		Progress: ramPct / 100.0,
 		Level:    levelFor(ramPct, th.RAM),
 		Color:    ramColor,
 		Group:    "mem",
 	})
 
-	if hasField(slot.Fields, "vram", defs) && snap.VRAMTotalGB != nil && *snap.VRAMTotalGB > 0 {
-		vramUsed := 0.0
-		if snap.VRAMUsedGB != nil {
-			vramUsed = max(*snap.VRAMUsedGB, 0)
+	if hasField(slot.Fields, "vram", defs) {
+		switch {
+		case snap.VRAMTotalGB != nil && *snap.VRAMTotalGB > 0:
+			vramUsed := 0.0
+			if snap.VRAMUsedGB != nil {
+				vramUsed = max(*snap.VRAMUsedGB, 0)
+			}
+			vramTotal := *snap.VRAMTotalGB
+			vramPct := math.Round(clampPercent(vramUsed * 100.0 / vramTotal))
+			bars = append(bars, protocol.CapacityBar{
+				Label:    "VRAM",
+				Tag:      snap.GPUModel,
+				Value:    fmt.Sprintf("%.1f/%.0fG · %.0f%%", math.Round(vramUsed*10)/10, math.Round(vramTotal), vramPct),
+				Progress: vramPct / 100.0,
+				Level:    levelFor(vramPct, th.GPU),
+				Color:    colorGPU,
+				Group:    "mem",
+			})
+		case snap.VRAMUsedGB != nil && *snap.VRAMUsedGB > 0:
+			vramUsed := max(*snap.VRAMUsedGB, 0)
+			denom := max(snap.RAMTotalGB, 8.0)
+			vramPct := math.Round(clampPercent(vramUsed * 100.0 / denom))
+			bars = append(bars, protocol.CapacityBar{
+				Label:    "VRAM",
+				Tag:      snap.GPUModel,
+				Value:    fmt.Sprintf("%.1f GB", math.Round(vramUsed*10)/10),
+				Progress: vramPct / 100.0,
+				Level:    protocol.LevelOK,
+				Color:    colorGPU,
+				Group:    "mem",
+			})
 		}
-		vramTotal := *snap.VRAMTotalGB
-		vramPct := math.Round(clampPercent(vramUsed * 100.0 / vramTotal))
-		bars = append(bars, protocol.CapacityBar{
-			Label:    "VRAM",
-			Value:    fmt.Sprintf("%.1f/%.0fG", math.Round(vramUsed*10)/10, math.Round(vramTotal)),
-			Progress: vramPct / 100.0,
-			Level:    levelFor(vramPct, th.GPU),
-			Color:    colorGPU,
-			Group:    "mem",
-		})
 	}
 
 	if hasField(slot.Fields, "disks", defs) {
-		for _, v := range selectStorageDisks(snap) {
+		for _, v := range disks {
 			pct := math.Round(clampPercent(v.Percent))
+			val := fmt.Sprintf("%.0f%%", pct)
+			if len(disks) == 1 && v.TotalGB > 0 {
+				val = fmt.Sprintf("%.0f/%.0fG · %.0f%%", math.Round(v.UsedGB), math.Round(v.TotalGB), pct)
+			}
 			bars = append(bars, protocol.CapacityBar{
 				Label:    compactDiskLabel(&v),
-				Value:    fmt.Sprintf("%.0f%%", pct),
+				Value:    val,
 				Progress: pct / 100.0,
 				Level:    levelFor(pct, th.RAM),
-				Color:    colorDisk,
+				Color:    colorNetUp,
 				Group:    "disk",
 			})
 		}
@@ -1332,6 +1345,9 @@ func formatCPUBadge(snap *platform.Snapshot, fields []string) string {
 	if hasField(fields, "power", defs) && snap.CPUPowerW != nil && *snap.CPUPowerW > 0 {
 		parts = append(parts, fmt.Sprintf("%.0fW", math.Round(*snap.CPUPowerW)))
 	}
+	if len(parts) == 0 && snap.CPUCores > 0 {
+		return fmt.Sprintf("%d Cores", snap.CPUCores)
+	}
 	return strings.Join(parts, " · ")
 }
 
@@ -1344,11 +1360,22 @@ func formatCPUSub(snap *platform.Snapshot, fields []string) string {
 	if hasField(fields, "fan", defs) && snap.FanRPM != nil && *snap.FanRPM > 0 {
 		parts = append(parts, fmt.Sprintf("%.0f RPM", math.Round(*snap.FanRPM)))
 	}
+	if len(parts) == 0 && snap.Load1 != nil {
+		return fmt.Sprintf("Load %.2f", *snap.Load1)
+	}
 	return strings.Join(parts, " · ")
 }
 
 func formatGPUBadge(snap *platform.Snapshot, fields []string) string {
 	defs := []string{"temp", "vram", "power"}
+	if hasField(fields, "vram", defs) {
+		switch {
+		case snap.VRAMUsedGB != nil && snap.VRAMTotalGB != nil && *snap.VRAMTotalGB > 0:
+			return fmt.Sprintf("%.1f/%.0f GB", *snap.VRAMUsedGB, math.Round(*snap.VRAMTotalGB))
+		case snap.VRAMUsedGB != nil && *snap.VRAMUsedGB > 0:
+			return fmt.Sprintf("%.1f GB VRAM", *snap.VRAMUsedGB)
+		}
+	}
 	var parts []string
 	if hasField(fields, "temp", defs) && snap.GPUTempC != nil {
 		parts = append(parts, fmt.Sprintf("%.0f°C", math.Round(*snap.GPUTempC)))
@@ -1362,12 +1389,13 @@ func formatGPUBadge(snap *platform.Snapshot, fields []string) string {
 func formatGPUSub(snap *platform.Snapshot, fields []string) string {
 	defs := []string{"temp", "vram", "power"}
 	var parts []string
-	if hasField(fields, "vram", defs) {
-		switch {
-		case snap.VRAMUsedGB != nil && snap.VRAMTotalGB != nil && *snap.VRAMTotalGB > 0:
-			parts = append(parts, fmt.Sprintf("%.1f/%.0f GB", *snap.VRAMUsedGB, math.Round(*snap.VRAMTotalGB)))
-		case snap.VRAMUsedGB != nil && *snap.VRAMUsedGB > 0:
-			parts = append(parts, fmt.Sprintf("%.1f GB", *snap.VRAMUsedGB))
+	hasVRAMInBadge := hasField(fields, "vram", defs) && snap.VRAMUsedGB != nil && *snap.VRAMUsedGB > 0
+	if hasVRAMInBadge {
+		if hasField(fields, "temp", defs) && snap.GPUTempC != nil {
+			parts = append(parts, fmt.Sprintf("%.0f°C", math.Round(*snap.GPUTempC)))
+		}
+		if hasField(fields, "power", defs) && snap.GPUPowerW != nil && *snap.GPUPowerW > 0 {
+			parts = append(parts, fmt.Sprintf("%.0fW", math.Round(*snap.GPUPowerW)))
 		}
 	}
 	if hasField(fields, "clock", defs) && snap.GPUClockMHz != nil && *snap.GPUClockMHz > 0 {
@@ -1377,6 +1405,167 @@ func formatGPUSub(snap *platform.Snapshot, fields []string) string {
 		parts = append(parts, fmt.Sprintf("Fan %.0f%%", math.Round(*snap.GPUFanPct)))
 	}
 	return strings.Join(parts, " · ")
+}
+
+func buildClockHostBarItems(snap *platform.Snapshot) []protocol.KVItem {
+	items := make([]protocol.KVItem, 0, 4)
+	if snap.UptimeSec != nil {
+		items = append(items, protocol.KVItem{Key: "UP", Value: formatCompactUptime(*snap.UptimeSec)})
+	}
+	if snap.BatteryPct != nil {
+		pct := math.Round(clampPercent(*snap.BatteryPct))
+		val := fmt.Sprintf("%.0f%%", pct)
+		if snap.BatteryCharging != nil && *snap.BatteryCharging {
+			val += "⚡"
+		}
+		items = append(items, protocol.KVItem{Key: "BAT", Value: val, Color: colorCPU})
+	}
+	items = append(items,
+		protocol.KVItem{Key: "CPU", Value: fmt.Sprintf("%.0f%%", math.Round(clampPercent(snap.CPUPercent))), Color: colorCPU},
+		protocol.KVItem{Key: "RAM", Value: fmt.Sprintf("%.0f%%", math.Round(clampPercent(snap.RAMPercent))), Color: colorRAM},
+	)
+	return items
+}
+
+func buildHostCardWidget(card *config.CanvasCard, snap *platform.Snapshot, cfg *config.Config) protocol.Widget {
+	aVal := "—"
+	if snap != nil && snap.UptimeSec != nil {
+		aVal = formatCompactUptime(*snap.UptimeSec)
+	}
+	bLabel := "RAM"
+	bVal := "—"
+	var batBadge string
+	if snap != nil {
+		if snap.BatteryPct != nil {
+			bLabel = "BAT"
+			pct := math.Round(clampPercent(*snap.BatteryPct))
+			if snap.BatteryCharging != nil && *snap.BatteryCharging {
+				bVal = fmt.Sprintf("%.0f%% ⚡", pct)
+				batBadge = fmt.Sprintf("⚡ %.0f%%", pct)
+			} else {
+				bVal = fmt.Sprintf("%.0f%%", pct)
+				batBadge = fmt.Sprintf("%.0f%%", pct)
+			}
+		} else {
+			bVal = fmt.Sprintf("%.0f%%", math.Round(clampPercent(snap.RAMPercent)))
+		}
+	}
+	osSub := strings.ToUpper(runtime.GOOS) + " · " + runtime.GOARCH
+	if snap != nil && snap.OSVersion != "" {
+		osSub = snap.OSVersion
+	}
+
+	fields := card.HostFields
+	if len(fields) == 0 {
+		fields = config.DefaultHostFields()
+	}
+	kvItems := make([]protocol.KVItem, 0, len(fields))
+	for _, f := range fields {
+		if item, ok := formatHostField(f, snap); ok {
+			kvItems = append(kvItems, item)
+		}
+	}
+	return protocol.Widget{
+		ID:      card.ID,
+		Kind:    protocol.WidgetKindHost,
+		Label:   slotLabel(card.Title, "HOST"),
+		Value:   cfg.HostName,
+		Sub:     osSub,
+		Badge:   batBadge,
+		ALabel:  "UP",
+		AValue:  aVal,
+		BLabel:  bLabel,
+		BValue:  bVal,
+		KVItems: kvItems,
+		Color:   card.Color,
+	}
+}
+
+func formatHostField(key string, snap *platform.Snapshot) (protocol.KVItem, bool) {
+	if snap == nil {
+		return protocol.KVItem{Key: strings.ToUpper(key), Value: "—"}, true
+	}
+	switch key {
+	case "os":
+		v := snap.OSVersion
+		if v == "" {
+			v = runtime.GOOS + " · " + runtime.GOARCH
+		}
+		return protocol.KVItem{Key: "OS", Value: v, Color: colorNetUp}, true
+	case "kernel":
+		if snap.KernelVersion == "" {
+			return protocol.KVItem{}, false
+		}
+		return protocol.KVItem{Key: "KERN", Value: snap.KernelVersion, Color: colorNetUp}, true
+	case "cpu":
+		v := snap.CPUModel
+		if v == "" {
+			v = fmt.Sprintf("%.0f%%", math.Round(clampPercent(snap.CPUPercent)))
+		} else if snap.CPUCores > 0 {
+			v = fmt.Sprintf("%s (%dC)", v, snap.CPUCores)
+		}
+		return protocol.KVItem{Key: "CPU", Value: v, Color: colorCPU}, true
+	case "gpu":
+		if snap.GPUModel == "" {
+			return protocol.KVItem{}, false
+		}
+		return protocol.KVItem{Key: "GPU", Value: snap.GPUModel, Color: colorGPU}, true
+	case "mem":
+		v := fmt.Sprintf("%.1f / %.0f GB", math.Round(snap.RAMUsedGB*10)/10, math.Round(snap.RAMTotalGB))
+		return protocol.KVItem{Key: "MEM", Value: v, Color: colorRAM}, true
+	case "disk":
+		if snap.DiskTotalGB == nil || *snap.DiskTotalGB <= 0 {
+			return protocol.KVItem{}, false
+		}
+		used := 0.0
+		if snap.DiskUsedGB != nil {
+			used = *snap.DiskUsedGB
+		}
+		v := fmt.Sprintf("%.0f / %.0f GB", math.Round(used), math.Round(*snap.DiskTotalGB))
+		return protocol.KVItem{Key: "DISK", Value: v, Color: colorDisk}, true
+	case "swap":
+		if snap.SwapTotalGB == nil || *snap.SwapTotalGB <= 0 {
+			return protocol.KVItem{}, false
+		}
+		used := 0.0
+		if snap.SwapUsedGB != nil {
+			used = *snap.SwapUsedGB
+		}
+		v := fmt.Sprintf("%.1f / %.0f GB", math.Round(used*10)/10, math.Round(*snap.SwapTotalGB))
+		return protocol.KVItem{Key: "SWAP", Value: v, Color: colorNetDown}, true
+	case "ip":
+		if snap.LocalIP == "" {
+			return protocol.KVItem{}, false
+		}
+		return protocol.KVItem{Key: "IP", Value: snap.LocalIP, Color: colorNetUp}, true
+	case "uptime":
+		if snap.UptimeSec == nil {
+			return protocol.KVItem{}, false
+		}
+		return protocol.KVItem{Key: "UP", Value: formatCompactUptime(*snap.UptimeSec), Color: colorNetUp}, true
+	case "battery":
+		if snap.BatteryPct == nil {
+			return protocol.KVItem{}, false
+		}
+		pct := math.Round(clampPercent(*snap.BatteryPct))
+		v := fmt.Sprintf("%.0f%%", pct)
+		if snap.BatteryCharging != nil && *snap.BatteryCharging {
+			v += " ⚡"
+		}
+		return protocol.KVItem{Key: "BAT", Value: v, Color: colorCPU}, true
+	case "load":
+		if snap.Load1 != nil {
+			return protocol.KVItem{Key: "LOAD", Value: fmt.Sprintf("%.2f", *snap.Load1), Color: colorCPU}, true
+		}
+		return protocol.KVItem{Key: "CPU", Value: fmt.Sprintf("%.0f%%", math.Round(clampPercent(snap.CPUPercent))), Color: colorCPU}, true
+	case "resolution":
+		if snap.Resolution == "" {
+			return protocol.KVItem{}, false
+		}
+		return protocol.KVItem{Key: "RES", Value: snap.Resolution, Color: colorNetUp}, true
+	default:
+		return protocol.KVItem{}, false
+	}
 }
 
 func resolvedColor(custom, fallback string) string {

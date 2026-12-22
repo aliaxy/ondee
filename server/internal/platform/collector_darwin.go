@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -120,6 +121,11 @@ type darwinCollector struct {
 	mu            sync.Mutex
 	cpuModel      string
 	gpuModel      string
+	osVersion     string
+	kernelVersion string
+	resolution    string
+	localIP       string
+	localIPAt     time.Time
 	hasCPU        bool
 	prevCPU       [4]uint32
 	hasNet        bool
@@ -168,9 +174,55 @@ func newDarwinCollector(logger *slog.Logger) (*darwinCollector, error) {
 	if brand, err := unix.Sysctl("machdep.cpu.brand_string"); err == nil {
 		c.cpuModel = SimplifyHardwareModel(brand)
 	}
+	if ver, err := unix.Sysctl("kern.osproductversion"); err == nil && strings.TrimSpace(ver) != "" {
+		c.osVersion = "macOS " + strings.TrimSpace(ver) + " · " + runtime.GOARCH
+	} else {
+		c.osVersion = "macOS · " + runtime.GOARCH
+	}
+	if rel, err := unix.Sysctl("kern.osrelease"); err == nil && strings.TrimSpace(rel) != "" {
+		c.kernelVersion = "Darwin " + strings.TrimSpace(rel)
+	}
+	c.resolution = readDarwinDisplayResolution()
 
 	c.initIOKit()
 	return c, nil
+}
+
+func readDarwinDisplayResolution() string {
+	cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return ""
+	}
+	var (
+		mainDisplay func() uint32
+		pixelsWide  func(uint32) uintptr
+		pixelsHigh  func(uint32) uintptr
+	)
+	purego.RegisterLibFunc(&mainDisplay, cg, "CGMainDisplayID")
+	purego.RegisterLibFunc(&pixelsWide, cg, "CGDisplayPixelsWide")
+	purego.RegisterLibFunc(&pixelsHigh, cg, "CGDisplayPixelsHigh")
+	id := mainDisplay()
+	if id == 0 {
+		return ""
+	}
+	w, h := pixelsWide(id), pixelsHigh(id)
+	if w == 0 || h == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%dx%d", w, h)
+}
+
+func readDarwinLoad1() (float64, bool) {
+	raw, err := unix.SysctlRaw("vm.loadavg")
+	if err != nil || len(raw) < 24 {
+		return 0, false
+	}
+	fscale := binary.LittleEndian.Uint64(raw[16:24])
+	if fscale == 0 {
+		return 0, false
+	}
+	ld0 := binary.LittleEndian.Uint32(raw[0:4])
+	return float64(ld0) / float64(fscale), true
 }
 
 func (c *darwinCollector) initIOKit() {
@@ -288,6 +340,18 @@ func (c *darwinCollector) Collect(ctx context.Context) (Snapshot, error) {
 
 	var snap Snapshot
 	snap.CPUModel = c.cpuModel
+	snap.CPUCores = runtime.NumCPU()
+	snap.OSVersion = c.osVersion
+	snap.KernelVersion = c.kernelVersion
+	snap.Resolution = c.resolution
+	if c.localIP == "" || time.Since(c.localIPAt) >= diskSpaceCacheTTL {
+		c.localIP = PrimaryLANIP()
+		c.localIPAt = time.Now()
+	}
+	snap.LocalIP = c.localIP
+	if ld, ok := readDarwinLoad1(); ok {
+		snap.Load1 = &ld
+	}
 
 	cpuPct, err := c.readCPULocked()
 	if err != nil {

@@ -28,6 +28,7 @@ func (a *App) clientHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/media/art/{file}", a.requireBearer(a.handleClientMediaArtGet))
 	mux.HandleFunc("POST /api/v1/notifications/read", a.requireBearer(a.handleClientNotificationsRead))
 	mux.HandleFunc("POST /api/v1/notifications/clear", a.requireBearer(a.handleClientNotificationsClear))
+	mux.HandleFunc("POST /api/v1/notes/toggle", a.requireBearer(a.handleClientNoteToggle))
 	mux.HandleFunc("GET /api/v1/icons/{file}", a.requireBearer(a.handleIconGet))
 	mux.HandleFunc("GET /api/v1/photos/{file}", a.requireBearer(a.handlePhotoGet))
 	return mux
@@ -168,6 +169,28 @@ func (a *App) handleClientNotificationsClear(w http.ResponseWriter, r *http.Requ
 		"ok":           true,
 		"changed":      changed,
 		"unread_count": a.notifyStore.UnreadCount(),
+	})
+}
+
+func (a *App) handleClientNoteToggle(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
+	var req protocol.NoteToggleRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, protocol.NoteToggleResponse{OK: false, Error: err.Error()})
+		return
+	}
+	checked, body, err := a.toggleNoteChecklist(strings.TrimSpace(req.CardID), req.LineIndex)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, errNoteCardNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, protocol.NoteToggleResponse{OK: false, Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, protocol.NoteToggleResponse{
+		OK:      true,
+		Checked: checked,
+		Body:    body,
 	})
 }
 

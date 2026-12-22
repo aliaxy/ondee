@@ -237,6 +237,20 @@ type NotificationClearRequest struct {
 	ID string `json:"id,omitempty"`
 }
 
+// NoteToggleRequest toggles one markdown checklist line (- [ ] / - [x]) on a note card.
+type NoteToggleRequest struct {
+	CardID    string `json:"card_id"`
+	LineIndex int    `json:"line_index"`
+}
+
+// NoteToggleResponse reports the updated checklist state after a note toggle.
+type NoteToggleResponse struct {
+	OK      bool   `json:"ok"`
+	Checked bool   `json:"checked"`
+	Body    string `json:"body,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
 // ClientMessage represents inbound WebSocket messages from an Android client.
 type ClientMessage struct {
 	Type   string `json:"type"`
@@ -286,18 +300,46 @@ type StandbySettings struct {
 	Night NightSchedule `json:"night"`
 }
 
+// WeatherHour summarizes one upcoming hourly forecast entry.
+type WeatherHour struct {
+	Time string  `json:"time"`
+	Temp float64 `json:"temp"`
+	Icon string  `json:"icon"`
+	Pop  int     `json:"pop,omitempty"`
+}
+
+// WeatherDay summarizes one upcoming daily forecast entry.
+type WeatherDay struct {
+	Date string  `json:"date"`
+	Hi   float64 `json:"hi"`
+	Lo   float64 `json:"lo"`
+	Icon string  `json:"icon"`
+	Pop  int     `json:"pop,omitempty"`
+}
+
 // WeatherInfo holds one fetched weather snapshot pushed to clients and cached per host_id.
 type WeatherInfo struct {
-	Temp      float64 `json:"temp"`
-	Unit      string  `json:"unit"`
-	Code      int     `json:"code"`
-	Icon      string  `json:"icon"`
-	Condition string  `json:"condition"`
-	Hi        float64 `json:"hi"`
-	Lo        float64 `json:"lo"`
-	FeelsLike float64 `json:"feels_like"`
-	City      string  `json:"city,omitempty"`
-	FetchedAt int64   `json:"fetched_at"`
+	Temp      float64       `json:"temp"`
+	Unit      string        `json:"unit"`
+	Code      int           `json:"code"`
+	Icon      string        `json:"icon"`
+	Condition string        `json:"condition"`
+	Hi        float64       `json:"hi"`
+	Lo        float64       `json:"lo"`
+	FeelsLike float64       `json:"feels_like"`
+	City      string        `json:"city,omitempty"`
+	FetchedAt int64         `json:"fetched_at"`
+	Humidity  int           `json:"humidity,omitempty"`
+	WindSpeed float64       `json:"wind_speed,omitempty"`
+	UVIndex   float64       `json:"uv_index,omitempty"`
+	Sunrise   string        `json:"sunrise,omitempty"`
+	Sunset    string        `json:"sunset,omitempty"`
+	AQI       int           `json:"aqi,omitempty"`
+	AQILabel  string        `json:"aqi_label,omitempty"`
+	PM25      float64       `json:"pm25,omitempty"`
+	PM10      float64       `json:"pm10,omitempty"`
+	Hourly    []WeatherHour `json:"hourly,omitempty"`
+	Daily     []WeatherDay  `json:"daily,omitempty"`
 }
 
 // WeatherMessage delivers updated host weather over WebSocket without requiring telemetry frames.
@@ -306,9 +348,17 @@ type WeatherMessage struct {
 	Weather *WeatherInfo `json:"weather,omitempty"`
 }
 
+// KVItem represents one compact key-value row (Fastfetch host cards and optional clock status bar).
+type KVItem struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	Color string `json:"color,omitempty"`
+}
+
 // CapacityBar represents one horizontal capacity bar inside a storage_ram composite widget.
 type CapacityBar struct {
 	Label    string  `json:"label"`
+	Tag      string  `json:"tag,omitempty"`
 	Value    string  `json:"value"`
 	Progress float64 `json:"progress"`
 	Level    string  `json:"level,omitempty"`
@@ -338,10 +388,12 @@ type MonitorPageFrame struct {
 
 // StatTile represents one compact metric cell inside a stats_quad widget.
 type StatTile struct {
-	Label string `json:"label"`
-	Value string `json:"value"`
-	Level string `json:"level,omitempty"`
-	Color string `json:"color,omitempty"`
+	Label    string   `json:"label"`
+	Value    string   `json:"value"`
+	Sub      string   `json:"sub,omitempty"`
+	Progress *float64 `json:"progress,omitempty"`
+	Level    string   `json:"level,omitempty"`
+	Color    string   `json:"color,omitempty"`
 }
 
 // FrameMessage carries a diff-checked telemetry and custom widget snapshot.
@@ -383,8 +435,10 @@ type Widget struct {
 	Items         []LayoutAction     `json:"items,omitempty"`
 	Density       string             `json:"density,omitempty"`
 	Stats         []StatTile         `json:"stats,omitempty"`
+	KVItems       []KVItem           `json:"kv_items,omitempty"`
 	Bars          []CapacityBar      `json:"bars,omitempty"`
 	Weather       *WeatherInfo       `json:"weather,omitempty"`
+	WeatherMode   string             `json:"weather_mode,omitempty"`
 	Media         *MediaInfo         `json:"media,omitempty"`
 	Pomodoro      *PomodoroInfo      `json:"pomodoro,omitempty"`
 	Photo         *PhotoInfo         `json:"photo,omitempty"`
@@ -393,6 +447,7 @@ type Widget struct {
 	Series        []int              `json:"series,omitempty"`
 	SeriesB       []int              `json:"series_b,omitempty"`
 	ShowSeconds   bool               `json:"show_seconds,omitempty"`
+	ShowHostBar   bool               `json:"show_host_bar,omitempty"`
 	Muted         bool               `json:"muted,omitempty"`
 	Available     *bool              `json:"available,omitempty"`
 }

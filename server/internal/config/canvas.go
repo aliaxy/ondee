@@ -41,6 +41,11 @@ const (
 	PhotoFitCover   = "cover"
 	PhotoFitContain = "contain"
 
+	WeatherModeOverview = "overview"
+	WeatherModeForecast = "forecast"
+	WeatherModeAQI      = "aqi"
+	WeatherModeSunMoon  = "sun_moon"
+
 	DefaultPomodoroFocusMin = 25
 	DefaultPomodoroBreakMin = 5
 	DefaultPhotoIntervalSec = 15
@@ -74,6 +79,9 @@ type CanvasCard struct {
 	ShowSeconds bool     `yaml:"show_seconds,omitempty" json:"show_seconds,omitempty"`
 	Borderless  bool     `yaml:"borderless,omitempty" json:"borderless,omitempty"`
 	ShowWeather bool     `yaml:"show_weather,omitempty" json:"show_weather,omitempty"`
+	ShowHostBar bool     `yaml:"show_host_bar,omitempty" json:"show_host_bar,omitempty"`
+	WeatherMode string   `yaml:"weather_mode,omitempty" json:"weather_mode,omitempty"`
+	HostFields  []string `yaml:"host_fields,omitempty" json:"host_fields,omitempty"`
 	PushID      string   `yaml:"push_id,omitempty" json:"push_id,omitempty"`
 	Metric      string   `yaml:"metric,omitempty" json:"metric,omitempty"`
 	Style       string   `yaml:"style,omitempty" json:"style,omitempty"`
@@ -193,6 +201,10 @@ func (p *CanvasPage) NeedsTelemetry() bool {
 		switch p.Cards[i].Type {
 		case CanvasCardMetric, CanvasCardStatsQuad, CanvasCardHost:
 			return true
+		case CanvasCardClock:
+			if p.Cards[i].ShowHostBar {
+				return true
+			}
 		}
 	}
 	return false
@@ -848,6 +860,7 @@ func cloneCanvasPages(src []CanvasPage) []CanvasPage {
 				card.Fields = slices.Clone(card.Fields)
 				card.Metrics = slices.Clone(card.Metrics)
 				card.ActionIDs = slices.Clone(card.ActionIDs)
+				card.HostFields = slices.Clone(card.HostFields)
 				if card.ShowArt != nil {
 					v := *card.ShowArt
 					card.ShowArt = &v
@@ -1007,6 +1020,24 @@ func normalizeCanvasCard(card *CanvasCard, pageID string, idx int) {
 		card.Fields = nil
 		card.Unit = ""
 		card.Metrics = nil
+	case CanvasCardWeather:
+		switch strings.TrimSpace(card.WeatherMode) {
+		case WeatherModeOverview, WeatherModeForecast, WeatherModeAQI, WeatherModeSunMoon:
+			card.WeatherMode = strings.TrimSpace(card.WeatherMode)
+		default:
+			card.WeatherMode = WeatherModeOverview
+		}
+	case CanvasCardHost:
+		if len(card.HostFields) > 0 {
+			cleaned := make([]string, 0, len(card.HostFields))
+			for _, f := range card.HostFields {
+				k := strings.ToLower(strings.TrimSpace(f))
+				if isValidHostField(k) && !slices.Contains(cleaned, k) {
+					cleaned = append(cleaned, k)
+				}
+			}
+			card.HostFields = cleaned
+		}
 	case CanvasCardPomodoro:
 		if card.FocusMin <= 0 {
 			card.FocusMin = DefaultPomodoroFocusMin
@@ -1193,6 +1224,18 @@ func validateCanvasCardPayload(pageIdx, cardIdx int, c *CanvasCard) error {
 				return fmt.Errorf("%w: pages[%d].cards[%d] (%s) unknown system action %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.ActionID)
 			}
 		}
+	case CanvasCardWeather:
+		switch c.WeatherMode {
+		case "", WeatherModeOverview, WeatherModeForecast, WeatherModeAQI, WeatherModeSunMoon:
+		default:
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid weather_mode %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.WeatherMode)
+		}
+	case CanvasCardHost:
+		for _, f := range c.HostFields {
+			if !isValidHostField(f) {
+				return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid host field %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, f)
+			}
+		}
 	case CanvasCardPomodoro:
 		if c.FocusMin < 1 || c.FocusMin > 180 {
 			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) focus_min must be 1..180", ErrInvalidConfig, pageIdx, cardIdx, c.ID)
@@ -1226,6 +1269,20 @@ func validateCanvasCardPayload(pageIdx, cardIdx int, c *CanvasCard) error {
 		}
 	}
 	return nil
+}
+
+func isValidHostField(key string) bool {
+	switch key {
+	case "os", "kernel", "cpu", "gpu", "mem", "disk", "swap", "ip", "uptime", "battery", "load", "resolution":
+		return true
+	default:
+		return false
+	}
+}
+
+// DefaultHostFields returns the default Fastfetch-style fields shown on a host card.
+func DefaultHostFields() []string {
+	return []string{"cpu", "mem", "gpu", "disk", "ip", "uptime"}
 }
 
 func isValidCanvasCardType(kind string) bool {

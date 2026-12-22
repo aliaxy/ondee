@@ -65,6 +65,12 @@ type NetInterface struct {
 type Snapshot struct {
 	CPUModel         string         `json:"cpu_model,omitempty"`
 	GPUModel         string         `json:"gpu_model,omitempty"`
+	CPUCores         int            `json:"cpu_cores,omitempty"`
+	Load1            *float64       `json:"load_1,omitempty"`
+	OSVersion        string         `json:"os_version,omitempty"`
+	KernelVersion    string         `json:"kernel_version,omitempty"`
+	Resolution       string         `json:"resolution,omitempty"`
+	LocalIP          string         `json:"local_ip,omitempty"`
 	CPUPercent       float64        `json:"cpu_percent"`
 	CPUTempC         *float64       `json:"cpu_temp_c,omitempty"`
 	CPUClockMHz      *float64       `json:"cpu_clock_mhz,omitempty"`

@@ -755,3 +755,84 @@ func TestNotificationCenterAPIAndClientReadClear(t *testing.T) {
 		t.Fatalf("expected empty notifications after clear, got %+v", items)
 	}
 }
+
+func TestNoteChecklistToggleEndpoint(t *testing.T) {
+	cfgDir := t.TempDir()
+	icons, err := platform.NewIconCache(filepath.Join(cfgDir, "icons"))
+	if err != nil {
+		t.Fatalf("NewIconCache: %v", err)
+	}
+	app, err := New(Options{
+		ConfigDir: cfgDir,
+		Platform: &platform.Provider{
+			Collector: stubTestCollector{},
+			Launcher:  &stubTestLauncher{},
+			System:    &stubTestSystem{vol: 50},
+			Autostart: &stubTestAutostart{},
+			Icons:     icons,
+		},
+		ConfigPatch: func(c *config.Config) {
+			c.AdminAddr = "127.0.0.1:0"
+			c.TLSAddr = "127.0.0.1:0"
+			c.UDPPort = 0
+			c.PingTarget = "off"
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := app.Start(context.Background(), true); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer app.Close()
+
+	const rawTok = "tok-note-toggle"
+	if err := app.state.UpsertDevice("dev-note", "LX04", rawTok, time.Now()); err != nil {
+		t.Fatalf("UpsertDevice: %v", err)
+	}
+
+	cfg := app.getConfig()
+	cfg.Pages = []config.CanvasPage{{
+		ID:    "desk",
+		Title: "Desk",
+		Cols:  12,
+		Rows:  4,
+		Cards: []config.CanvasCard{{
+			ID:    "note-1",
+			Type:  config.CanvasCardNote,
+			X:     0,
+			Y:     0,
+			W:     6,
+			H:     2,
+			Title: "TODO",
+			Body:  "- [ ] Ship v0.6.0\n- [x] Fix icons",
+		}},
+	}}
+	if _, err := app.updateConfigFromAdmin(&cfg); err != nil {
+		t.Fatalf("updateConfigFromAdmin: %v", err)
+	}
+
+	tlsClient := &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+	}
+	req, _ := http.NewRequest(http.MethodPost, "https://"+app.TLSAddr()+"/api/v1/notes/toggle", strings.NewReader(`{"card_id":"note-1","line_index":0}`))
+	req.Header.Set("Authorization", "Bearer "+rawTok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := tlsClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/notes/toggle: err=%v resp=%v", err, resp)
+	}
+	var out protocol.NoteToggleResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode note toggle resp: %v", err)
+	}
+	_ = resp.Body.Close()
+	if !out.OK || !out.Checked || !strings.Contains(out.Body, "- [x] Ship v0.6.0") {
+		t.Fatalf("unexpected toggle response: %+v", out)
+	}
+	reloaded := app.getConfig()
+	if got := reloaded.Pages[0].Cards[0].Body; got != "- [x] Ship v0.6.0\n- [x] Fix icons" {
+		t.Fatalf("expected persisted toggled body, got %q", got)
+	}
+}

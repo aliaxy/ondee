@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +40,9 @@ var (
 	modIPHlpAPI      = windows.NewLazySystemDLL("iphlpapi.dll")
 	procGetIfTable2  = modIPHlpAPI.NewProc("GetIfTable2")
 	procFreeMibTable = modIPHlpAPI.NewProc("FreeMibTable")
+
+	modUser32Win        = windows.NewLazySystemDLL("user32.dll")
+	procGetSystemMetric = modUser32Win.NewProc("GetSystemMetrics")
 )
 
 type systemPowerStatus struct {
@@ -144,6 +149,11 @@ type windowsCollector struct {
 	mu            sync.Mutex
 	cpuModel      string
 	gpuModel      string
+	osVersion     string
+	kernelVersion string
+	resolution    string
+	localIP       string
+	localIPAt     time.Time
 	hasCPU        bool
 	prevIdle      uint64
 	prevKernel    uint64
@@ -172,14 +182,18 @@ func newWindowsCollector(lhmURL string, logger *slog.Logger) *windowsCollector {
 	diskIO := winsys.NewDiskIOReader()
 	shm := winsys.NewSharedMemReader()
 
+	osVer, kernVer := readWindowsOSVersion()
 	return &windowsCollector{
-		logger:    logger,
-		cpuModel:  readWindowsCPUModel(),
-		lhm:       lhm,
-		nvml:      nvml,
-		nativeGPU: nativeGPU,
-		diskIO:    diskIO,
-		shm:       shm,
+		logger:        logger,
+		cpuModel:      readWindowsCPUModel(),
+		osVersion:     osVer,
+		kernelVersion: kernVer,
+		resolution:    readWindowsResolution(),
+		lhm:           lhm,
+		nvml:          nvml,
+		nativeGPU:     nativeGPU,
+		diskIO:        diskIO,
+		shm:           shm,
 		fallback: &winsys.FallbackChain{
 			NVML:      nvml.Read,
 			LHM:       lhm.Fetch,
@@ -263,6 +277,15 @@ func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
 
 	var snap Snapshot
 	snap.CPUModel = c.cpuModel
+	snap.CPUCores = runtime.NumCPU()
+	snap.OSVersion = c.osVersion
+	snap.KernelVersion = c.kernelVersion
+	snap.Resolution = c.resolution
+	if c.localIP == "" || time.Since(c.localIPAt) >= winDiskSpaceCacheTTL {
+		c.localIP = PrimaryLANIP()
+		c.localIPAt = time.Now()
+	}
+	snap.LocalIP = c.localIP
 
 	cpuPct, err := c.readCPULocked()
 	if err != nil {
@@ -329,6 +352,39 @@ func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
 	}
 
 	return snap, nil
+}
+
+func readWindowsOSVersion() (osVer, kernelVer string) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE)
+	if err != nil {
+		return "Windows · " + runtime.GOARCH, ""
+	}
+	defer k.Close()
+
+	buildStr, _, _ := k.GetStringValue("CurrentBuildNumber")
+	dispVer, _, _ := k.GetStringValue("DisplayVersion")
+	buildNum, _ := strconv.Atoi(strings.TrimSpace(buildStr))
+	name := "Windows 10"
+	if buildNum >= 22000 {
+		name = "Windows 11"
+	}
+	if strings.TrimSpace(dispVer) != "" {
+		name += " " + strings.TrimSpace(dispVer)
+	}
+	osVer = name + " · " + runtime.GOARCH
+	if strings.TrimSpace(buildStr) != "" {
+		kernelVer = "NT 10.0." + strings.TrimSpace(buildStr)
+	}
+	return osVer, kernelVer
+}
+
+func readWindowsResolution() string {
+	w, _, _ := procGetSystemMetric.Call(0)
+	h, _, _ := procGetSystemMetric.Call(1)
+	if w == 0 || h == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%dx%d", w, h)
 }
 
 func (c *windowsCollector) readCPULocked() (float64, error) {
