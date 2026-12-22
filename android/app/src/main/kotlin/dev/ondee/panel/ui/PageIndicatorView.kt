@@ -4,8 +4,18 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup.LayoutParams
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import dev.ondee.panel.R
 
 /**
  * Minimal Canvas-drawn page indicator with tappable dots. Active page renders as a slim
@@ -38,10 +48,30 @@ class PageIndicatorView(context: Context) : View(context) {
         val safeCount = count.coerceAtLeast(1)
         val safeSelected = selected.coerceIn(0, safeCount - 1)
         if (pageCount == safeCount && selectedIndex == safeSelected) return
+        val countChanged = pageCount != safeCount
         pageCount = safeCount
         selectedIndex = safeSelected
         visibility = if (safeCount > 1) VISIBLE else INVISIBLE
+        if (countChanged) requestLayout()
         invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val dotsWidth =
+            if (pageCount <= 1) {
+                0f
+            } else {
+                (pageCount - 1) * inactiveWidth + activeWidth + (pageCount - 1) * gap
+            }
+        val desiredW =
+            (dotsWidth + OndeeTheme.dpF(context, 32f))
+                .toInt()
+                .coerceAtLeast(OndeeTheme.dp(context, 48f))
+        val desiredH = OndeeTheme.dp(context, 32f)
+        setMeasuredDimension(
+            resolveSize(desiredW, widthMeasureSpec),
+            resolveSize(desiredH, heightMeasureSpec),
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -81,4 +111,134 @@ class PageIndicatorView(context: Context) : View(context) {
     }
 
     override fun performClick(): Boolean = super.performClick()
+}
+
+internal data class BottomChromeHandles(
+    val container: FrameLayout,
+    val pageIndicator: PageIndicatorView,
+    val hostDot: View,
+    val hostName: TextView,
+)
+
+/**
+ * Builds the 3-slot bottom chrome (host pill · page dots · standby pill) with safe insets that stay
+ * clear of LX04's 20dp (30px) transparent SystemUI edge gesture strips (left/right/bottom).
+ */
+internal fun createBottomChrome(
+    context: Context,
+    compact: Boolean,
+    onSelectPage: (Int) -> Unit,
+    onTapHost: () -> Unit,
+    onTapStandby: () -> Unit,
+): BottomChromeHandles {
+    val bar =
+        FrameLayout(context).apply {
+            setPadding(
+                OndeeTheme.dp(context, 20f),
+                OndeeTheme.dp(context, 2f),
+                OndeeTheme.dp(context, 22f),
+                OndeeTheme.dp(context, 18f),
+            )
+        }
+    val indicator =
+        PageIndicatorView(context).apply {
+            this.onSelectPage = onSelectPage
+        }
+    bar.addView(
+        indicator,
+        FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT,
+            LayoutParams.MATCH_PARENT,
+            Gravity.CENTER,
+        ),
+    )
+
+    val pillPadH = OndeeTheme.dp(context, 9f)
+    val pillPadV = OndeeTheme.dp(context, 3f)
+    val hostWrap =
+        FrameLayout(context).apply {
+            minimumWidth = OndeeTheme.dp(context, 88f)
+            setPadding(0, 0, OndeeTheme.dp(context, 12f), 0)
+            setOnClickListener { onTapHost() }
+        }
+    val hostPill =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background =
+                OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 12f)
+            setPadding(pillPadH, pillPadV, pillPadH, pillPadV)
+        }
+    val dotView =
+        View(context).apply { background = OndeeTheme.circleDrawable(OndeeTheme.STATUS_OFFLINE) }
+    val dotSize = OndeeTheme.dp(context, 6.5f)
+    val nameView =
+        TextView(context).apply {
+            text = context.getString(R.string.status_no_hosts)
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10.5f else 11.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+            maxWidth = OndeeTheme.dp(context, if (compact) 150f else 220f)
+            ellipsize = TextUtils.TruncateAt.END
+        }
+    hostPill.addView(dotView, LinearLayout.LayoutParams(dotSize, dotSize))
+    hostPill.addView(
+        nameView,
+        LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = OndeeTheme.dp(context, 5f)
+        },
+    )
+    hostWrap.addView(
+        hostPill,
+        FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT,
+            LayoutParams.WRAP_CONTENT,
+            Gravity.START or Gravity.CENTER_VERTICAL,
+        ),
+    )
+    bar.addView(
+        hostWrap,
+        FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT,
+            LayoutParams.MATCH_PARENT,
+            Gravity.START or Gravity.CENTER_VERTICAL,
+        ),
+    )
+
+    val standbyWrap =
+        FrameLayout(context).apply {
+            contentDescription = context.getString(R.string.standby_manual)
+            setPadding(OndeeTheme.dp(context, 14f), 0, 0, 0)
+            setOnClickListener { onTapStandby() }
+        }
+    val standbyPill =
+        FrameLayout(context).apply {
+            background =
+                OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 12f)
+            setPadding(pillPadH, pillPadV, pillPadH, pillPadV)
+        }
+    val iconSize = OndeeTheme.dp(context, 14f)
+    val moonIcon =
+        ImageView(context).apply {
+            setImageDrawable(SystemIconDrawable("display_off", OndeeTheme.TEXT_SECONDARY))
+        }
+    standbyPill.addView(moonIcon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
+    standbyWrap.addView(
+        standbyPill,
+        FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT,
+            LayoutParams.WRAP_CONTENT,
+            Gravity.END or Gravity.CENTER_VERTICAL,
+        ),
+    )
+    bar.addView(
+        standbyWrap,
+        FrameLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT,
+            LayoutParams.MATCH_PARENT,
+            Gravity.END or Gravity.CENTER_VERTICAL,
+        ),
+    )
+    return BottomChromeHandles(bar, indicator, dotView, nameView)
 }

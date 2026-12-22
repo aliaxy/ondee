@@ -6,12 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -19,7 +17,6 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.ondee.panel.data.HostRepository
@@ -57,7 +54,7 @@ import dev.ondee.panel.ui.OndeeTheme
 import dev.ondee.panel.ui.PageIndicatorView
 import dev.ondee.panel.ui.PairingOverlayView
 import dev.ondee.panel.ui.StandbyClockView
-import dev.ondee.panel.ui.SystemIconDrawable
+import dev.ondee.panel.ui.createBottomChrome
 import java.util.Date
 import java.util.concurrent.Executors
 
@@ -371,97 +368,26 @@ class MainActivity : Activity() {
             }
         panelContainer.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val bottomChrome = FrameLayout(this)
-
-        // Bottom-left: compact host switcher pill (reclaims full top screen height for canvas)
-        val hostPill =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background =
-                    OndeeTheme.roundedCardDrawable(
-                        context = this@MainActivity,
-                        fillColor = OndeeTheme.SURFACE,
-                        strokeColor = OndeeTheme.BORDER,
-                        radiusDp = 12f,
-                    )
-                val ph = OndeeTheme.dp(this@MainActivity, 8f)
-                val pv = OndeeTheme.dp(this@MainActivity, 2f)
-                setPadding(ph, pv, ph, pv)
-                setOnClickListener { openHostSwitcherOrPairing() }
-            }
-        hostPillDotView =
-            View(this).apply {
-                background = OndeeTheme.circleDrawable(OndeeTheme.STATUS_OFFLINE)
-            }
-        val dotSize = OndeeTheme.dp(this, 6.5f)
-        hostPillNameView =
-            TextView(this).apply {
-                text = getString(R.string.status_no_hosts)
-                setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10.5f else 11.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                maxLines = 1
-                maxWidth = OndeeTheme.dp(this@MainActivity, if (compact) 150f else 220f)
-                ellipsize = TextUtils.TruncateAt.END
-            }
-        hostPill.addView(hostPillDotView, LinearLayout.LayoutParams(dotSize, dotSize))
-        hostPill.addView(
-            hostPillNameView,
-            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = OndeeTheme.dp(this@MainActivity, 5f)
-            },
-        )
-        bottomChrome.addView(
-            hostPill,
-            FrameLayout.LayoutParams(
-                    LayoutParams.WRAP_CONTENT,
-                    LayoutParams.WRAP_CONTENT,
-                    Gravity.START or Gravity.CENTER_VERTICAL,
-                )
-                .apply {
-                    leftMargin = OndeeTheme.dp(this@MainActivity, 8f)
+        val bottomHandles =
+            createBottomChrome(
+                context = this,
+                compact = compact,
+                onSelectPage = { idx -> pager.setCurrentPage(idx, smooth = true) },
+                onTapHost = {
+                    ScreenWakeHelper.triggerHapticTick(this)
+                    openHostSwitcherOrPairing()
                 },
-        )
-
-        pageIndicator =
-            PageIndicatorView(this).apply {
-                onSelectPage = { idx -> pager.setCurrentPage(idx, smooth = true) }
-            }
-        bottomChrome.addView(
-            pageIndicator,
-            FrameLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT,
-                OndeeTheme.dp(this, 18f),
-                Gravity.CENTER,
-            ),
-        )
-        val standbyBtnSize = OndeeTheme.dp(this, 24f)
-        val standbyBtn =
-            ImageView(this).apply {
-                setImageDrawable(SystemIconDrawable("display_off", OndeeTheme.TEXT_DIM))
-                val pad = OndeeTheme.dp(this@MainActivity, 4f)
-                setPadding(pad, pad, pad, pad)
-                contentDescription = getString(R.string.standby_manual)
-                setOnClickListener {
-                    ScreenWakeHelper.triggerHapticTick(this@MainActivity)
+                onTapStandby = {
+                    ScreenWakeHelper.triggerHapticTick(this)
                     applyTransition(stateMachine.enterManualStandby(panelState, nowMs()))
-                }
-            }
-        bottomChrome.addView(
-            standbyBtn,
-            FrameLayout.LayoutParams(
-                    standbyBtnSize,
-                    standbyBtnSize,
-                    Gravity.END or Gravity.CENTER_VERTICAL,
-                )
-                .apply {
-                    rightMargin = OndeeTheme.dp(this@MainActivity, 8f)
                 },
-        )
+            )
+        pageIndicator = bottomHandles.pageIndicator
+        hostPillDotView = bottomHandles.hostDot
+        hostPillNameView = bottomHandles.hostName
         panelContainer.addView(
-            bottomChrome,
-            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 24f)),
+            bottomHandles.container,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 44f)),
         )
 
         root.addView(
