@@ -289,21 +289,27 @@ Primary V1 targets:
    - **Unified Page & Card Architecture**: replaced separate fixed Home / Monitor / Launcher page silos with a single
      multi-page **`12×4` logical grid canvas** (`pages[]`) and a categorized **Card Catalog** (Hardware, Time & Weather,
      Controls & Launcher, Push), plus one-click **Page Presets** (Blank, Home Dashboard, `2×2`/`3×2` Monitor, App
-     Launcher, Minimal Clock) that become fully editable canvas pages.
-   - **Multi-Device Responsive Scaling & Interactive Edge Resize**: renders the `12×4` logical grid proportionally
-     across landscape screens (LX04 4", phones, tablets) with per-card `minW`/`minH` guardrails and reading-order
-     (`y`, `x`) 1-up/2-up portrait reflow; added hard-clamped border/corner drag-resize with max-expandable footprint
-     highlight and a simulated device-size switcher (LX04 / Phone / Portrait / Tablet) in the Web Console.
-   - **Streamlined 5-Page Web Console & Seamless Launcher Flow**: consolidated sidebar navigation to 5 pages
-     (**Overview**, **Panel Canvas**, **Actions & Push** with top tabs, **Devices**, **Settings & Diagnostics**);
-     supports both scroll-free `action_grid` container cards (with `auto`/`comfortable`/`compact` density & one-click
-     overflow split to next canvas page) and single `action_tile` quick-button cards, plus an inline
-     **"+ Scan / New App"** modal inside the Canvas card inspector.
-   - **Lossless Migration, Additive Protocol & Per-Page Zero-Poll**: auto-migrates legacy `home`/`monitor`/`launcher`
-     configs into equivalent `12×4` `pages[]` in memory on startup (backing up verbatim to `config.yaml.bak` on first
-     save); keeps wire protocol additive (`frame.pages[]` with `template: "canvas"`, `cols: 12`, `rows: 4`;
-     `client.state` with optional `page_id` for per-page `0.0%` idle CPU), upgraded Android `BentoPageView` to generic
-     `CanvasPageView` (`versionCode=5`, `114 KB` unsigned Release APK).
+     Launcher laying out independent wrapper-free `3×2` `action_tile` cards, Minimal Clock) that all share identical
+     editable page semantics.
+   - **Multi-Device Responsive Scaling, Unified Top Chrome & Live Canvas Studio**: renders the `12×4` logical grid
+     proportionally across landscape screens (LX04 4", phones, tablets) with per-card `minW`/`minH` guardrails
+     (`action_tile` `min 2×1`) and reading-order (`y`, `x`) 1-up/2-up portrait reflow; consolidates Android panel chrome
+     into a single `28 dp` top bar (host pill · page dots · standby pill) clear of LX04's `20 dp` SystemUI gesture
+     strips; Web Studio renders 1:1 `dp`-scaled previews with pointer-based live magnetic grid-snap/swap dragging and
+     SE corner drag-resize with max-expandable footprint highlight.
+   - **Streamlined 5-Page Web Console & Modern Modal Flows**: consolidated sidebar navigation to 5 pages (**Overview**,
+     **Panel Canvas** 3-column Studio with vertical wireframe page rail, **Actions & Push** with top tabs, **Devices**,
+     **Settings & Diagnostics**); all pickers/presets/thresholds open in centered floating modals; supports both
+     independent `action_tile` cards and optional `action_grid` containers (with `auto`/`comfortable`/`compact` density,
+     one-click **"Unpack to Tiles"**, and overflow split to next page), while card accent colors live strictly in the
+     Canvas inspector.
+   - **Lossless Migration, Additive Protocol, Per-Page Zero-Poll & Memory Budget**: auto-migrates legacy
+     `home`/`monitor`/`launcher` configs into equivalent `12×4` `pages[]` in memory on startup (flattening launcher
+     actions to independent `3×2` tiles and backing up verbatim to `config.yaml.bak` on first save); keeps wire protocol
+     additive (`frame.pages[]` with `template: "canvas"`, `cols: 12`, `rows: 4`; `client.state` with optional `page_id`
+     for per-page `0.0%` idle CPU); upgraded Android `BentoPageView` to generic `CanvasPageView` with on-demand
+     active-page materialization (`versionCode=5`, `118.0 KB` v2-signed Release APK, `24.8 MB` multi-page PSS on LX04,
+     `WebViews: 0`).
 10. **v0.6.0 / Backlog**: plug-in cards on the unified catalog — local zero-traffic **Pomodoro / Timer** on Android,
     native `media` now-playing card (Windows SMTC / macOS MediaRemote + optional `96×96` hashed album art + synced
     lyrics), `hotkey` macro actions, custom launcher icon uploads, unprivileged native ICMP Ping (`IcmpSendEcho` on

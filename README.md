@@ -106,19 +106,20 @@ Standard toolchains work directly:
 
 ## Status
 
-**`v0.4.0` ready (verified on Xiaomi LX04 + Windows & macOS dual-host across `v0.1.0`–`v0.3.0`; `v0.4.0` Release APK `~110 KB`).**
+**`v0.5.0` ready (verified on Xiaomi LX04 + macOS; `v0.5.0` v2-signed Release APK `118.0 KB`, `24.8 MB` PSS, `WebViews: 0`).**
 
-- **Composable Home (`4×2` Bento) & Monitor**: drag-and-drop `4×2` Home grid (borderless Clock + Weather Hero, 4-in-1
-  PC Stats, CoreAudio System Volume, Host Info, Quick Actions + 7 built-in cross-platform system controls, standalone
-  Weather, and mounted Push slots) plus multi-page Monitor templates with CPU/GPU hardware model names, temp/power pill
-  badges, 3-line sparkline gridlines, semantic accent palette, `NET` Ping + packet loss %, and composite `storage_ram`
-  (Uptime + RAM + VRAM + multi-disk bars).
-- **Ecosystem & 7-Page Web Console (`127.0.0.1:9090`)**: optional keyless Open-Meteo weather (0 goroutines when
-  disabled or idle), live SSE Push widgets manager (`#/push`), and zero-dependency native PowerShell/Shell Push API
-  example scripts (`scripts/examples/`).
-- **Multi-Style Standby & Night Schedule**: 3 pure-Canvas fullscreen standby styles (`minimal`, `flip`, `info` with
-  per-`host_id` cached weather), one-tap online manual standby (`0.0%` server CPU), synced night `dim`/`sleep`
-  schedules with 3-minute tap-to-wake, 15s multi-host failover, and `HostWakeService` auto-wake.
+- **Unified `12×4` Multi-Page Canvas & Card Catalog**: replaces rigid Home / Monitor / Launcher silos with a single
+  multi-page `12×4` logical grid (`pages[]`), categorized card catalog (Hardware, Time & Weather, Controls & Launcher,
+  Push), one-click presets (including wrapper-free `3×2` independent launcher tiles), proportional landscape scaling
+  across LX04 / phones / tablets, reading-order portrait reflow, and a unified `28 dp` top chrome bar.
+- **Streamlined 5-Page Web Console (`127.0.0.1:9090`)**: 3-column Canvas Studio (left vertical wireframe page rail,
+  1:1 `dp`-scaled device preview with live magnetic drag-snap/swap and SE corner drag-resize, right property inspector)
+  with floating modals, combined **Actions & Push** workspace, keyless Open-Meteo weather (`0` goroutines when disabled
+  or idle), and lossless legacy `config.yaml` migration with `config.yaml.bak` backup.
+- **Per-Page Zero-Poll, Multi-Style Standby & Night Schedule**: per-page `client.state` (`page_id`) keeps server CPU at
+  `0.0%` on clock/launcher pages; on-demand active-page materialization keeps multi-page LX04 PSS at `24.8 MB`; plus 3
+  pure-Canvas standby styles (`minimal`, `flip`, `info`), one-tap manual standby, and synced night `dim`/`sleep`
+  schedules with `HostWakeService` auto-wake.
 
 See [docs/SPEC.md](docs/SPEC.md), [protocol/PROTOCOL.md](protocol/PROTOCOL.md), and [docs/LX04.md](docs/LX04.md) for
 architecture details and benchmark results.
