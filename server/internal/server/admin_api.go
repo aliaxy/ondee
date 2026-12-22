@@ -34,9 +34,10 @@ const (
 func (a *App) adminHandler() http.Handler {
 	mux := http.NewServeMux()
 
-	// Local Push API (PROTOCOL.md §7).
+	// Local Push & Notification APIs (127.0.0.1 loopback only).
 	mux.HandleFunc("POST /api/push/{id}", a.handlePushUpsert)
 	mux.HandleFunc("DELETE /api/push/{id}", a.handlePushDelete)
+	mux.HandleFunc("POST /api/notify", a.handleNotifyCreate)
 
 	// Decoupled Console JSON API (plus /api/admin/* backward-compatible aliases).
 	for _, prefix := range []string{"/api/console", "/api/admin"} {
@@ -58,6 +59,9 @@ func (a *App) adminHandler() http.Handler {
 		mux.HandleFunc("GET "+prefix+"/diagnostics", a.handleConsoleDiagnostics)
 		mux.HandleFunc("GET "+prefix+"/logs", a.handleConsoleLogs)
 		mux.HandleFunc("GET "+prefix+"/push", a.handleConsolePushList)
+		mux.HandleFunc("GET "+prefix+"/notifications", a.handleConsoleNotificationsList)
+		mux.HandleFunc("POST "+prefix+"/notifications/read", a.handleConsoleNotificationsRead)
+		mux.HandleFunc("POST "+prefix+"/notifications/clear", a.handleConsoleNotificationsClear)
 		mux.HandleFunc("GET "+prefix+"/weather/search", a.handleConsoleWeatherSearch)
 		mux.HandleFunc("POST "+prefix+"/weather/refresh", a.handleConsoleWeatherRefresh)
 	}
@@ -102,6 +106,70 @@ func (a *App) handlePushDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
+
+func (a *App) handleNotifyCreate(w http.ResponseWriter, r *http.Request) {
+	var req protocol.NotifyRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	item, err := a.notifyStore.Add(&req)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"notification": item,
+		"unread_count": a.notifyStore.UnreadCount(),
+	})
+}
+
+func (a *App) handleConsoleNotificationsList(w http.ResponseWriter, _ *http.Request) {
+	items, unread := a.notifyStore.Snapshot(config.MaxNotifyMaxItems)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"notifications": items,
+		"unread_count":  unread,
+	})
+}
+
+func (a *App) handleConsoleNotificationsRead(w http.ResponseWriter, r *http.Request) {
+	var req protocol.NotificationReadRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	changed, err := a.notifyStore.MarkRead(req.ID, req.All)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"changed":      changed,
+		"unread_count": a.notifyStore.UnreadCount(),
+	})
+}
+
+func (a *App) handleConsoleNotificationsClear(w http.ResponseWriter, r *http.Request) {
+	var req protocol.NotificationClearRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	changed, err := a.notifyStore.Clear(req.ID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"changed":      changed,
+		"unread_count": a.notifyStore.UnreadCount(),
+	})
 }
 
 func (a *App) handleAdminStatus(w http.ResponseWriter, _ *http.Request) {

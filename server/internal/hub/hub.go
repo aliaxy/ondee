@@ -31,6 +31,11 @@ type WeatherFetcher interface {
 	Fetch(ctx context.Context, lat, lon float64, unit, city string) (*protocol.WeatherInfo, error)
 }
 
+// NotificationProvider supplies persisted Notification Center entries for frame building.
+type NotificationProvider interface {
+	Snapshot(limit int) ([]protocol.NotificationItem, int)
+}
+
 type weatherQueryKey struct {
 	lat  float64
 	lon  float64
@@ -72,6 +77,7 @@ type Hub struct {
 	collector        platform.Collector
 	system           platform.SystemController
 	weatherFetcher   WeatherFetcher
+	notifyProvider   NotificationProvider
 	pushStore        *push.Store
 	logger           *slog.Logger
 	onClientsChanged func()
@@ -189,6 +195,27 @@ func (h *Hub) SetSystemController(sys platform.SystemController) {
 	h.mu.Lock()
 	h.system = sys
 	h.mu.Unlock()
+}
+
+// SetNotificationProvider attaches a persistent Notification Center store for frame rendering.
+func (h *Hub) SetNotificationProvider(np NotificationProvider) {
+	h.mu.Lock()
+	h.notifyProvider = np
+	h.mu.Unlock()
+}
+
+// NotifyNotificationsChanged broadcasts a diff frame when notifications are added, read, or cleared.
+func (h *Hub) NotifyNotificationsChanged() {
+	h.mu.Lock()
+	if h.closed || h.frameViewerCountLocked() == 0 {
+		h.mu.Unlock()
+		return
+	}
+	snap := h.lastSnap
+	audio := h.lastAudio
+	h.mu.Unlock()
+
+	h.emitFrame(snap, audio)
 }
 
 // NotifyAudioState updates the cached host audio state and broadcasts a diff frame immediately.
@@ -648,6 +675,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		h.mu.Unlock()
 		return
 	}
+	np := h.notifyProvider
 	if snap != nil {
 		cp := *snap
 		h.lastSnap = &cp
@@ -663,7 +691,21 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		cp := *h.lastWeather
 		weatherSnap = &cp
 	}
-	pages, widgets := BuildFramePagesFull(h.lastSnap, &histSnap, h.lastAudio, weatherSnap, &h.cfg, pushed)
+	var (
+		notifs []protocol.NotificationItem
+		unread int
+	)
+	if np != nil {
+		notifs, unread = np.Snapshot(config.MaxNotifyMaxItems)
+	}
+	pages, widgets := BuildFramePagesWithContext(&FrameContext{
+		Snap:                h.lastSnap,
+		Hist:                &histSnap,
+		Audio:               h.lastAudio,
+		Weather:             weatherSnap,
+		Notifications:       notifs,
+		UnreadNotifications: unread,
+	}, &h.cfg, pushed)
 	nowUnix := time.Now().Unix()
 
 	if len(h.previewSubs) > 0 {
@@ -674,11 +716,12 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 			Weather:  weatherSnap,
 			History:  histSnap,
 			Frame: protocol.FrameMessage{
-				Type:    "frame",
-				Rev:     h.frameRev,
-				TS:      nowUnix,
-				Widgets: widgets,
-				Pages:   pages,
+				Type:                "frame",
+				Rev:                 h.frameRev,
+				TS:                  nowUnix,
+				UnreadNotifications: unread,
+				Widgets:             widgets,
+				Pages:               pages,
 			},
 		})
 		if pErr == nil {
@@ -689,7 +732,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		}
 	}
 
-	digest, err := FrameDigest(pages, widgets)
+	digest, err := FrameDigestFull(pages, widgets, unread)
 	if err != nil {
 		h.mu.Unlock()
 		return
@@ -700,11 +743,12 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 	}
 	h.frameRev++
 	frameBytes, err := json.Marshal(protocol.FrameMessage{
-		Type:    "frame",
-		Rev:     h.frameRev,
-		TS:      nowUnix,
-		Widgets: widgets,
-		Pages:   pages,
+		Type:                "frame",
+		Rev:                 h.frameRev,
+		TS:                  nowUnix,
+		UnreadNotifications: unread,
+		Widgets:             widgets,
+		Pages:               pages,
 	})
 	if err != nil {
 		h.mu.Unlock()

@@ -664,3 +664,94 @@ func TestHydrateActionIconsOnAdminSave(t *testing.T) {
 		t.Fatalf("expected refreshed icon hash on retarget, got %q", saved2.Actions[0].Icon)
 	}
 }
+
+func TestNotificationCenterAPIAndClientReadClear(t *testing.T) {
+	cfgDir := t.TempDir()
+	icons, err := platform.NewIconCache(filepath.Join(cfgDir, "cache", "icons"))
+	if err != nil {
+		t.Fatalf("NewIconCache: %v", err)
+	}
+	app, err := New(Options{
+		ConfigDir:  cfgDir,
+		DisableUDP: true,
+		Platform: &platform.Provider{
+			Collector: stubTestCollector{},
+			Launcher:  &stubTestLauncher{},
+			System:    &stubTestSystem{vol: 50},
+			Autostart: &stubTestAutostart{},
+			Icons:     icons,
+		},
+		ConfigPatch: func(c *config.Config) {
+			c.AdminAddr = "127.0.0.1:0"
+			c.TLSAddr = "127.0.0.1:0"
+			c.UDPPort = 0
+			c.PingTarget = "off"
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := app.Start(context.Background(), true); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer app.Close()
+
+	// Seed a paired device token directly in StateStore for client TLS endpoint verification.
+	const rawTok = "test-notify-bearer-token"
+	if err := app.state.UpsertDevice("dev-1", "LX04", rawTok, time.Now()); err != nil {
+		t.Fatalf("UpsertDevice: %v", err)
+	}
+
+	httpClient := &http.Client{Timeout: 5 * time.Second}
+	resp, err := httpClient.Post(
+		app.AdminURL()+"/api/notify",
+		"application/json",
+		strings.NewReader(`{"id":"ci-1","title":"CI Passed","body":"All green","source":"GitHub","level":"info"}`),
+	)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/notify: err=%v resp=%v", err, resp)
+	}
+	_ = resp.Body.Close()
+
+	listResp, err := httpClient.Get(app.AdminURL() + "/api/console/notifications")
+	if err != nil || listResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/console/notifications: err=%v resp=%v", err, listResp)
+	}
+	var listBody struct {
+		Notifications []protocol.NotificationItem `json:"notifications"`
+		UnreadCount   int                         `json:"unread_count"`
+	}
+	_ = json.NewDecoder(listResp.Body).Decode(&listBody)
+	_ = listResp.Body.Close()
+	if len(listBody.Notifications) != 1 || listBody.UnreadCount != 1 {
+		t.Fatalf("unexpected notification list: %+v", listBody)
+	}
+
+	tlsClient := &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+	}
+	readReq, _ := http.NewRequest(http.MethodPost, "https://"+app.TLSAddr()+"/api/v1/notifications/read", strings.NewReader(`{"id":"ci-1"}`))
+	readReq.Header.Set("Authorization", "Bearer "+rawTok)
+	readReq.Header.Set("Content-Type", "application/json")
+	readResp, err := tlsClient.Do(readReq)
+	if err != nil || readResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/notifications/read: err=%v resp=%v", err, readResp)
+	}
+	_ = readResp.Body.Close()
+	if app.notifyStore.UnreadCount() != 0 {
+		t.Fatalf("expected 0 unread after client mark-read, got %d", app.notifyStore.UnreadCount())
+	}
+
+	clearReq, _ := http.NewRequest(http.MethodPost, "https://"+app.TLSAddr()+"/api/v1/notifications/clear", strings.NewReader(`{}`))
+	clearReq.Header.Set("Authorization", "Bearer "+rawTok)
+	clearReq.Header.Set("Content-Type", "application/json")
+	clearResp, err := tlsClient.Do(clearReq)
+	if err != nil || clearResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/notifications/clear: err=%v resp=%v", err, clearResp)
+	}
+	_ = clearResp.Body.Close()
+	if items, _ := app.notifyStore.Snapshot(10); len(items) != 0 {
+		t.Fatalf("expected empty notifications after clear, got %+v", items)
+	}
+}

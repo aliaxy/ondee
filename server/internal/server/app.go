@@ -18,6 +18,7 @@ import (
 	"github.com/aliaxy/ondee/server/internal/config"
 	"github.com/aliaxy/ondee/server/internal/discovery"
 	"github.com/aliaxy/ondee/server/internal/hub"
+	"github.com/aliaxy/ondee/server/internal/notify"
 	"github.com/aliaxy/ondee/server/internal/pairing"
 	"github.com/aliaxy/ondee/server/internal/platform"
 	"github.com/aliaxy/ondee/server/internal/push"
@@ -44,18 +45,19 @@ type Options struct {
 
 // App is the running ondee desktop server instance.
 type App struct {
-	configDir string
-	version   string
-	startedAt time.Time
-	logger    *slog.Logger
-	state     *config.StateStore
-	tlsID     *tlsutil.Identity
-	plat      *platform.Provider
-	pairing   *pairing.Manager
-	pushStore *push.Store
-	weather   *weather.Client
-	hub       *hub.Hub
-	watcher   *config.Watcher
+	configDir   string
+	version     string
+	startedAt   time.Time
+	logger      *slog.Logger
+	state       *config.StateStore
+	tlsID       *tlsutil.Identity
+	plat        *platform.Provider
+	pairing     *pairing.Manager
+	pushStore   *push.Store
+	notifyStore *notify.Store
+	weather     *weather.Client
+	hub         *hub.Hub
+	watcher     *config.Watcher
 
 	cfgMu sync.RWMutex
 	cfg   config.Config
@@ -158,6 +160,17 @@ func New(opts Options) (*App, error) {
 		a.notifyAdminEvent()
 	})
 
+	notifyStore, err := notify.LoadOrCreate(cfgDir, func() {
+		if a.hub != nil {
+			a.hub.NotifyNotificationsChanged()
+		}
+		a.notifyAdminEvent()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("load notifications: %w", err)
+	}
+	a.notifyStore = notifyStore
+
 	a.hub = hub.New(
 		stateStore.HostID(),
 		&cfg,
@@ -171,6 +184,7 @@ func New(opts Options) (*App, error) {
 	)
 	a.hub.SetSystemController(plat.System)
 	a.hub.SetWeatherFetcher(wClient)
+	a.hub.SetNotificationProvider(a.notifyStore)
 
 	a.watcher = config.NewWatcher(cfgDir, &cfg, logger, a.applyReloadedConfig)
 	return a, nil

@@ -23,6 +23,8 @@ func (a *App) clientHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/ws", a.requireBearer(a.handleClientWS))
 	mux.HandleFunc("POST /api/v1/actions/exec", a.requireBearer(a.handleActionExec))
 	mux.HandleFunc("POST /api/v1/system/volume", a.requireBearer(a.handleClientVolumeControl))
+	mux.HandleFunc("POST /api/v1/notifications/read", a.requireBearer(a.handleClientNotificationsRead))
+	mux.HandleFunc("POST /api/v1/notifications/clear", a.requireBearer(a.handleClientNotificationsClear))
 	mux.HandleFunc("GET /api/v1/icons/{file}", a.requireBearer(a.handleIconGet))
 	return mux
 }
@@ -125,6 +127,44 @@ func (a *App) handleActionExec(w http.ResponseWriter, r *http.Request, _ *config
 		}
 	}
 	writeJSON(w, http.StatusOK, protocol.ActionExecResponse{OK: true, Mode: string(mode)})
+}
+
+func (a *App) handleClientNotificationsRead(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
+	var req protocol.NotificationReadRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	changed, err := a.notifyStore.MarkRead(req.ID, req.All)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"changed":      changed,
+		"unread_count": a.notifyStore.UnreadCount(),
+	})
+}
+
+func (a *App) handleClientNotificationsClear(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
+	var req protocol.NotificationClearRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	changed, err := a.notifyStore.Clear(req.ID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"changed":      changed,
+		"unread_count": a.notifyStore.UnreadCount(),
+	})
 }
 
 func (a *App) handleClientVolumeControl(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {

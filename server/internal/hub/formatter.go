@@ -42,6 +42,17 @@ func BuildFramePagesWithAudio(
 	return BuildFramePagesFull(snap, hist, audio, nil, cfg, pushed)
 }
 
+// FrameContext bundles all optional runtime state rendered into a canvas frame.
+type FrameContext struct {
+	Snap                *platform.Snapshot
+	Hist                *HistorySnapshot
+	Audio               *platform.AudioState
+	Weather             *protocol.WeatherInfo
+	Notifications       []protocol.NotificationItem
+	UnreadNotifications int
+	PhotoManifest       func(dir string) ([]protocol.PhotoItem, string)
+}
+
 // BuildFramePagesFull builds unified 12x4 canvas pages (with live audio, cached weather,
 // mounted Push slots, and unmounted trailing Push canvas pages) plus a backward-compatible
 // flat widget list for older clients.
@@ -53,6 +64,24 @@ func BuildFramePagesFull(
 	cfg *config.Config,
 	pushed []protocol.Widget,
 ) ([]protocol.MonitorPageFrame, []protocol.Widget) {
+	return BuildFramePagesWithContext(&FrameContext{
+		Snap:    snap,
+		Hist:    hist,
+		Audio:   audio,
+		Weather: weather,
+	}, cfg, pushed)
+}
+
+// BuildFramePagesWithContext builds unified 12x4 canvas pages using the full v0.6.0 FrameContext.
+func BuildFramePagesWithContext(
+	fc *FrameContext,
+	cfg *config.Config,
+	pushed []protocol.Widget,
+) ([]protocol.MonitorPageFrame, []protocol.Widget) {
+	if fc == nil {
+		fc = &FrameContext{}
+	}
+	hist := fc.Hist
 	if hist == nil {
 		hist = &HistorySnapshot{}
 	}
@@ -82,7 +111,7 @@ func BuildFramePagesFull(
 		widgets := make([]protocol.Widget, 0, len(pageCfg.Cards))
 		for cIdx := range pageCfg.Cards {
 			card := &pageCfg.Cards[cIdx]
-			w := buildCanvasCardWidget(card, snap, hist, audio, weather, cfg, pushedByID)
+			w := buildCanvasCardWidget(card, fc, hist, cfg, pushedByID)
 			w.X = card.X
 			w.Y = card.Y
 			w.W = card.W
@@ -141,13 +170,14 @@ func BuildFramePagesFull(
 
 func buildCanvasCardWidget(
 	card *config.CanvasCard,
-	snap *platform.Snapshot,
+	fc *FrameContext,
 	hist *HistorySnapshot,
-	audio *platform.AudioState,
-	weather *protocol.WeatherInfo,
 	cfg *config.Config,
 	pushedByID map[string]protocol.Widget,
 ) protocol.Widget {
+	snap := fc.Snap
+	audio := fc.Audio
+	weather := fc.Weather
 	switch card.Type {
 	case config.CanvasCardClock:
 		w := protocol.Widget{
@@ -311,6 +341,102 @@ func buildCanvasCardWidget(
 			Target: card.Target,
 		}
 		return buildSlotWidget(card.ID, &slot, snap, hist, cfg.Thresholds)
+	case config.CanvasCardPomodoro:
+		focusMin := card.FocusMin
+		if focusMin <= 0 {
+			focusMin = config.DefaultPomodoroFocusMin
+		}
+		breakMin := card.BreakMin
+		if breakMin <= 0 {
+			breakMin = config.DefaultPomodoroBreakMin
+		}
+		return protocol.Widget{
+			ID:    card.ID,
+			Kind:  protocol.WidgetKindPomodoro,
+			Label: card.Title,
+			Color: card.Color,
+			Pomodoro: &protocol.PomodoroInfo{
+				FocusMin: focusMin,
+				BreakMin: breakMin,
+			},
+		}
+	case config.CanvasCardNote:
+		align := card.Align
+		if align == "" {
+			align = config.NoteAlignLeft
+		}
+		fontSz := card.FontSize
+		if fontSz == "" {
+			fontSz = config.NoteFontMD
+		}
+		return protocol.Widget{
+			ID:       card.ID,
+			Kind:     protocol.WidgetKindNote,
+			Label:    card.Title,
+			Body:     card.Body,
+			Align:    align,
+			FontSize: fontSz,
+			Color:    card.Color,
+		}
+	case config.CanvasCardPhoto:
+		intervalSec := card.IntervalSec
+		if intervalSec <= 0 {
+			intervalSec = config.DefaultPhotoIntervalSec
+		}
+		fit := card.Fit
+		if fit == "" {
+			fit = config.PhotoFitCover
+		}
+		items := []protocol.PhotoItem{}
+		var errMsg string
+		if fc.PhotoManifest != nil {
+			items, errMsg = fc.PhotoManifest(card.PhotoDir)
+			if items == nil {
+				items = []protocol.PhotoItem{}
+			}
+		}
+		return protocol.Widget{
+			ID:    card.ID,
+			Kind:  protocol.WidgetKindPhoto,
+			Label: card.Title,
+			Color: card.Color,
+			Photo: &protocol.PhotoInfo{
+				Items:       items,
+				IntervalSec: intervalSec,
+				Fit:         fit,
+				Shuffle:     card.Shuffle,
+				Error:       errMsg,
+			},
+		}
+	case config.CanvasCardNotificationCenter:
+		maxItems := card.MaxItems
+		if maxItems <= 0 {
+			maxItems = config.DefaultNotifyMaxItems
+		}
+		items := fc.Notifications
+		if len(items) > maxItems {
+			items = items[:maxItems]
+		}
+		outItems := make([]protocol.NotificationItem, len(items))
+		copy(outItems, items)
+		return protocol.Widget{
+			ID:            card.ID,
+			Kind:          protocol.WidgetKindNotificationCenter,
+			Label:         card.Title,
+			Color:         card.Color,
+			Notifications: outItems,
+			UnreadCount:   fc.UnreadNotifications,
+		}
+	case config.CanvasCardMedia:
+		avail := false
+		return protocol.Widget{
+			ID:        card.ID,
+			Kind:      protocol.WidgetKindMedia,
+			Label:     card.Title,
+			Color:     card.Color,
+			Available: &avail,
+			Media:     &protocol.MediaInfo{CanControl: true},
+		}
 	default:
 		return protocol.Widget{ID: card.ID, Kind: protocol.WidgetKindEmpty}
 	}
@@ -521,12 +647,23 @@ func WidgetsDigest(widgets []protocol.Widget) ([32]byte, error) {
 
 // FrameDigest hashes both template pages and flat widgets for diff-only frame suppression.
 func FrameDigest(pages []protocol.MonitorPageFrame, widgets []protocol.Widget) ([32]byte, error) {
+	return FrameDigestFull(pages, widgets, 0)
+}
+
+// FrameDigestFull hashes template pages, flat widgets, and top-bar unread notification count.
+func FrameDigestFull(
+	pages []protocol.MonitorPageFrame,
+	widgets []protocol.Widget,
+	unreadNotifications int,
+) ([32]byte, error) {
 	payload := struct {
-		Pages   []protocol.MonitorPageFrame `json:"p"`
-		Widgets []protocol.Widget           `json:"w"`
+		Pages  []protocol.MonitorPageFrame `json:"p"`
+		Widget []protocol.Widget           `json:"w"`
+		Unread int                         `json:"u,omitempty"`
 	}{
-		Pages:   pages,
-		Widgets: widgets,
+		Pages:  pages,
+		Widget: widgets,
+		Unread: unreadNotifications,
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {
