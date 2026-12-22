@@ -267,23 +267,40 @@ Primary V1 targets:
    `kind: "system"` controls including lock, display off, mute, volume ±, play/pause, and screenshot, plus embedded
    hardware metric cards), all configurable via a dedicated WYSIWYG `Home` editor in the Web Console (`97.6 KB`
    v2-signed Release APK, `versionCode=3`).
-8. **v0.4.0 — Monitor Visual Overhaul, Ecosystem Widgets & Multi-Style Standby** *(Implemented)*:
+8. **v0.4.0 — Monitor Visual Overhaul, Ecosystem Widgets & Multi-Style Standby** *(Released)*:
    - **Monitor & Visual Density Upgrade**: cached CPU/GPU hardware model names (`meta`), temp/power pill badges
      (`badge`), subtle 3-line horizontal sparkline gridlines, semantic default accent palette (CPU mint `#34D399`, GPU
      lime `#A3E635`, RAM/`storage_ram` lavender `#A78BFA`, Disk slate `#94A3B8`, NET `↑` sky `#38BDF8` / `↓` amber
      `#F59E0B`), composite **Storage & Memory (`storage_ram`)** card combining Uptime + RAM bar + optional VRAM bar +
-     up to 3 side-by-side disk bars, and `Ping + packet loss %` in the `NET` header.
+     up to 3 side-by-side disk bars (filtering macOS `nobrowse` system volumes), and `Ping + Loss %` in the `NET` header.
    - **Ecosystem & Home Widget Library**: optional zero-cost-when-disabled built-in **Weather** source (keyless
      Open-Meteo with city geocoding search, `0` goroutines when disabled/idle/asleep, pure-Canvas vector icons and
      per-`host_id` 3h cache on Android), borderless **Clock + Weather Hero** card (light typography, dimmed colon,
-     superscript seconds, `h == 1` compact vs `h >= 2` full weather), standalone `weather` Home card, Home **Push slot
-     (`type: "push"`)** with trailing-page deduplication, 7th Web Console `#/push` manager page, and zero-dependency
-     native PowerShell/Shell example scripts (`scripts/examples/`).
+     superscript seconds, locale-aware short date, prominent `h == 1` / `h >= 2` weather), standalone `weather` Home
+     card, Home **Push slot (`type: "push"`)** with trailing-page deduplication, 7th Web Console `#/push` manager page,
+     and zero-dependency native PowerShell/Shell example scripts (`scripts/examples/`).
    - **Standby Clock & Night Schedule**: 3 pure-Canvas fullscreen standby styles (`minimal`, `flip` redrawing only on
      digit change, `info` with cached weather), one-tap online manual standby button (reporting `page: "clock"` ->
      `0.0%` server CPU), and per-`host_id` synced night schedule (`dim` brightness `1–100%` or `sleep` overriding
-     always-on clock, 3-minute tap-to-wake override, automatic wake at window end via `HostWakeService`).
-9. **v0.5.0 / Backlog**: local zero-traffic **Pomodoro / Timer** Home card on Android, multi-page Bento canvases,
-   native `media` now-playing card (Windows SMTC / macOS MediaRemote + optional `96×96` hashed album art + synced
-   lyrics), `hotkey` macro actions, custom launcher icon uploads, unprivileged native ICMP Ping (`IcmpSendEcho` on
-   Windows / `udp4` DGRAM ICMP on macOS), Linux server adapter, and extra panel color themes.
+     always-on clock, 3-minute tap-to-wake override, automatic wake at window end via `HostWakeService`). Shipped as
+     `113.8 KB` v2-signed Release APK (`versionCode=4`, `24.1 MB` PSS on LX04).
+9. **v0.5.0 — Unified `12×4` Multi-Page Canvas, Card Catalog & Resizable Editor** *(Next — Planned)*:
+   - **Unified Page & Card Architecture**: replace separate fixed Home / Monitor / Launcher page silos with a single
+     multi-page **`12×4` logical grid canvas** (`pages[]`) and a categorized **Card Catalog** (Hardware, Time & Weather,
+     Controls & Launcher, Push), plus one-click **Page Presets** (Home Dashboard, `2×2`/`3×2` Monitor, App Launcher,
+     Minimal Clock) that become fully editable canvas pages.
+   - **Multi-Device Responsive Scaling & Interactive Edge Resize**: render the `12×4` logical grid proportionally across
+     landscape screens (LX04 4", phones, tablets) with per-card `minW`/`minH` guardrails and portrait flow reflow; add
+     direct border/corner drag-resize and a preview device-size switcher (LX04 / Phone / Tablet) in the Web Console.
+   - **Streamlined 5-Page Web Console & Seamless Launcher Flow**: consolidate sidebar navigation to 5 pages
+     (**Overview**, **Canvas**, **Actions & Push** with tabs, **Devices**, **Settings**); support both `action_grid`
+     container cards and single `action_tile` quick-button cards, with an inline **"+ Scan / New App"** modal inside
+     the Canvas card inspector so users never need to leave the canvas to add launcher items.
+   - **Lossless Migration & Additive Protocol**: auto-migrate legacy `home`/`monitor`/`launcher` configs into equivalent
+     `12×4` `pages[]` in memory on startup (persisting new format with `config.yaml.bak` on first save); keep wire
+     protocol additive (`frame.pages[]` with `template: "canvas"`, `cols: 12`, `rows: 4`), upgrade Android
+     `BentoPageView` into generic `CanvasPageView`, and preserve per-page zero-poll CPU budgets.
+10. **v0.6.0 / Backlog**: plug-in cards on the unified catalog — local zero-traffic **Pomodoro / Timer** on Android,
+    native `media` now-playing card (Windows SMTC / macOS MediaRemote + optional `96×96` hashed album art + synced
+    lyrics), `hotkey` macro actions, custom launcher icon uploads, unprivileged native ICMP Ping (`IcmpSendEcho` on
+    Windows / `udp4` DGRAM ICMP on macOS), Linux server adapter, and extra panel color themes.
