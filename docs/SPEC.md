@@ -285,7 +285,7 @@ Primary V1 targets:
      `0.0%` server CPU), and per-`host_id` synced night schedule (`dim` brightness `1–100%` or `sleep` overriding
      always-on clock, 3-minute tap-to-wake override, automatic wake at window end via `HostWakeService`). Shipped as
      `113.8 KB` v2-signed Release APK (`versionCode=4`, `24.1 MB` PSS on LX04).
-9. **v0.5.0 — Unified `12×4` Multi-Page Canvas, Card Catalog & Resizable Editor** *(Implemented)*:
+9. **v0.5.0 — Unified `12×4` Multi-Page Canvas, Card Catalog & Resizable Editor** *(Released)*:
    - **Unified Page & Card Architecture**: replaced separate fixed Home / Monitor / Launcher page silos with a single
      multi-page **`12×4` logical grid canvas** (`pages[]`) and a categorized **Card Catalog** (Hardware, Time & Weather,
      Controls & Launcher, Push), plus one-click **Page Presets** (Blank, Home Dashboard, `2×2`/`3×2` Monitor, App
@@ -310,7 +310,31 @@ Primary V1 targets:
      for per-page `0.0%` idle CPU); upgraded Android `BentoPageView` to generic `CanvasPageView` with on-demand
      active-page materialization (`versionCode=5`, `118.0 KB` v2-signed Release APK, `24.8 MB` multi-page PSS on LX04,
      `WebViews: 0`).
-10. **v0.6.0 / Backlog**: plug-in cards on the unified catalog — local zero-traffic **Pomodoro / Timer** on Android,
-    native `media` now-playing card (Windows SMTC / macOS MediaRemote + optional `96×96` hashed album art + synced
-    lyrics), `hotkey` macro actions, custom launcher icon uploads, unprivileged native ICMP Ping (`IcmpSendEcho` on
-    Windows / `udp4` DGRAM ICMP on macOS), Linux server adapter, and extra panel color themes.
+10. **v0.6.0 — Card Ecosystem Enrichment, Notification Center, Visual Polish & Bugfixes** *(Next)*:
+    - **Card Catalog Reorganization & Visual Previews**: recategorize cards by usage scenario in the Web Studio catalog
+      modal with miniature visual previews and clear supported-size / min-size badges.
+    - **New Canvas Cards**:
+      - **Now Playing (`media`)**: track title, artist, playback progress, prev/play-pause/next controls, and optional
+        `96×96` hash-cached album art (Windows SMTC + macOS native adapter; zero polling when no `media` card is on the
+        active page; lyrics deferred).
+      - **Pomodoro / Timer (`pomodoro`)**: pure-local zero-traffic Android focus/break timer card with tap-to-toggle and
+        reset.
+      - **Quick Note (`note`)**: static reminder / daily motto / checklist text card with alignment and font-size
+        options.
+      - **Photo Carousel (`photo`)**: points to a local host directory; server lazily downscales images (`<= 400px` wide
+        JPEG/WebP, hash-cached) and Android retains at most 1 decoded `Bitmap` at a time to stay inside the `< 30 MB`
+        PSS budget.
+      - **Notification Center (`notification_center`) + `POST /api/notify`**: reverse-chronological notification feed
+        (title, body, source, level, timestamp) with on-device tap-to-read / clear, keeping `/api/push` dedicated to
+        keyed metric/status slot cards.
+    - **Existing Card Polish & Windows Bugfixes**:
+      - Refine LX04 4" typography, alignment, and truncation across narrow/single-row cards (clock, weather, volume,
+        metric, `stats_quad` color consistency, graceful unavailable-sensor fallback, optional disk mount / NIC target
+        selection).
+      - Fix Windows app discovery missing software under `Program Files` (augment Start Menu `.lnk` scan with registry
+        `Uninstall` / `App Paths` / `Program Files` top-level executables), extract icons automatically on save when a
+        manual `.exe` target has an empty `icon`, add clean letter-badge fallback on Android when an action has no icon,
+        and trace why manually added Windows `.exe` actions were missing on the panel.
+11. **v0.7.0 / Backlog**: `hotkey` macro actions, custom launcher icon uploads, synced `media` lyrics, unprivileged
+    native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), extra panel color themes, and Linux
+    server adapter.
