@@ -181,6 +181,7 @@ class CanvasActionTileCardView(
     private val compact: Boolean,
     private val short: Boolean,
     private val onActionClick: (LayoutAction) -> Unit,
+    private val narrow: Boolean = false,
     private val onRequestIcon: (String, (Bitmap?) -> Unit) -> Unit,
 ) : LinearLayout(context), WidgetBindable {
     private val iconView: ImageView
@@ -198,7 +199,16 @@ class CanvasActionTileCardView(
         background = OndeeTheme.glassTileDrawable(context, null, pressed = false, radiusDp = 10f)
         isClickable = true
 
-        val iconPx = OndeeTheme.dp(context, if (short) 18f else if (compact) 28f else 34f)
+        val iconPx =
+            OndeeTheme.dp(
+                context,
+                when {
+                    short -> 18f
+                    narrow -> 30f
+                    compact -> 40f
+                    else -> 46f
+                },
+            )
         iconView =
             ImageView(context).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
@@ -208,7 +218,12 @@ class CanvasActionTileCardView(
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (short) 11.5f else if (compact) 12f else 13.5f,
+                    when {
+                        short -> 11.5f
+                        narrow -> 11f
+                        compact -> 12f
+                        else -> 13.5f
+                    },
                 )
                 typeface =
                     android.graphics.Typeface.create(

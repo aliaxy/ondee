@@ -122,7 +122,14 @@ class CanvasPageView(
             WidgetKind.ACTION_GRID ->
                 CanvasActionGridCardView(context, compact, w12, h4, onActionClick, onRequestIcon)
             WidgetKind.ACTION_TILE ->
-                CanvasActionTileCardView(context, compact, short, onActionClick, onRequestIcon)
+                CanvasActionTileCardView(
+                    context = context,
+                    compact = compact,
+                    short = short,
+                    onActionClick = onActionClick,
+                    onRequestIcon = onRequestIcon,
+                    narrow = w12 <= 2,
+                )
             WidgetKind.METRIC -> MetricCardView(context, compact || narrow, short = short)
             WidgetKind.RING -> RingCardView(context, compact, hero, narrow)
             WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, narrow)
