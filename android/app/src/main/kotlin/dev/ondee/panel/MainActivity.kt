@@ -54,7 +54,7 @@ import dev.ondee.panel.ui.OndeeTheme
 import dev.ondee.panel.ui.PageIndicatorView
 import dev.ondee.panel.ui.PairingOverlayView
 import dev.ondee.panel.ui.StandbyClockView
-import dev.ondee.panel.ui.createBottomChrome
+import dev.ondee.panel.ui.createTopChrome
 import java.util.Date
 import java.util.concurrent.Executors
 
@@ -352,6 +352,28 @@ class MainActivity : Activity() {
             }
 
         val compact = layoutSpec.isCompact
+        val topHandles =
+            createTopChrome(
+                context = this,
+                compact = compact,
+                onSelectPage = { idx -> pager.setCurrentPage(idx, smooth = true) },
+                onTapHost = {
+                    ScreenWakeHelper.triggerHapticTick(this)
+                    openHostSwitcherOrPairing()
+                },
+                onTapStandby = {
+                    ScreenWakeHelper.triggerHapticTick(this)
+                    applyTransition(stateMachine.enterManualStandby(panelState, nowMs()))
+                },
+            )
+        pageIndicator = topHandles.pageIndicator
+        hostPillDotView = topHandles.hostDot
+        hostPillNameView = topHandles.hostName
+        panelContainer.addView(
+            topHandles.container,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 28f)),
+        )
+
         pager =
             HorizontalPagerView(this).apply {
                 onPageChanged = { idx ->
@@ -367,28 +389,6 @@ class MainActivity : Activity() {
                 }
             }
         panelContainer.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-
-        val bottomHandles =
-            createBottomChrome(
-                context = this,
-                compact = compact,
-                onSelectPage = { idx -> pager.setCurrentPage(idx, smooth = true) },
-                onTapHost = {
-                    ScreenWakeHelper.triggerHapticTick(this)
-                    openHostSwitcherOrPairing()
-                },
-                onTapStandby = {
-                    ScreenWakeHelper.triggerHapticTick(this)
-                    applyTransition(stateMachine.enterManualStandby(panelState, nowMs()))
-                },
-            )
-        pageIndicator = bottomHandles.pageIndicator
-        hostPillDotView = bottomHandles.hostDot
-        hostPillNameView = bottomHandles.hostName
-        panelContainer.addView(
-            bottomHandles.container,
-            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 44f)),
-        )
 
         root.addView(
             panelContainer,

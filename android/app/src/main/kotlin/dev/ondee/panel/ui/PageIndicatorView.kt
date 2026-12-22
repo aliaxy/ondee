@@ -67,7 +67,7 @@ class PageIndicatorView(context: Context) : View(context) {
             (dotsWidth + OndeeTheme.dpF(context, 32f))
                 .toInt()
                 .coerceAtLeast(OndeeTheme.dp(context, 48f))
-        val desiredH = OndeeTheme.dp(context, 32f)
+        val desiredH = OndeeTheme.dp(context, 28f)
         setMeasuredDimension(
             resolveSize(desiredW, widthMeasureSpec),
             resolveSize(desiredH, heightMeasureSpec),
@@ -113,7 +113,7 @@ class PageIndicatorView(context: Context) : View(context) {
     override fun performClick(): Boolean = super.performClick()
 }
 
-internal data class BottomChromeHandles(
+internal data class TopChromeHandles(
     val container: FrameLayout,
     val pageIndicator: PageIndicatorView,
     val hostDot: View,
@@ -121,23 +121,24 @@ internal data class BottomChromeHandles(
 )
 
 /**
- * Builds the 3-slot bottom chrome (host pill · page dots · standby pill) with safe insets that stay
- * clear of LX04's 20dp (30px) transparent SystemUI edge gesture strips (left/right/bottom).
+ * Builds the single unified 28dp top chrome (host pill · page dots · standby pill). Placing all
+ * chrome at the top avoids LX04's bottom 20dp (30px) SystemUI home-gesture strip with zero wasted
+ * bottom clearance, while 20dp/22dp horizontal insets stay clear of the left/right edge strips.
  */
-internal fun createBottomChrome(
+internal fun createTopChrome(
     context: Context,
     compact: Boolean,
     onSelectPage: (Int) -> Unit,
     onTapHost: () -> Unit,
     onTapStandby: () -> Unit,
-): BottomChromeHandles {
+): TopChromeHandles {
     val bar =
         FrameLayout(context).apply {
             setPadding(
                 OndeeTheme.dp(context, 20f),
                 OndeeTheme.dp(context, 2f),
                 OndeeTheme.dp(context, 22f),
-                OndeeTheme.dp(context, 18f),
+                0,
             )
         }
     val indicator =
@@ -240,5 +241,5 @@ internal fun createBottomChrome(
             Gravity.END or Gravity.CENTER_VERTICAL,
         ),
     )
-    return BottomChromeHandles(bar, indicator, dotView, nameView)
+    return TopChromeHandles(bar, indicator, dotView, nameView)
 }

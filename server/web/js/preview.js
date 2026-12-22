@@ -1360,14 +1360,14 @@ export function renderCanvasPreview(container, opts) {
     <div class="cv-scale-wrap">
       <div class="lx04-bezel exact-dp device-${escapeHTML(deviceMode)}">
         <div class="lx04-screen exact-dp device-${escapeHTML(deviceMode)}" style="width:${dims.w}px;height:${dims.h}px">
+          <div class="lx04-chrome-bar">
+            <span class="lx04-chrome-host"><span class="lx04-pill-dot"></span><span>${escapeHTML(hostName || "ondee")}</span></span>
+            <div class="lx04-dots">${dots}</div>
+            <span class="lx04-chrome-moon" title="Standby">${renderSystemIconSVG("display_off", 12)}</span>
+          </div>
           <div class="lx04-canvas-grid ${isPortrait ? "portrait" : ""}" style="--cv-cols:${cols};--cv-rows:${rows}">
             ${guideCells.join("")}
             ${cardEls.join("")}
-          </div>
-          <div class="lx04-bottom-bar">
-            <span class="lx04-bottom-host"><span class="lx04-pill-dot"></span><span>${escapeHTML(hostName || "ondee")}</span></span>
-            <div class="lx04-dots">${dots}</div>
-            <span class="lx04-bottom-moon" title="Standby">${renderSystemIconSVG("display_off", 12)}</span>
           </div>
         </div>
       </div>
