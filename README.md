@@ -50,7 +50,7 @@ ondee/
 ├── docs/                                # Product spec, architecture, and device notes (LX04)
 ├── server/                              # Go server (Windows + macOS, zero-build go:embed web UI)
 ├── android/                             # Kotlin + Gradle native Android client (pure Views)
-└── scripts/                             # Helper scripts (cross-compile, LHM setup, LX04 debloat)
+└── scripts/                             # Helper scripts (LHM setup, LaunchAgent, LX04 debloat, Push API examples)
 ```
 
 ## Installation & Daily Usage
@@ -106,15 +106,22 @@ Standard toolchains work directly:
 
 ## Status
 
-**V1 complete and verified on reference hardware (Xiaomi LX04 + Windows & macOS dual-host).**
+**`v0.4.0` ready (verified on Xiaomi LX04 + Windows & macOS dual-host across `v0.1.0`–`v0.3.0`; `v0.4.0` Release APK `~110 KB`).**
 
-- Go server (`server/`): Windows & macOS telemetry collectors, Start Menu / `/Applications` launchers (with batched
-  `NSWorkspace` icon extraction on macOS), embedded `127.0.0.1` Web Admin UI, Push API, and page-aware diff-only WSS hub.
-- Android client (`android/`): pure `View`/`Canvas` Kotlin client (`79.9 KB` signed Release APK), pinned ECDSA TLS +
-  RFC 6455 WSS, UDP `9092` discovery + 6-digit pairing, multi-host switching & 15s auto-failover, `4×2` launcher with
-  icon cache, standby clock + always-on toggle, 10m auto-sleep wake service, and `BOOT_COMPLETED` autostart.
+- **Composable Home (`4×2` Bento) & Monitor**: drag-and-drop `4×2` Home grid (borderless Clock + Weather Hero, 4-in-1
+  PC Stats, CoreAudio System Volume, Host Info, Quick Actions + 7 built-in cross-platform system controls, standalone
+  Weather, and mounted Push slots) plus multi-page Monitor templates with CPU/GPU hardware model names, temp/power pill
+  badges, 3-line sparkline gridlines, semantic accent palette, `NET` Ping + packet loss %, and composite `storage_ram`
+  (Uptime + RAM + VRAM + multi-disk bars).
+- **Ecosystem & 7-Page Web Console (`127.0.0.1:9090`)**: optional keyless Open-Meteo weather (0 goroutines when
+  disabled or idle), live SSE Push widgets manager (`#/push`), and zero-dependency native PowerShell/Shell Push API
+  example scripts (`scripts/examples/`).
+- **Multi-Style Standby & Night Schedule**: 3 pure-Canvas fullscreen standby styles (`minimal`, `flip`, `info` with
+  per-`host_id` cached weather), one-tap online manual standby (`0.0%` server CPU), synced night `dim`/`sleep`
+  schedules with 3-minute tap-to-wake, 15s multi-host failover, and `HostWakeService` auto-wake.
 
-See [docs/SPEC.md](docs/SPEC.md) and [docs/LX04.md](docs/LX04.md) for architecture details and full benchmark results.
+See [docs/SPEC.md](docs/SPEC.md), [protocol/PROTOCOL.md](protocol/PROTOCOL.md), and [docs/LX04.md](docs/LX04.md) for
+architecture details and benchmark results.
 
 ## License
 

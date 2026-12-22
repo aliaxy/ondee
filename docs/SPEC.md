@@ -36,7 +36,13 @@ Primary V1 targets:
   ~`125×125 dp` per cell) where users freely add, drag-reposition, and resize non-overlapping cards (`1×1`, `2×1`,
   `1×2`, `2×2`, `4×1`).
 - **Composable card pool**:
-  - **Clock (`clock`)**: local zero-traffic Android clock with large time (`HH:MM`, optional seconds) and date/weekday.
+  - **Clock (`clock`)**: local zero-traffic Android clock with light large time (`HH:MM`, dimmed colon, optional
+    superscript seconds), date/weekday, optional `borderless` Hero mode, and optional shared weather summary (`h == 1`
+    compact icon + temp, `h >= 2` full summary with hi/lo & feels-like).
+  - **Weather (`weather`)**: standalone current weather card (`1×1` compact or `2×1` detailed) backed by optional
+    zero-cost-when-disabled Open-Meteo weather (keyless; city search or manual coordinates; 0 goroutines when disabled).
+  - **Push Slot (`push`)**: binds a specific `/api/push/{id}` widget directly onto the `4×2` Home grid (deduplicated
+    from trailing Push pages; displays a quiet waiting placeholder when idle).
   - **4-in-1 PC Stats (`stats_quad`)**: compact 2×2 hardware overview (default `CPU / GPU / RAM / NET`) with threshold
     coloring.
   - **System Volume (`volume`)**: live host master volume percentage bar + `−` / `Mute` / `+` touch buttons (no
@@ -44,8 +50,8 @@ Primary V1 targets:
   - **Host Info (`host`)**: hostname, OS badge, uptime, and battery/status summary.
   - **Quick Actions (`actions`)**: 1–4 touch buttons referencing saved launcher `action_id`s or built-in `sys:<target>`
     system controls.
-  - **Hardware Metric (`metric`)**: embeds any `CPU`, `GPU`, `RAM`, `NET`, `DISK`, `BATTERY`, or `UPTIME` card using
-    `sparkline`, `ring`, `metric`, or `stat_pair` styling.
+  - **Hardware Metric (`metric`)**: embeds any `CPU`, `GPU`, `RAM`, `STORAGE_RAM`, `NET`, `DISK`, `BATTERY`, or
+    `UPTIME` card using `sparkline`, `ring`, `metric`, `stat_pair`, or composite `storage_ram` styling.
 - **Default `4×2` preset**: top-left `2×1` Clock, bottom-left `2×1` 4-in-1 PC Stats, top-right `2×1` System Volume,
   bottom-right `2×1` Quick Actions (`Lock`, `Display Off`, `Screenshot`, `Play/Pause`).
 
@@ -54,11 +60,20 @@ Primary V1 targets:
 - **Configurable multi-page monitor**: users configure 1–6 monitor pages in the local Web Console, picking a
   pixel-budgeted safe layout template per page (`grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`) so
   small `533×320 dp` displays never clip or overflow.
-- **Unified 6-hardware metric pool** (`CPU`, `GPU`, `RAM`, `NET`, `DISK`, `BATTERY` + blank):
+- **Unified hardware metric pool** (`CPU`, `GPU`, `RAM`, `STORAGE_RAM`, `NET`, `DISK`, `BATTERY` + blank):
+  - **Visual density upgrade**: CPU/GPU cards display cached hardware model names (`meta`) top-right and temp/power
+    pill badges (`badge`, e.g. `69°C · 14W`); all sparklines draw 3 subtle horizontal reference gridlines (`25% / 50% /
+    75%`); semantic default accents distinguish metrics (CPU mint `#34D399`, GPU lime `#A3E635`, RAM/`storage_ram`
+    lavender `#A78BFA`, Disk slate `#94A3B8`, NET `↑` sky `#38BDF8` + `↓` amber `#F59E0B`), with `warn`/`crit` threshold
+    coloring applied strictly to the primary value and progress bar.
+  - **Composite Storage & Memory (`storage_ram`)**: combines uptime (top-right) + RAM bar (`#A78BFA`) + conditional
+    VRAM bar (`#A3E635`) + up to 3 side-by-side disk bars (`#94A3B8`, system drive first then total capacity descending);
+    used as the default Monitor slot 2 for new installs while preserving existing user configs.
   - Per-card configurable sub-fields (e.g. CPU temp/clock/power/fan, GPU temp/VRAM/power/clock/fan, RAM
     used/free/percent, DISK space/R·W, BATTERY status), visual style (`sparkline` / `ring` / `metric` / `stat_pair`),
     unit preference (`GB` vs `%`, `MB/s` vs `Mbps`), and custom accent color.
-  - **Network**: live upload (`↑`, top) / download (`↓`, bottom) speed with auto-scaled units + optional dual sparkline.
+  - **Network**: live upload (`↑`, `#38BDF8`) / download (`↓`, `#F59E0B`) speed with auto-scaled units, `Ping XXms · X%`
+    rolling packet loss in header, and optional dual sparkline.
 - **UX quality bar (exceeding PhoneBox on small screens)**:
   - High-contrast dark theme readable from arm's length.
   - Threshold color states: `ok` → `warn` → `crit`.
@@ -76,16 +91,28 @@ Primary V1 targets:
 - Instant tactile & visual feedback (press highlight/scale + short haptic vibration if supported) and brief
   success/error toast.
 
-### 3.4 Standby Clock & Power Behavior
+### 3.4 Standby Clock, Manual Standby & Night Schedule
 
-- **Online**: keep screen awake (`FLAG_KEEP_SCREEN_ON`).
-- **All paired hosts offline**: after ~5 seconds, switch to a dim, minimal full-screen clock + offline indicator.
-- **Auto-sleep & always-on clock toggle**: after **10 minutes** of all-hosts-offline inactivity, release wake lock / allow
-  system screen sleep unless the user enables the **"Always-on standby clock"** toggle in the host switcher overlay
-  (which keeps the dim standby clock on continuously).
-- **Auto-wake**: while in auto-sleep, a silent `specialUse` foreground service (`HostWakeService`) probes paired hosts
-  every 15 seconds via UDP `9092` + TCP connect; when any paired host returns online, it pulses a bounded 3-second
-  WakeLock, wakes the screen, and reconnects automatically.
+- **3 pure-Canvas fullscreen standby styles**:
+  - `minimal` (large light digital time + date),
+  - `flip` (retro split-flap tiles with hinge line, redrawing only on digit change — zero continuous animation),
+  - `info` (time + date + per-`host_id` cached weather via pure-Canvas `WeatherIconDrawable`, hidden automatically when
+    older than 3 hours + optional status).
+  - Long-pressing standby (or tapping the subtle style pill) cycles styles and saves a per-`host_id` local override that
+    takes precedence over `layout.standby.style`.
+- **Online one-tap manual standby**: a subtle icon in the panel bottom chrome enters standby immediately even while a
+  host is online, reporting `client.state: "clock"` so server telemetry polling drops to `0.0%` CPU; tapping the screen
+  returns to the active panel.
+- **Night schedule (`dim` / `sleep`)**: synced per `host_id` via `layout.standby.night` (`HH:MM` evaluated in the panel's
+  local timezone, `start != end`, brightness integer `1–100`):
+  - Priority order: `night sleep` (unless 3-minute tap-to-wake override is active) > `night dim` (keeps current screen,
+    sets `screenBrightness = brightness / 100f`) > `manualStandby` > offline 5s standby / 10m auto-sleep.
+  - During `night sleep`, `keepClockAlwaysOn` yields and `HostWakeService` suppresses host wakeups; at night-window end,
+    `HostWakeService`'s existing 15-second loop wakes the screen automatically (within ~15s, no `AlarmManager`) if any
+    host is online or `keepClockAlwaysOn` is enabled.
+- **Auto-sleep & auto-wake**: outside night windows, when all paired hosts stay offline for **10 minutes**, release
+  wake lock unless **"Always-on standby clock"** is enabled; `HostWakeService` probes paired hosts every 15 seconds via
+  UDP `9092` + TCP connect and pulses a bounded 3-second WakeLock on recovery.
 - **Autostart**: launch panel on `BOOT_COMPLETED` (on LX04, keep `MicoLauncher` and `MiVpmService` untouched so voice
   wake continues working).
 
@@ -117,13 +144,15 @@ Primary V1 targets:
   - Bound strictly to `127.0.0.1` (default port `9090`, configurable).
   - Decoupled HTTP JSON API (`/api/console/*` with `/api/admin/*` aliases + SSE `/api/console/events` & on-demand
     `/api/console/preview`) so a future native desktop shell can replace the web UI without changing core logic.
-  - 6-page sidebar navigation (**Overview**, **Home**, **Monitor**, **Launcher**, **Devices**,
+  - 7-page sidebar navigation (**Overview**, **Home**, **Monitor**, **Launcher**, **Push**, **Devices**,
     **Settings & Diagnostics**), bilingual `zh`/`en` toggle, and `dark`/`light`/`system` themes.
   - Features: interactive LX04 `533×320` live preview (WYSIWYG `4×2` Home Bento drag-and-drop & span editor, Monitor
-    click-slot inspector & drag-swap, Save & Push + Revert), on-demand telemetry & audio preview SSE (stops polling
-    when tab is hidden/closed to preserve `0.0%` idle CPU), scanned apps + custom URL/folder/command/system launcher
-    actions with one-click test-run, 6-digit pairing approvals + live device page status, active sensor source
-    diagnostics, Windows `lhm_url` config, and bounded `ondee.log` tail viewer.
+    click-slot inspector & drag-swap, Save & Push + Revert), live SSE Push widgets manager (TTL remaining, test
+    composer, delete, copyable `curl`), optional Weather (city geocoding search + manual lat/lon + test fetch even when
+    disabled) and Standby/Night Schedule settings, on-demand telemetry & audio preview SSE (stops polling when tab is
+    hidden/closed to preserve `0.0%` idle CPU), scanned apps + custom URL/folder/command/system launcher actions with
+    one-click test-run, 6-digit pairing approvals + live device page status, active sensor source diagnostics, Windows
+    `lhm_url` config, and bounded `ondee.log` tail viewer.
 - **Configuration & runtime state** (`os.UserConfigDir()/ondee`, overrideable via `--config-dir` / `ONDEE_CONFIG_DIR`):
   - `config.yaml`: human-editable configuration with event-driven `fsnotify` hot reload (updates connected clients over
     WebSocket within ~1s).
@@ -202,8 +231,8 @@ Primary V1 targets:
   - Medium (`600–840 dp`): `2×2` or `3×2` metrics, `5×2` launcher.
   - Large (`> 840 dp` tablets): `4×2` metrics, `6×3` launcher.
   - Portrait: adaptive vertical stacking.
-- Native primitive renderer: `metric`, `ring`, `sparkline`, `stat_pair`, `stats_quad`, `host`, `volume`,
-  `action_grid`, `text`, `empty`, `clock` (post-v0.3: `media`).
+- Native primitive renderer: `metric`, `ring`, `sparkline`, `stat_pair`, `storage_ram`, `stats_quad`, `host`, `volume`,
+  `action_grid`, `weather`, `text`, `empty`, `clock` (post-v0.4: `media`).
 - Persistent local store (`SharedPreferences` / JSON file) for paired hosts (host ID, name, last IPs, port, SHA-256
   fingerprint, bearer token) + cached `64×64` icons on internal storage.
 
@@ -238,20 +267,23 @@ Primary V1 targets:
    `kind: "system"` controls including lock, display off, mute, volume ±, play/pause, and screenshot, plus embedded
    hardware metric cards), all configurable via a dedicated WYSIWYG `Home` editor in the Web Console (`97.6 KB`
    v2-signed Release APK, `versionCode=3`).
-8. **v0.4.0 — Monitor Visual Overhaul, Ecosystem Widgets & Multi-Style Standby** *(Planned)*:
-   - **Monitor & Visual Density Upgrade**: CPU/GPU hardware model names, right-aligned temp/power pill badges, subtle
-     3-line horizontal sparkline gridlines, consistent semantic accent palette (CPU mint, GPU lime, RAM lavender, Disk
-     slate, NET amber/sky), a new composite **Storage & Memory (`storage_ram`)** card combining Uptime + RAM bar + VRAM
-     bar + split multi-disk bars (`C:`/`D:`), and `Ping + packet loss %` in the `NET` header.
+8. **v0.4.0 — Monitor Visual Overhaul, Ecosystem Widgets & Multi-Style Standby** *(Implemented)*:
+   - **Monitor & Visual Density Upgrade**: cached CPU/GPU hardware model names (`meta`), temp/power pill badges
+     (`badge`), subtle 3-line horizontal sparkline gridlines, semantic default accent palette (CPU mint `#34D399`, GPU
+     lime `#A3E635`, RAM/`storage_ram` lavender `#A78BFA`, Disk slate `#94A3B8`, NET `↑` sky `#38BDF8` / `↓` amber
+     `#F59E0B`), composite **Storage & Memory (`storage_ram`)** card combining Uptime + RAM bar + optional VRAM bar +
+     up to 3 side-by-side disk bars, and `Ping + packet loss %` in the `NET` header.
    - **Ecosystem & Home Widget Library**: optional zero-cost-when-disabled built-in **Weather** source (keyless
-     Open-Meteo, shared by Home and Standby), borderless **Clock + Weather Hero** card (light typography, dimmed colon,
-     superscript seconds, hi/lo & feels-like temp), local zero-traffic **Pomodoro / Timer** card on Android, Home
-     **Push slot (`type: "push"`)** binding external `/api/push/{id}` payloads directly onto the `4×2` Bento grid, plus
-     a Web Console Push widgets manager and lightweight example scripts (AI quota / Home Assistant).
-   - **Standby Clock & Always-On Desk Experience**: 3 native pure-Canvas fullscreen standby styles (Minimal Digital,
-     Retro Flip Clock, Info + Weather), one-tap manual standby entry from the panel bottom chrome (reporting
-     `page: "clock"` so server polling drops to `0.0%`), and scheduled night-dimming / auto-sleep windows.
-9. **v0.5.0 / Backlog**: multi-page Bento canvases, native `media` now-playing card (Windows SMTC / macOS MediaRemote
-   - optional `96×96` hashed album art + synced lyrics), `hotkey` macro actions, custom launcher icon uploads,
-   unprivileged native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), Linux server adapter, and
-   extra panel color themes.
+     Open-Meteo with city geocoding search, `0` goroutines when disabled/idle/asleep, pure-Canvas vector icons and
+     per-`host_id` 3h cache on Android), borderless **Clock + Weather Hero** card (light typography, dimmed colon,
+     superscript seconds, `h == 1` compact vs `h >= 2` full weather), standalone `weather` Home card, Home **Push slot
+     (`type: "push"`)** with trailing-page deduplication, 7th Web Console `#/push` manager page, and zero-dependency
+     native PowerShell/Shell example scripts (`scripts/examples/`).
+   - **Standby Clock & Night Schedule**: 3 pure-Canvas fullscreen standby styles (`minimal`, `flip` redrawing only on
+     digit change, `info` with cached weather), one-tap online manual standby button (reporting `page: "clock"` ->
+     `0.0%` server CPU), and per-`host_id` synced night schedule (`dim` brightness `1–100%` or `sleep` overriding
+     always-on clock, 3-minute tap-to-wake override, automatic wake at window end via `HostWakeService`).
+9. **v0.5.0 / Backlog**: local zero-traffic **Pomodoro / Timer** Home card on Android, multi-page Bento canvases,
+   native `media` now-playing card (Windows SMTC / macOS MediaRemote + optional `96×96` hashed album art + synced
+   lyrics), `hotkey` macro actions, custom launcher icon uploads, unprivileged native ICMP Ping (`IcmpSendEcho` on
+   Windows / `udp4` DGRAM ICMP on macOS), Linux server adapter, and extra panel color themes.

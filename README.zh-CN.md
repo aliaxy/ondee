@@ -44,7 +44,7 @@ ondee/
 ├── docs/                                # 产品规格、架构设计与参考设备说明（LX04）
 ├── server/                              # Go 服务端（Win + Mac，零构建 go:embed 网页管理页）
 ├── android/                             # Kotlin + Gradle 原生 Android 客户端（纯 View）
-└── scripts/                             # 辅助脚本（交叉编译、LHM 自启、LX04 精简）
+└── scripts/                             # 辅助脚本（LHM 自启、LaunchAgent、LX04 精简、Push API 示例）
 ```
 
 ## 安装与日常使用
@@ -94,12 +94,13 @@ devenv tasks run server:build:windows
 
 ## 当前状态
 
-**V1 已完成并在参考设备（小米 LX04 + Windows & macOS 双主机）完成全链路实机验收。**
+**`v0.4.0` 已就绪（`v0.1.0`–`v0.3.0` 已在小米 LX04 + Windows & macOS 双主机实机验收；`v0.4.0` Release APK 约 `110 KB`）。**
 
-- Go 服务端（`server/`）：Windows 与 macOS 性能采集器、开始菜单 / `/Applications` 启动器（macOS 批量 `NSWorkspace` 图标渲染）、内嵌 `127.0.0.1` 网页管理后台、本地 Push API 与页面感知差分推送 WSS Hub。
-- Android 客户端（`android/`）：纯 `View`/`Canvas` 原生 Kotlin 客户端（签名版 Release APK `79.9 KB`）、ECDSA 叶证书固定 + RFC 6455 WSS、UDP `9092` 发现 + 6 位码配对、双主机切换与 15s 自动故障转移、`4×2` 启动器与图标缓存、待机时钟 + 常亮开关、10 分钟息屏自动唤醒服务及 `BOOT_COMPLETED` 开机自启。
+- **可自由混排 Home（`4×2` Bento）与升级版监控页**：支持所见即所得 `4×2` 首页编排（无边框时钟 + 天气 Hero、四合一硬件概览、纯 CoreAudio 音量卡、主机信息、快捷动作栏与 7 项跨平台内置系统控制、独立天气卡、挂载 Push 槽位）；监控页支持 CPU/GPU 硬件型号、温功耗胶囊徽章、折线图三线参考网格、语义配色、`NET` 丢包率以及复合内存存储卡 `storage_ram`（运行时间 + RAM + VRAM + 多盘符进度条）。
+- **生态能力与 7 页网页控制台（`127.0.0.1:9090`）**：可选免 Key Open-Meteo 天气源（关闭或空闲时 `0` goroutine）、基于 SSE 的实时 Push 管理页（`#/push`），以及零依赖原生 PowerShell / Shell 推送示例脚本（`scripts/examples/`）。
+- **多样式待机与夜间计划**：3 套纯 Canvas 全屏待机时钟（极简 / 复古翻页 / 天气信息流）、在线一键手动切待机（上报 `clock` 让服务端自动归零 `0.0%` CPU）、按主机同步的夜间压暗/自动息屏计划（含 3 分钟触控临时唤醒与窗口结束自动亮屏）、15 秒多主机自动故障转移及 `HostWakeService` 唤醒服务。
 
-完整规格与 LX04 实测对比见 [docs/SPEC.md](docs/SPEC.md) 与 [docs/LX04.md](docs/LX04.md)。
+完整规格与 LX04 实测对比见 [docs/SPEC.md](docs/SPEC.md)、[protocol/PROTOCOL.md](protocol/PROTOCOL.md) 与 [docs/LX04.md](docs/LX04.md)。
 
 ## 开源协议
 

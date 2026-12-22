@@ -1,11 +1,11 @@
 import { t } from "./i18n.js";
 import {
   CARD_ACCENTS,
-  METRICS,
-  TEMPLATES,
   getMetricMeta,
   isMetricAvailable,
+  METRICS,
   renderMonitorPreview,
+  TEMPLATES,
   templateSlotCount,
 } from "./preview.js";
 
