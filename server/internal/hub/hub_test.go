@@ -709,3 +709,46 @@ func TestHubWeatherLifecycleZeroGoroutinesAndStandbyLayout(t *testing.T) {
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 	waitZeroWeather(h, "after last client disconnects")
 }
+
+func TestV060QuadSemanticColorsNetTargetAndUnavailableFallback(t *testing.T) {
+	cfg := config.Default()
+	cfg.Pages = []config.CanvasPage{
+		{
+			ID:   "p1",
+			Cols: config.CanvasGridCols,
+			Rows: config.CanvasGridRows,
+			Cards: []config.CanvasCard{
+				{ID: "q1", Type: config.CanvasCardStatsQuad, X: 0, Y: 0, W: 6, H: 2, Metrics: []string{config.MetricCPU, config.MetricGPU, config.MetricRAM, config.MetricNet}},
+				{ID: "n1", Type: config.CanvasCardMetric, X: 6, Y: 0, W: 6, H: 2, Metric: config.MetricNet, Style: config.SlotStyleStatPair, Target: "en0"},
+				{ID: "b1", Type: config.CanvasCardMetric, X: 0, Y: 2, W: 6, H: 2, Metric: config.MetricBattery, Style: config.SlotStyleMetric},
+			},
+		},
+	}
+	cfg.Normalize()
+
+	snap := &platform.Snapshot{
+		CPUPercent:   22,
+		RAMPercent:   50,
+		NetRxBytesPS: 10 * 1024 * 1024,
+		NetTxBytesPS: 2 * 1024 * 1024,
+		NetInterfaces: []platform.NetInterface{
+			{ID: "en0", Label: "en0", RxBytesPS: 3 * 1024 * 1024, TxBytesPS: 512 * 1024},
+		},
+	}
+	pages, _ := BuildFramePagesWithContext(&FrameContext{Snap: snap}, &cfg, nil)
+	ws := pages[0].Widgets
+
+	// 1. stats_quad carries canonical semantic colors.
+	if ws[0].Stats[0].Color != colorCPU || ws[0].Stats[1].Color != colorGPU ||
+		ws[0].Stats[2].Color != colorRAM || ws[0].Stats[3].Color != colorNetUp {
+		t.Fatalf("unexpected stats_quad semantic colors: %+v", ws[0].Stats)
+	}
+	// 2. NET target="en0" isolates en0 throughput and labels it cleanly.
+	if ws[1].Label != "NET en0" || ws[1].AValue != "512 KB/s" || ws[1].BValue != "3.0 MB/s" {
+		t.Fatalf("unexpected targeted NET widget: %+v", ws[1])
+	}
+	// 3. Unavailable desktop battery reports Available=false gracefully.
+	if ws[2].Available == nil || *ws[2].Available || ws[2].Value != "—" {
+		t.Fatalf("expected graceful unavailable fallback, got %+v", ws[2])
+	}
+}

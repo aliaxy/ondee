@@ -477,36 +477,36 @@ func buildQuadStatTile(metric string, snap *platform.Snapshot, th config.Thresho
 	switch metric {
 	case config.MetricCPU:
 		if snap == nil {
-			return protocol.StatTile{Label: "CPU", Value: "—", Level: protocol.LevelOK}
+			return protocol.StatTile{Label: "CPU", Value: "—", Level: protocol.LevelOK, Color: colorCPU}
 		}
 		pct := math.Round(clampPercent(snap.CPUPercent))
-		return protocol.StatTile{Label: "CPU", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.CPU)}
+		return protocol.StatTile{Label: "CPU", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.CPU), Color: colorCPU}
 	case config.MetricGPU:
 		if snap == nil || snap.GPUPercent == nil {
-			return protocol.StatTile{Label: "GPU", Value: "—", Level: protocol.LevelOK}
+			return protocol.StatTile{Label: "GPU", Value: "—", Level: protocol.LevelOK, Color: colorGPU}
 		}
 		pct := math.Round(clampPercent(*snap.GPUPercent))
-		return protocol.StatTile{Label: "GPU", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.GPU)}
+		return protocol.StatTile{Label: "GPU", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.GPU), Color: colorGPU}
 	case config.MetricRAM:
 		if snap == nil {
-			return protocol.StatTile{Label: "RAM", Value: "—", Level: protocol.LevelOK}
+			return protocol.StatTile{Label: "RAM", Value: "—", Level: protocol.LevelOK, Color: colorRAM}
 		}
 		pct := math.Round(clampPercent(snap.RAMPercent))
-		return protocol.StatTile{Label: "RAM", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.RAM)}
+		return protocol.StatTile{Label: "RAM", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.RAM), Color: colorRAM}
 	case config.MetricNet:
 		if snap == nil {
-			return protocol.StatTile{Label: "NET", Value: "—", Level: protocol.LevelOK}
+			return protocol.StatTile{Label: "NET", Value: "—", Level: protocol.LevelOK, Color: colorNetUp}
 		}
-		return protocol.StatTile{Label: "NET", Value: "↓" + FormatRateCompact(snap.NetRxBytesPS), Level: protocol.LevelOK}
+		return protocol.StatTile{Label: "NET", Value: "↓" + FormatRateCompact(snap.NetRxBytesPS), Level: protocol.LevelOK, Color: colorNetUp}
 	case config.MetricDisk:
 		if snap == nil || snap.DiskPercent == nil {
-			return protocol.StatTile{Label: "DISK", Value: "—", Level: protocol.LevelOK}
+			return protocol.StatTile{Label: "DISK", Value: "—", Level: protocol.LevelOK, Color: colorDisk}
 		}
 		pct := math.Round(clampPercent(*snap.DiskPercent))
-		return protocol.StatTile{Label: "DISK", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.RAM)}
+		return protocol.StatTile{Label: "DISK", Value: fmt.Sprintf("%.0f%%", pct), Level: levelFor(pct, th.RAM), Color: colorDisk}
 	case config.MetricBattery:
 		if snap == nil || snap.BatteryPct == nil {
-			return protocol.StatTile{Label: "BAT", Value: "—", Level: protocol.LevelOK}
+			return protocol.StatTile{Label: "BAT", Value: "—", Level: protocol.LevelOK, Color: colorCPU}
 		}
 		pct := math.Round(clampPercent(*snap.BatteryPct))
 		lvl := protocol.LevelOK
@@ -517,12 +517,12 @@ func buildQuadStatTile(metric string, snap *platform.Snapshot, th config.Thresho
 				lvl = protocol.LevelWarn
 			}
 		}
-		return protocol.StatTile{Label: "BAT", Value: fmt.Sprintf("%.0f%%", pct), Level: lvl}
+		return protocol.StatTile{Label: "BAT", Value: fmt.Sprintf("%.0f%%", pct), Level: lvl, Color: colorCPU}
 	case config.MetricUptime:
 		if snap == nil || snap.UptimeSec == nil {
-			return protocol.StatTile{Label: "UP", Value: "—", Level: protocol.LevelOK}
+			return protocol.StatTile{Label: "UP", Value: "—", Level: protocol.LevelOK, Color: colorDisk}
 		}
-		return protocol.StatTile{Label: "UP", Value: formatCompactUptime(*snap.UptimeSec), Level: protocol.LevelOK}
+		return protocol.StatTile{Label: "UP", Value: formatCompactUptime(*snap.UptimeSec), Level: protocol.LevelOK, Color: colorDisk}
 	default:
 		return protocol.StatTile{Label: strings.ToUpper(metric), Value: "—", Level: protocol.LevelOK}
 	}
@@ -998,10 +998,29 @@ func compactDiskLabel(v *platform.DiskVolume) string {
 }
 
 func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot, hist *HistorySnapshot) protocol.Widget {
-	label := slotLabel(slot.Label, "NET")
+	defLabel := "NET"
 	if snap == nil {
-		return unavailableWidget(id, label)
+		return unavailableWidget(id, slotLabel(slot.Label, defLabel))
 	}
+	txPS := snap.NetTxBytesPS
+	rxPS := snap.NetRxBytesPS
+	if target := strings.TrimSpace(slot.Target); target != "" {
+		found := false
+		for i := range snap.NetInterfaces {
+			nic := &snap.NetInterfaces[i]
+			if strings.EqualFold(nic.ID, target) || strings.EqualFold(nic.Label, target) {
+				txPS = nic.TxBytesPS
+				rxPS = nic.RxBytesPS
+				defLabel = "NET " + nic.Label
+				found = true
+				break
+			}
+		}
+		if !found {
+			return unavailableWidget(id, slotLabel(slot.Label, "NET "+target))
+		}
+	}
+	label := slotLabel(slot.Label, defLabel)
 	kind := protocol.WidgetKindSparkline
 	if slot.Style == config.SlotStyleStatPair {
 		kind = protocol.WidgetKindStatPair
@@ -1027,9 +1046,9 @@ func buildNetWidget(id string, slot *config.MonitorSlot, snap *platform.Snapshot
 		Color:  resolvedColor(slot.Color, colorNetUp),
 		ColorB: colorNetDown,
 		ALabel: "↑",
-		AValue: fmtFn(snap.NetTxBytesPS),
+		AValue: fmtFn(txPS),
 		BLabel: "↓",
-		BValue: fmtFn(snap.NetRxBytesPS),
+		BValue: fmtFn(rxPS),
 	}
 	if kind == protocol.WidgetKindSparkline {
 		w.Series = hist.NetTx
@@ -1393,13 +1412,15 @@ func slotLabel(custom, fallback string) string {
 }
 
 func unavailableWidget(id, label string) protocol.Widget {
+	avail := false
 	return protocol.Widget{
-		ID:    id,
-		Kind:  protocol.WidgetKindMetric,
-		Label: label,
-		Value: "—",
-		Sub:   "N/A",
-		Level: protocol.LevelOK,
+		ID:        id,
+		Kind:      protocol.WidgetKindMetric,
+		Label:     label,
+		Value:     "—",
+		Sub:       "N/A",
+		Level:     protocol.LevelOK,
+		Available: &avail,
 	}
 }
 
