@@ -46,4 +46,6 @@
     <string name="notify_title">NOTIFICATIONS</string>
     <string name="notify_clear">Clear</string>
     <string name="notify_empty">All caught up</string>
+    <string name="weather_feels">Feels %1$d°</string>
+    <string name="weather_unconfigured">Set city in desktop console</string>
 </resources>

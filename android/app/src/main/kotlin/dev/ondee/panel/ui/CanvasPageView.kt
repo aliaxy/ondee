@@ -170,8 +170,8 @@ class CanvasPageView(
                 )
             WidgetKind.WEATHER -> WeatherCardView(context, compact, wide = wide)
             WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
-            WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact)
-            WidgetKind.HOST -> HostCardView(context, compact)
+            WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact, narrow = w12 <= 4)
+            WidgetKind.HOST -> HostCardView(context, compact, narrow = w12 <= 4)
             WidgetKind.VOLUME ->
                 VolumeCardView(context, compact, callbacks::onVolumeOp, short = short)
             WidgetKind.ACTION_GRID ->
@@ -221,11 +221,12 @@ class CanvasPageView(
                     onMarkRead = callbacks::onMarkNotificationRead,
                     onClear = callbacks::onClearNotifications,
                 )
-            WidgetKind.METRIC -> MetricCardView(context, compact || narrow, short = short)
+            WidgetKind.METRIC ->
+                MetricCardView(context, compact || narrow, short = short, narrow = narrow)
             WidgetKind.RING -> RingCardView(context, compact, hero, narrow)
             WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, narrow)
-            WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || narrow)
-            WidgetKind.TEXT -> TextCardView(context, compact || narrow)
+            WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || narrow, narrow = narrow)
+            WidgetKind.TEXT -> TextCardView(context, compact || narrow, short = short)
             WidgetKind.EMPTY -> EmptySlotView(context, compact)
         }
     }

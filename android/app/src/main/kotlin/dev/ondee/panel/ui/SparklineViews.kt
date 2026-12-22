@@ -239,8 +239,8 @@ class SparklineCardView(
     init {
         orientation = VERTICAL
         background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (dense) 8f else if (compact) 10f else 13f)
-        val padV = OndeeTheme.dp(context, if (dense) 6f else if (compact) 7f else 10f)
+        val padH = OndeeTheme.dp(context, if (dense) 7f else if (compact) 10f else 13f)
+        val padV = OndeeTheme.dp(context, if (dense) 5f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
 
         // Row 1 (~16dp): label (left) + meta/sub (right)
@@ -324,7 +324,7 @@ class SparklineCardView(
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
                 background = OndeeTheme.pillBadgeDrawable(context)
-                val bh = OndeeTheme.dp(context, if (dense) 4f else 6f)
+                val bh = OndeeTheme.dp(context, if (dense) 3.5f else 6f)
                 val bv = OndeeTheme.dp(context, 1.5f)
                 setPadding(bh, bv, bh, bv)
                 maxLines = 1
@@ -364,7 +364,7 @@ class SparklineCardView(
         singleRow.addView(
             sideStack,
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = OndeeTheme.dp(context, 6f)
+                leftMargin = OndeeTheme.dp(context, if (dense) 4f else 6f)
                 bottomMargin = OndeeTheme.dp(context, 1f)
             },
         )
@@ -385,13 +385,13 @@ class SparklineCardView(
         val pairValSz =
             when {
                 hero -> if (compact) 30f else 34f
-                dense -> if (compact) 16f else 18f
+                dense -> if (compact) 13.5f else 15.5f
                 else -> if (compact) 23f else 27f
             }
         val pairArrowSz =
             when {
                 hero -> if (compact) 19f else 22f
-                dense -> if (compact) 12f else 13.5f
+                dense -> if (compact) 10.5f else 12f
                 else -> if (compact) 16f else 18f
             }
         aLabelView = makePairText(context, pairArrowSz, OndeeTheme.SEMANTIC_NET_UP)
@@ -487,14 +487,16 @@ class SparklineCardView(
         if (showSideSub && sideSubView.text.toString() != widget.sub) sideSubView.text = widget.sub
 
         val valueColor =
-            when (widget.level) {
-                MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
-                MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
-                MetricLevel.OK -> OndeeTheme.TEXT_PRIMARY
+            when {
+                !widget.available -> OndeeTheme.TEXT_DIM
+                widget.level == MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
+                widget.level == MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
+                else -> OndeeTheme.TEXT_PRIMARY
             }
         if (valueView.currentTextColor != valueColor) {
             valueView.setTextColor(valueColor)
         }
+        unitView.visibility = if (widget.unit.isEmpty() || !widget.available) GONE else VISIBLE
         val lineColor = OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
         val lineColorB = OndeeTheme.parseColorOrDefault(widget.colorB, OndeeTheme.SEMANTIC_NET_DOWN)
         sparklineView.setData(
@@ -522,7 +524,7 @@ class SparklineCardView(
         if (spaceIdx <= 0 || spaceIdx >= raw.length - 1) return raw
         return SpannableString(raw).apply {
             setSpan(
-                RelativeSizeSpan(0.50f),
+                RelativeSizeSpan(0.55f),
                 spaceIdx,
                 raw.length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -615,8 +617,8 @@ class RingCardView(
     init {
         orientation = VERTICAL
         background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (dense) 8f else if (compact) 10f else 13f)
-        val padV = OndeeTheme.dp(context, if (dense) 6f else if (compact) 7f else 10f)
+        val padH = OndeeTheme.dp(context, if (dense) 7f else if (compact) 10f else 13f)
+        val padV = OndeeTheme.dp(context, if (dense) 5f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
 
         val header =
@@ -729,27 +731,29 @@ class RingCardView(
         }
         if (valueView.text.toString() != widget.value) valueView.text = widget.value
         if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
-        unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
+        unitView.visibility = if (widget.unit.isEmpty() || !widget.available) GONE else VISIBLE
         val footer = widget.badge.ifEmpty { widget.sub }
         if (subView.text.toString() != footer) subView.text = footer
         subView.visibility = if (footer.isEmpty()) GONE else VISIBLE
 
         val valueColor =
-            when (widget.level) {
-                MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
-                MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
-                MetricLevel.OK -> OndeeTheme.TEXT_PRIMARY
+            when {
+                !widget.available -> OndeeTheme.TEXT_DIM
+                widget.level == MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
+                widget.level == MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
+                else -> OndeeTheme.TEXT_PRIMARY
             }
         if (valueView.currentTextColor != valueColor) {
             valueView.setTextColor(valueColor)
         }
         val ringColor =
-            if (widget.level == MetricLevel.OK && widget.color.isNotEmpty()) {
-                OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
-            } else {
-                OndeeTheme.levelColor(widget.level)
+            when {
+                !widget.available -> OndeeTheme.TEXT_DIM
+                widget.level == MetricLevel.OK && widget.color.isNotEmpty() ->
+                    OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
+                else -> OndeeTheme.levelColor(widget.level)
             }
-        gaugeView.setProgress(widget.progress ?: 0f, ringColor)
+        gaugeView.setProgress(if (widget.available) (widget.progress ?: 0f) else 0f, ringColor)
     }
 }
 

@@ -38,4 +38,6 @@
     <string name="notify_title">通知中心</string>
     <string name="notify_clear">清空</string>
     <string name="notify_empty">暂无通知</string>
+    <string name="weather_feels">体感 %1$d°</string>
+    <string name="weather_unconfigured">请在桌面控制台设置城市</string>
 </resources>
