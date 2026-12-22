@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.ondee.panel.protocol.CapacityBar
 import dev.ondee.panel.protocol.LayoutAction
 import dev.ondee.panel.protocol.MetricLevel
 import dev.ondee.panel.protocol.MonitorTemplate
@@ -73,6 +74,7 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
     private val subView: TextView
     private val valueView: TextView
     private val unitView: TextView
+    private val badgeView: TextView
     private val progressBar: MetricProgressBar
 
     init {
@@ -82,7 +84,7 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         val padV = OndeeTheme.dp(context, if (compact) 8f else 11f)
         setPadding(padH, padV, padH, padV)
 
-        // Header row: label (left) + sub (right)
+        // Header row: label (left) + meta/sub (right)
         val header =
             LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -99,7 +101,7 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         subView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11.5f else 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12.5f)
                 fontFeatureSettings = "tnum"
                 gravity = Gravity.END
                 maxLines = 1
@@ -126,7 +128,7 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
         valueView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 36f else 42f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 34f else 42f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
                 includeFontPadding = false
@@ -141,6 +143,20 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
                 includeFontPadding = false
                 maxLines = 1
             }
+        badgeView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.BADGE_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 11.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                background = OndeeTheme.pillBadgeDrawable(context)
+                val bh = OndeeTheme.dp(context, 6f)
+                val bv = OndeeTheme.dp(context, 2f)
+                setPadding(bh, bv, bh, bv)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                visibility = GONE
+            }
         valueRow.addView(
             valueView,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
@@ -150,6 +166,14 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 leftMargin = OndeeTheme.dp(context, 4f)
                 bottomMargin = OndeeTheme.dp(context, 3f)
+            },
+        )
+        valueRow.addView(View(context), LayoutParams(0, 1, 1f))
+        valueRow.addView(
+            badgeView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = OndeeTheme.dp(context, 6f)
+                bottomMargin = OndeeTheme.dp(context, 4f)
             },
         )
         addView(valueRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -167,10 +191,18 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
 
     override fun bind(widget: Widget) {
         if (labelView.text.toString() != widget.label) labelView.text = widget.label
-        if (subView.text.toString() != widget.sub) subView.text = widget.sub
+        val headerRight = if (widget.meta.isNotEmpty()) widget.meta else widget.sub
+        subView.setTextColor(
+            if (widget.meta.isNotEmpty()) OndeeTheme.TEXT_DIM else OndeeTheme.TEXT_SECONDARY
+        )
+        if (subView.text.toString() != headerRight) subView.text = headerRight
         if (valueView.text.toString() != widget.value) valueView.text = widget.value
         if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
         unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
+        badgeView.visibility = if (widget.badge.isEmpty()) GONE else VISIBLE
+        if (widget.badge.isNotEmpty() && badgeView.text.toString() != widget.badge) {
+            badgeView.text = widget.badge
+        }
 
         val valueColor =
             when (widget.level) {
@@ -194,6 +226,215 @@ class MetricCardView(context: Context, compact: Boolean) : LinearLayout(context)
             progressBar.setProgress(p, fillColor)
         } else {
             progressBar.visibility = GONE
+        }
+    }
+}
+
+/**
+ * Composite 'storage_ram' primitive card integrating top-right uptime, RAM progress bar,
+ * conditional VRAM bar, and up to 3 side-by-side disk bars with zero per-tick allocations.
+ */
+class StorageRamCardView(
+    context: Context,
+    compact: Boolean,
+    dense: Boolean = false,
+) : LinearLayout(context), WidgetBindable {
+    private data class BarRow(
+        val container: LinearLayout,
+        val label: TextView,
+        val value: TextView,
+        val bar: MetricProgressBar,
+    )
+
+    private val labelView: TextView
+    private val metaView: TextView
+    private val memRows = ArrayList<BarRow>(2)
+    private val diskRowContainer: LinearLayout
+    private val diskCols = ArrayList<BarRow>(3)
+
+    init {
+        orientation = VERTICAL
+        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        val padH = OndeeTheme.dp(context, if (dense) 8f else if (compact) 10f else 13f)
+        val padV = OndeeTheme.dp(context, if (dense) 6f else if (compact) 7f else 10f)
+        setPadding(padH, padV, padH, padV)
+
+        val header =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        labelView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (dense) 10.5f else if (compact) 11.5f else 13f,
+                )
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        metaView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_DIM)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (dense) 9.5f else if (compact) 10.5f else 12f,
+                )
+                fontFeatureSettings = "tnum"
+                gravity = Gravity.END
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        header.addView(
+            labelView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
+        header.addView(
+            metaView,
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = OndeeTheme.dp(context, 6f)
+            },
+        )
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val memWrap =
+            LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        for (i in 0 until 2) {
+            val row = buildBarRow(context, compact, dense, barHeightDp = if (dense) 4.5f else 5.5f)
+            row.container.visibility = GONE
+            memRows.add(row)
+            memWrap.addView(
+                row.container,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    if (i > 0) topMargin = OndeeTheme.dp(context, if (dense) 4f else 6f)
+                },
+            )
+        }
+        addView(
+            memWrap,
+            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = OndeeTheme.dp(context, if (dense) 3f else 4f)
+            },
+        )
+
+        diskRowContainer =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.BOTTOM
+                visibility = GONE
+            }
+        val gap = OndeeTheme.dp(context, if (dense) 5f else 7f)
+        for (i in 0 until 3) {
+            val col = buildBarRow(context, compact, dense, barHeightDp = if (dense) 4f else 5f)
+            col.container.visibility = GONE
+            diskCols.add(col)
+            diskRowContainer.addView(
+                col.container,
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i > 0) leftMargin = gap
+                },
+            )
+        }
+        addView(
+            diskRowContainer,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, if (dense) 4f else 5f)
+            },
+        )
+    }
+
+    private fun buildBarRow(
+        context: Context,
+        compact: Boolean,
+        dense: Boolean,
+        barHeightDp: Float,
+    ): BarRow {
+        val box = LinearLayout(context).apply { orientation = VERTICAL }
+        val top =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        val textSz = if (dense) 9.5f else if (compact) 11f else 12.5f
+        val lbl =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSz)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        val value =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSz)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                gravity = Gravity.END
+                maxLines = 1
+            }
+        top.addView(lbl, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(
+            value,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = OndeeTheme.dp(context, 4f)
+            },
+        )
+        val bar = MetricProgressBar(context)
+        box.addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        box.addView(
+            bar,
+            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, barHeightDp)).apply {
+                topMargin = OndeeTheme.dp(context, 2.5f)
+            },
+        )
+        return BarRow(box, lbl, value, bar)
+    }
+
+    override fun bind(widget: Widget) {
+        if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        metaView.visibility = if (widget.meta.isEmpty()) GONE else VISIBLE
+        if (widget.meta.isNotEmpty() && metaView.text.toString() != widget.meta) {
+            metaView.text = widget.meta
+        }
+
+        val memBars = widget.bars.filter { it.group != "disk" }
+        val diskBars = widget.bars.filter { it.group == "disk" }
+        bindBarList(memRows, memBars, OndeeTheme.SEMANTIC_RAM)
+        diskRowContainer.visibility = if (diskBars.isEmpty()) GONE else VISIBLE
+        bindBarList(diskCols, diskBars, OndeeTheme.SEMANTIC_DISK)
+    }
+
+    private fun bindBarList(rows: List<BarRow>, bars: List<CapacityBar>, fallbackColor: Int) {
+        for (i in rows.indices) {
+            val row = rows[i]
+            val data = bars.getOrNull(i)
+            if (data == null) {
+                row.container.visibility = GONE
+                continue
+            }
+            row.container.visibility = VISIBLE
+            if (row.label.text.toString() != data.label) row.label.text = data.label
+            if (row.value.text.toString() != data.value) row.value.text = data.value
+            val valColor =
+                when (data.level) {
+                    MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
+                    MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
+                    MetricLevel.OK -> OndeeTheme.TEXT_PRIMARY
+                }
+            if (row.value.currentTextColor != valColor) row.value.setTextColor(valColor)
+            val fillColor =
+                if (data.level == MetricLevel.OK) {
+                    OndeeTheme.parseColorOrDefault(data.color, fallbackColor)
+                } else {
+                    OndeeTheme.levelColor(data.level)
+                }
+            row.bar.setProgress(data.progress, fillColor)
         }
     }
 }
@@ -318,14 +559,13 @@ class StatPairCardView(context: Context, compact: Boolean) : LinearLayout(contex
         if (aValueView.text.toString() != widget.aValue) aValueView.text = widget.aValue
         if (bLabelView.text.toString() != widget.bLabel) bLabelView.text = widget.bLabel
         if (bValueView.text.toString() != widget.bValue) bValueView.text = widget.bValue
-        val aColor =
-            if (widget.color.isNotEmpty()) {
-                OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.ACCENT_SKY)
-            } else {
-                OndeeTheme.ACCENT_SKY
-            }
+        val aColor = OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.SEMANTIC_NET_UP)
         if (aLabelView.currentTextColor != aColor) {
             aLabelView.setTextColor(aColor)
+        }
+        val bColor = OndeeTheme.parseColorOrDefault(widget.colorB, OndeeTheme.SEMANTIC_NET_DOWN)
+        if (bLabelView.currentTextColor != bColor) {
+            bLabelView.setTextColor(bColor)
         }
     }
 }
@@ -547,10 +787,12 @@ class MetricsPageView(
             WidgetKind.METRIC -> MetricCardView(context, compact || dense)
             WidgetKind.RING -> RingCardView(context, compact, hero, dense)
             WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, dense)
+            WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, dense)
             WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || dense)
             WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact || dense)
             WidgetKind.HOST -> HostCardView(context, compact || dense)
             WidgetKind.CLOCK -> ClockCardView(context, compact || dense, narrow = false)
+            WidgetKind.WEATHER -> TextCardView(context, compact || dense)
             WidgetKind.VOLUME -> VolumeCardView(context, compact || dense) {}
             WidgetKind.TEXT -> TextCardView(context, compact || dense)
             WidgetKind.ACTION_GRID -> ActionGridCardView(context, compact || dense, onActionClick)

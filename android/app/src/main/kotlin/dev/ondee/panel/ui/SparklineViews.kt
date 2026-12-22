@@ -63,21 +63,21 @@ class SparklineView(context: Context) : View(context) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = OndeeTheme.dpF(context, 0.7f)
-            color = OndeeTheme.BORDER
+            color = 0xAA222C3F.toInt()
         }
 
     private val bufA = IntArray(MAX_SERIES_POINTS)
     private val bufB = IntArray(MAX_SERIES_POINTS)
     private var countA = 0
     private var countB = 0
-    private var showGrid = false
+    private var showGrid = true
 
     fun setData(
         seriesA: List<Int>,
         seriesB: List<Int>,
         colorA: Int,
-        colorB: Int = OndeeTheme.ACCENT_RAIN,
-        grid: Boolean = false,
+        colorB: Int = OndeeTheme.SEMANTIC_NET_DOWN,
+        grid: Boolean = true,
     ) {
         var changed =
             showGrid != grid || strokePaintA.color != colorA || strokePaintB.color != colorB
@@ -226,6 +226,9 @@ class SparklineCardView(
     private val singleRow: LinearLayout
     private val valueView: TextView
     private val unitView: TextView
+    private val sideStack: LinearLayout
+    private val badgeView: TextView
+    private val sideSubView: TextView
     private val pairRow: LinearLayout
     private val aLabelView: TextView
     private val aValueView: TextView
@@ -240,7 +243,7 @@ class SparklineCardView(
         val padV = OndeeTheme.dp(context, if (dense) 6f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
 
-        // Header row: label (left) + sub (right)
+        // Row 1 (~16dp): label (left) + meta/sub (right)
         val header =
             LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -258,7 +261,7 @@ class SparklineCardView(
         subView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
-                val sz = if (dense) 10f else if (compact) 11f else 12.5f
+                val sz = if (dense) 9.5f else if (compact) 10.5f else 12f
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, sz)
                 fontFeatureSettings = "tnum"
                 gravity = Gravity.END
@@ -277,7 +280,7 @@ class SparklineCardView(
         )
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        // Single-metric value row
+        // Row 2 (~36dp): value + unit (left) and pill badge + compact sub stack (right)
         singleRow =
             LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -308,6 +311,45 @@ class SparklineCardView(
                 includeFontPadding = false
                 maxLines = 1
             }
+        sideStack =
+            LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.END
+                visibility = GONE
+            }
+        badgeView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.BADGE_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8.5f else 10f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                background = OndeeTheme.pillBadgeDrawable(context)
+                val bh = OndeeTheme.dp(context, if (dense) 4f else 6f)
+                val bv = OndeeTheme.dp(context, 1.5f)
+                setPadding(bh, bv, bh, bv)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                visibility = GONE
+            }
+        sideSubView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8.5f else 10f)
+                fontFeatureSettings = "tnum"
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                visibility = GONE
+            }
+        sideStack.addView(
+            badgeView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
+        sideStack.addView(
+            sideSubView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, 1.5f)
+            },
+        )
         singleRow.addView(
             valueView,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
@@ -317,6 +359,13 @@ class SparklineCardView(
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 leftMargin = OndeeTheme.dp(context, 3f)
                 bottomMargin = OndeeTheme.dp(context, 2f)
+            },
+        )
+        singleRow.addView(
+            sideStack,
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = OndeeTheme.dp(context, 6f)
+                bottomMargin = OndeeTheme.dp(context, 1f)
             },
         )
         addView(
@@ -345,9 +394,9 @@ class SparklineCardView(
                 dense -> if (compact) 12f else 13.5f
                 else -> if (compact) 16f else 18f
             }
-        aLabelView = makePairText(context, pairArrowSz, OndeeTheme.ACCENT_SKY)
+        aLabelView = makePairText(context, pairArrowSz, OndeeTheme.SEMANTIC_NET_UP)
         aValueView = makePairText(context, pairValSz, OndeeTheme.TEXT_PRIMARY)
-        bLabelView = makePairText(context, pairArrowSz, OndeeTheme.ACCENT_RAIN)
+        bLabelView = makePairText(context, pairArrowSz, OndeeTheme.SEMANTIC_NET_DOWN)
         bValueView = makePairText(context, pairValSz, OndeeTheme.TEXT_PRIMARY)
 
         pairRow.addView(
@@ -367,12 +416,12 @@ class SparklineCardView(
             },
         )
 
-        // Dedicated lower sparkline area (takes remaining card height)
+        // Row 3 (~53dp): dedicated lower sparkline area with 3 subtle gridlines
         sparklineView = SparklineView(context)
         addView(
             sparklineView,
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = OndeeTheme.dp(context, if (dense) 3f else 5f)
+                topMargin = OndeeTheme.dp(context, if (dense) 3f else 4f)
             },
         )
     }
@@ -381,66 +430,80 @@ class SparklineCardView(
         if (labelView.text.toString() != widget.label) labelView.text = widget.label
         val isDual = widget.aValue.isNotEmpty() || widget.bValue.isNotEmpty()
         if (isDual) {
-            singleRow.visibility = GONE
-            subView.visibility = if (widget.sub.isEmpty()) GONE else VISIBLE
-            if (subView.text.toString() != widget.sub) subView.text = widget.sub
-            pairRow.visibility = VISIBLE
-            if (aLabelView.text.toString() != widget.aLabel) aLabelView.text = widget.aLabel
-            if (aValueView.text.toString() != widget.aValue) {
-                aValueView.text = formatPairValue(widget.aValue)
-            }
-            if (bLabelView.text.toString() != widget.bLabel) bLabelView.text = widget.bLabel
-            if (bValueView.text.toString() != widget.bValue) {
-                bValueView.text = formatPairValue(widget.bValue)
-            }
-            val aColor =
-                if (widget.color.isNotEmpty()) {
-                    OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.ACCENT_SKY)
-                } else {
-                    OndeeTheme.ACCENT_SKY
-                }
-            if (aLabelView.currentTextColor != aColor) {
-                aLabelView.setTextColor(aColor)
-            }
-            sparklineView.setData(
-                seriesA = widget.series,
-                seriesB = widget.seriesB,
-                colorA = aColor,
-                colorB = OndeeTheme.ACCENT_RAIN,
-                grid = hero,
-            )
+            bindDual(widget)
         } else {
-            pairRow.visibility = GONE
-            singleRow.visibility = VISIBLE
-            subView.visibility = VISIBLE
-            if (subView.text.toString() != widget.sub) subView.text = widget.sub
-            if (valueView.text.toString() != widget.value) valueView.text = widget.value
-            if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
-            unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
-
-            val valueColor =
-                when (widget.level) {
-                    MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
-                    MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
-                    MetricLevel.OK -> OndeeTheme.TEXT_PRIMARY
-                }
-            if (valueView.currentTextColor != valueColor) {
-                valueView.setTextColor(valueColor)
-            }
-            val accent =
-                if (widget.level == MetricLevel.OK && widget.color.isNotEmpty()) {
-                    OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
-                } else {
-                    OndeeTheme.levelColor(widget.level)
-                }
-            sparklineView.setData(
-                seriesA = widget.series,
-                seriesB = widget.seriesB,
-                colorA = accent,
-                colorB = OndeeTheme.ACCENT_RAIN,
-                grid = hero,
-            )
+            bindSingle(widget)
         }
+    }
+
+    private fun bindDual(widget: Widget) {
+        singleRow.visibility = GONE
+        subView.setTextColor(OndeeTheme.TEXT_SECONDARY)
+        subView.visibility = if (widget.sub.isEmpty()) GONE else VISIBLE
+        if (subView.text.toString() != widget.sub) subView.text = widget.sub
+        pairRow.visibility = VISIBLE
+        if (aLabelView.text.toString() != widget.aLabel) aLabelView.text = widget.aLabel
+        if (aValueView.text.toString() != widget.aValue) {
+            aValueView.text = formatPairValue(widget.aValue)
+        }
+        if (bLabelView.text.toString() != widget.bLabel) bLabelView.text = widget.bLabel
+        if (bValueView.text.toString() != widget.bValue) {
+            bValueView.text = formatPairValue(widget.bValue)
+        }
+        val aColor = OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.SEMANTIC_NET_UP)
+        val bColor = OndeeTheme.parseColorOrDefault(widget.colorB, OndeeTheme.SEMANTIC_NET_DOWN)
+        if (aLabelView.currentTextColor != aColor) aLabelView.setTextColor(aColor)
+        if (bLabelView.currentTextColor != bColor) bLabelView.setTextColor(bColor)
+        sparklineView.setData(
+            seriesA = widget.series,
+            seriesB = widget.seriesB,
+            colorA = aColor,
+            colorB = bColor,
+            grid = true,
+        )
+    }
+
+    private fun bindSingle(widget: Widget) {
+        pairRow.visibility = GONE
+        singleRow.visibility = VISIBLE
+
+        val headerRight = if (widget.meta.isNotEmpty()) widget.meta else widget.sub
+        subView.setTextColor(
+            if (widget.meta.isNotEmpty()) OndeeTheme.TEXT_DIM else OndeeTheme.TEXT_SECONDARY
+        )
+        subView.visibility = if (headerRight.isEmpty()) GONE else VISIBLE
+        if (subView.text.toString() != headerRight) subView.text = headerRight
+
+        if (valueView.text.toString() != widget.value) valueView.text = widget.value
+        if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
+        unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
+
+        val showBadge = widget.badge.isNotEmpty()
+        val showSideSub = widget.meta.isNotEmpty() && widget.sub.isNotEmpty()
+        sideStack.visibility = if (showBadge || showSideSub) VISIBLE else GONE
+        badgeView.visibility = if (showBadge) VISIBLE else GONE
+        if (showBadge && badgeView.text.toString() != widget.badge) badgeView.text = widget.badge
+        sideSubView.visibility = if (showSideSub) VISIBLE else GONE
+        if (showSideSub && sideSubView.text.toString() != widget.sub) sideSubView.text = widget.sub
+
+        val valueColor =
+            when (widget.level) {
+                MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
+                MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
+                MetricLevel.OK -> OndeeTheme.TEXT_PRIMARY
+            }
+        if (valueView.currentTextColor != valueColor) {
+            valueView.setTextColor(valueColor)
+        }
+        val lineColor = OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
+        val lineColorB = OndeeTheme.parseColorOrDefault(widget.colorB, OndeeTheme.SEMANTIC_NET_DOWN)
+        sparklineView.setData(
+            seriesA = widget.series,
+            seriesB = widget.seriesB,
+            colorA = lineColor,
+            colorB = lineColorB,
+            grid = true,
+        )
     }
 
     private fun makePairText(context: Context, sizeSp: Float, color: Int): TextView =
@@ -543,6 +606,7 @@ class RingCardView(
     dense: Boolean,
 ) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
+    private val metaView: TextView
     private val gaugeView: RingGaugeView
     private val valueView: TextView
     private val unitView: TextView
@@ -555,6 +619,11 @@ class RingCardView(
         val padV = OndeeTheme.dp(context, if (dense) 6f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
 
+        val header =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
         labelView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
@@ -564,7 +633,26 @@ class RingCardView(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
-        addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        metaView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_DIM)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8.5f else 9.5f)
+                gravity = Gravity.END
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                visibility = GONE
+            }
+        header.addView(
+            labelView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+        )
+        header.addView(
+            metaView,
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = OndeeTheme.dp(context, 4f)
+            },
+        )
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val ringFrame = FrameLayout(context)
         gaugeView = RingGaugeView(context, dense)
@@ -635,11 +723,16 @@ class RingCardView(
 
     override fun bind(widget: Widget) {
         if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        metaView.visibility = if (widget.meta.isEmpty()) GONE else VISIBLE
+        if (widget.meta.isNotEmpty() && metaView.text.toString() != widget.meta) {
+            metaView.text = widget.meta
+        }
         if (valueView.text.toString() != widget.value) valueView.text = widget.value
         if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
         unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
-        if (subView.text.toString() != widget.sub) subView.text = widget.sub
-        subView.visibility = if (widget.sub.isEmpty()) GONE else VISIBLE
+        val footer = widget.badge.ifEmpty { widget.sub }
+        if (subView.text.toString() != footer) subView.text = footer
+        subView.visibility = if (footer.isEmpty()) GONE else VISIBLE
 
         val valueColor =
             when (widget.level) {

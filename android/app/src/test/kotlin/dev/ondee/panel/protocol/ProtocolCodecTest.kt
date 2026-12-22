@@ -211,4 +211,69 @@ class ProtocolCodecTest {
         assertEquals(WidgetKind.ACTION_GRID, home.widgets[3].kind)
         assertEquals("sys:lock_screen", home.widgets[3].items[0].icon)
     }
+
+    @Test
+    fun v040StorageRamWeatherAndStandbyCodecs() {
+        val layout =
+            ProtocolCodec.decodeServerMessage(
+                """{
+                "type":"layout","rev":4,
+                "host":{"id":"h-1","name":"RIG","os":"windows"},
+                "standby":{"style":"info","night":{"enabled":true,"start":"23:00","end":"07:00","mode":"sleep","brightness":8}},
+                "actions":[]
+            }"""
+            ) as ServerMessage.Layout
+        assertNotNull(layout.standby)
+        assertEquals("info", layout.standby!!.style)
+        assertTrue(layout.standby!!.night.enabled)
+        assertEquals("23:00", layout.standby!!.night.start)
+        assertEquals("sleep", layout.standby!!.night.mode)
+        assertEquals(8, layout.standby!!.night.brightness)
+
+        val wxMsg =
+            ProtocolCodec.decodeServerMessage(
+                """{"type":"weather","weather":{"temp":23.5,"unit":"c","code":0,"icon":"sun","condition":"Clear","hi":27,"lo":18,"feels_like":24,"city":"Shanghai","fetched_at":1735000000}}"""
+            ) as ServerMessage.Weather
+        assertNotNull(wxMsg.weather)
+        assertEquals("sun", wxMsg.weather!!.icon)
+        assertEquals("Shanghai", wxMsg.weather!!.city)
+        assertEquals(1735000000L, wxMsg.weather!!.fetchedAt)
+
+        // Roundtrip persistence codecs.
+        val rtWx =
+            ProtocolCodec.decodeWeatherInfoJson(ProtocolCodec.encodeWeatherInfo(wxMsg.weather!!))
+        assertEquals(wxMsg.weather, rtWx)
+        val rtSb =
+            ProtocolCodec.decodeStandbySettingsJson(
+                ProtocolCodec.encodeStandbySettings(layout.standby!!)
+            )
+        assertEquals(layout.standby, rtSb)
+
+        val frame =
+            ProtocolCodec.decodeServerMessage(
+                """{
+                "type":"frame","rev":21,"ts":1735000000,"widgets":[],
+                "pages":[{
+                    "id":"overview","title":"Overview","template":"grid_2x2",
+                    "widgets":[
+                        {"id":"cpu","kind":"sparkline","label":"CPU","meta":"Ryzen 7 7800X3D","badge":"69°C · 48W","value":"34","unit":"%","sub":"4.8GHz","color":"#34D399","series":[30,34]},
+                        {"id":"sr","kind":"storage_ram","label":"RAM & DISK","meta":"UP 5h","bars":[{"label":"RAM","value":"14/32G","progress":0.44,"color":"#A78BFA","group":"mem"},{"label":"C:","value":"68%","progress":0.68,"color":"#94A3B8","group":"disk"}]},
+                        {"id":"net","kind":"sparkline","label":"NET","sub":"Ping 18ms · 0%","color":"#38BDF8","color_b":"#F59E0B","a_label":"↑","a_value":"1 MB/s","b_label":"↓","b_value":"8 MB/s","series":[10],"series_b":[80]},
+                        {"id":"wx","kind":"weather","borderless":true,"weather":{"temp":22,"unit":"c","icon":"moon","condition":"Clear","fetched_at":1735000000}}
+                    ]
+                }]
+            }"""
+            ) as ServerMessage.Frame
+        val ws = frame.pages[0].widgets
+        assertEquals(4, ws.size)
+        assertEquals("Ryzen 7 7800X3D", ws[0].meta)
+        assertEquals("69°C · 48W", ws[0].badge)
+        assertEquals(WidgetKind.STORAGE_RAM, ws[1].kind)
+        assertEquals(2, ws[1].bars.size)
+        assertEquals("disk", ws[1].bars[1].group)
+        assertEquals("#F59E0B", ws[2].colorB)
+        assertEquals(WidgetKind.WEATHER, ws[3].kind)
+        assertTrue(ws[3].borderless)
+        assertEquals("moon", ws[3].weather!!.icon)
+    }
 }

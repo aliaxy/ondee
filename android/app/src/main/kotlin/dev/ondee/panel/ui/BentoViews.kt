@@ -708,6 +708,8 @@ class BentoPageView(
         val hero = w.w >= 2 && w.h >= 2
         return when (w.kind) {
             WidgetKind.CLOCK -> ClockCardView(context, compact, narrow)
+            WidgetKind.WEATHER -> TextCardView(context, compact || narrow)
+            WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
             WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact)
             WidgetKind.HOST -> HostCardView(context, compact)
             WidgetKind.VOLUME -> VolumeCardView(context, compact, onVolumeOp)

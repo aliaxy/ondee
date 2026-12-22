@@ -652,6 +652,7 @@ class MainActivity : Activity() {
                 currentMonitorPages = message.pages
                 renderPages()
             }
+            is ServerMessage.Weather,
             is ServerMessage.Pong,
             is ServerMessage.Unknown -> Unit
         }

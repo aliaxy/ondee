@@ -97,10 +97,50 @@ object ProtocolCodec {
         return when (val type = obj.optString("type").trim()) {
             "layout" -> decodeLayout(obj)
             "frame" -> decodeFrame(obj)
+            "weather" ->
+                ServerMessage.Weather(weather = decodeWeatherInfo(obj.optJSONObject("weather")))
             "pong" -> ServerMessage.Pong(ts = obj.optLong("ts", 0L))
             "" -> null
             else -> ServerMessage.Unknown(type)
         }
+    }
+
+    fun encodeWeatherInfo(info: WeatherInfo): String =
+        JSONObject()
+            .put("temp", info.temp)
+            .put("unit", info.unit)
+            .put("code", info.code)
+            .put("icon", info.icon)
+            .put("condition", info.condition)
+            .put("hi", info.hi)
+            .put("lo", info.lo)
+            .put("feels_like", info.feelsLike)
+            .put("city", info.city)
+            .put("fetched_at", info.fetchedAt)
+            .toString()
+
+    fun decodeWeatherInfoJson(raw: String?): WeatherInfo? {
+        if (raw.isNullOrBlank()) return null
+        return decodeWeatherInfo(parseObject(raw))
+    }
+
+    fun encodeStandbySettings(settings: StandbySettings): String =
+        JSONObject()
+            .put("style", settings.style)
+            .put(
+                "night",
+                JSONObject()
+                    .put("enabled", settings.night.enabled)
+                    .put("start", settings.night.start)
+                    .put("end", settings.night.end)
+                    .put("mode", settings.night.mode)
+                    .put("brightness", settings.night.brightness.coerceIn(1, 100)),
+            )
+            .toString()
+
+    fun decodeStandbySettingsJson(raw: String?): StandbySettings? {
+        if (raw.isNullOrBlank()) return null
+        return decodeStandbySettings(parseObject(raw))
     }
 
     private fun decodeLayout(obj: JSONObject): ServerMessage.Layout? {
@@ -126,6 +166,7 @@ object ProtocolCodec {
             host = host,
             actions = actions,
             launcherGrid = launcherGrid,
+            standby = decodeStandbySettings(obj.optJSONObject("standby")),
         )
     }
 
@@ -177,6 +218,7 @@ object ProtocolCodec {
         }
         val allowEmptyLabel =
             kind == WidgetKind.CLOCK ||
+                kind == WidgetKind.WEATHER ||
                 kind == WidgetKind.STATS_QUAD ||
                 kind == WidgetKind.ACTION_GRID
         if (!allowEmptyLabel && label.isEmpty()) return null
@@ -197,12 +239,16 @@ object ProtocolCodec {
             w = obj.optInt("w", 1).coerceAtLeast(1),
             h = obj.optInt("h", 1).coerceAtLeast(1),
             label = label,
+            meta = obj.optString("meta").trim(),
+            badge = obj.optString("badge").trim(),
             value = obj.optString("value"),
             unit = obj.optString("unit"),
             sub = obj.optString("sub"),
             progress = progress,
             level = MetricLevel.fromWire(obj.optString("level")),
             color = obj.optString("color").trim(),
+            colorB = obj.optString("color_b").trim(),
+            borderless = obj.optBoolean("borderless", false),
             aLabel = obj.optString("a_label"),
             aValue = obj.optString("a_value"),
             bLabel = obj.optString("b_label"),
@@ -210,6 +256,8 @@ object ProtocolCodec {
             body = obj.optString("body"),
             items = decodeActions(obj.optJSONArray("items")),
             stats = decodeStatTiles(obj.optJSONArray("stats")),
+            bars = decodeCapacityBars(obj.optJSONArray("bars")),
+            weather = decodeWeatherInfo(obj.optJSONObject("weather")),
             series = decodeIntSeries(obj.optJSONArray("series")),
             seriesB = decodeIntSeries(obj.optJSONArray("series_b")),
             showSeconds = obj.optBoolean("show_seconds", false),
@@ -221,6 +269,70 @@ object ProtocolCodec {
                     true
                 },
         )
+    }
+
+    private fun decodeCapacityBars(arr: JSONArray?): List<CapacityBar> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val limit = arr.length().coerceAtMost(8)
+        val out = ArrayList<CapacityBar>(limit)
+        for (i in 0 until limit) {
+            val item = arr.optJSONObject(i) ?: continue
+            val lbl = item.optString("label").trim()
+            val v = item.optString("value").trim()
+            if (lbl.isEmpty() || v.isEmpty()) continue
+            val prog = item.optDouble("progress", 0.0)
+            out.add(
+                CapacityBar(
+                    label = lbl,
+                    value = v,
+                    progress = if (prog.isFinite()) prog.toFloat().coerceIn(0f, 1f) else 0f,
+                    level = MetricLevel.fromWire(item.optString("level")),
+                    color = item.optString("color").trim(),
+                    group = item.optString("group").trim().ifEmpty { "mem" },
+                )
+            )
+        }
+        return out
+    }
+
+    private fun decodeWeatherInfo(obj: JSONObject?): WeatherInfo? {
+        if (obj == null) return null
+        val temp = obj.optDouble("temp", Double.NaN)
+        if (!temp.isFinite()) return null
+        val hi = obj.optDouble("hi", temp).let { if (it.isFinite()) it else temp }
+        val lo = obj.optDouble("lo", temp).let { if (it.isFinite()) it else temp }
+        val feels = obj.optDouble("feels_like", temp).let { if (it.isFinite()) it else temp }
+        return WeatherInfo(
+            temp = temp,
+            unit = obj.optString("unit").trim().lowercase().ifEmpty { "c" },
+            code = obj.optInt("code", 0),
+            icon = obj.optString("icon").trim().ifEmpty { "cloud" },
+            condition = obj.optString("condition").trim(),
+            hi = hi,
+            lo = lo,
+            feelsLike = feels,
+            city = obj.optString("city").trim(),
+            fetchedAt = obj.optLong("fetched_at", 0L),
+        )
+    }
+
+    private fun decodeStandbySettings(obj: JSONObject?): StandbySettings? {
+        if (obj == null) return null
+        val style = obj.optString("style").trim().lowercase().ifEmpty { "minimal" }
+        val nightObj = obj.optJSONObject("night")
+        val night =
+            if (nightObj != null) {
+                NightSchedule(
+                    enabled = nightObj.optBoolean("enabled", false),
+                    start = nightObj.optString("start").trim().ifEmpty { "23:00" },
+                    end = nightObj.optString("end").trim().ifEmpty { "07:00" },
+                    mode = nightObj.optString("mode").trim().lowercase().ifEmpty { "dim" },
+                    brightness = nightObj.optInt("brightness", 5).coerceIn(1, 100),
+                )
+            } else {
+                NightSchedule()
+            }
+        return StandbySettings(style = style, night = night)
     }
 
     private fun decodeStatTiles(arr: JSONArray?): List<StatTile> {

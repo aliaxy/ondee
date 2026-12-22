@@ -24,6 +24,8 @@ enum class WidgetKind(val wireValue: String) {
     HOST("host"),
     VOLUME("volume"),
     CLOCK("clock"),
+    STORAGE_RAM("storage_ram"),
+    WEATHER("weather"),
     ACTION_GRID("action_grid"),
     TEXT("text"),
     EMPTY("empty");
@@ -136,6 +138,41 @@ data class LauncherGrid(
     val rows: Int,
 )
 
+data class CapacityBar(
+    val label: String,
+    val value: String,
+    val progress: Float,
+    val level: MetricLevel = MetricLevel.OK,
+    val color: String = "",
+    val group: String = "mem",
+)
+
+data class WeatherInfo(
+    val temp: Double,
+    val unit: String = "c",
+    val code: Int = 0,
+    val icon: String = "cloud",
+    val condition: String = "",
+    val hi: Double = temp,
+    val lo: Double = temp,
+    val feelsLike: Double = temp,
+    val city: String = "",
+    val fetchedAt: Long = 0L,
+)
+
+data class NightSchedule(
+    val enabled: Boolean = false,
+    val start: String = "23:00",
+    val end: String = "07:00",
+    val mode: String = "dim",
+    val brightness: Int = 5,
+)
+
+data class StandbySettings(
+    val style: String = "minimal",
+    val night: NightSchedule = NightSchedule(),
+)
+
 data class Widget(
     val id: String,
     val kind: WidgetKind,
@@ -144,12 +181,16 @@ data class Widget(
     val w: Int = 1,
     val h: Int = 1,
     val label: String = "",
+    val meta: String = "",
+    val badge: String = "",
     val value: String = "",
     val unit: String = "",
     val sub: String = "",
     val progress: Float? = null,
     val level: MetricLevel = MetricLevel.OK,
     val color: String = "",
+    val colorB: String = "",
+    val borderless: Boolean = false,
     val aLabel: String = "",
     val aValue: String = "",
     val bLabel: String = "",
@@ -157,6 +198,8 @@ data class Widget(
     val body: String = "",
     val items: List<LayoutAction> = emptyList(),
     val stats: List<StatTile> = emptyList(),
+    val bars: List<CapacityBar> = emptyList(),
+    val weather: WeatherInfo? = null,
     val series: List<Int> = emptyList(),
     val seriesB: List<Int> = emptyList(),
     val showSeconds: Boolean = false,
@@ -179,6 +222,7 @@ sealed interface ServerMessage {
         val host: HostInfo,
         val actions: List<LayoutAction>,
         val launcherGrid: LauncherGrid? = null,
+        val standby: StandbySettings? = null,
     ) : ServerMessage
 
     data class Frame(
@@ -187,6 +231,8 @@ sealed interface ServerMessage {
         val widgets: List<Widget>,
         val pages: List<MonitorPageData> = emptyList(),
     ) : ServerMessage
+
+    data class Weather(val weather: WeatherInfo?) : ServerMessage
 
     data class Pong(val ts: Long) : ServerMessage
 

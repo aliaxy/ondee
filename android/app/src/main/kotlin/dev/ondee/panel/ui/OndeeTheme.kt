@@ -30,6 +30,17 @@ object OndeeTheme {
     const val ACCENT_SKY = 0xFF38BDF8.toInt()
     const val ACCENT_RAIN = 0xFF67E8F9.toInt()
 
+    const val SEMANTIC_CPU = 0xFF34D399.toInt()
+    const val SEMANTIC_GPU = 0xFFA3E635.toInt()
+    const val SEMANTIC_RAM = 0xFFA78BFA.toInt()
+    const val SEMANTIC_DISK = 0xFF94A3B8.toInt()
+    const val SEMANTIC_NET_UP = 0xFF38BDF8.toInt()
+    const val SEMANTIC_NET_DOWN = 0xFFF59E0B.toInt()
+
+    const val BADGE_FILL = 0xFF1B2434.toInt()
+    const val BADGE_STROKE = 0xFF2B3A52.toInt()
+    const val BADGE_TEXT = 0xFFCBD5E1.toInt()
+
     const val LEVEL_OK = ACCENT_MOON
     const val LEVEL_WARN = 0xFFF5B041.toInt()
     const val LEVEL_CRIT = 0xFFF06565.toInt()
@@ -168,6 +179,15 @@ object OndeeTheme {
             setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
         }
     }
+
+    fun pillBadgeDrawable(context: Context): GradientDrawable =
+        roundedCardDrawable(
+            context = context,
+            fillColor = BADGE_FILL,
+            strokeColor = BADGE_STROKE,
+            radiusDp = 999f,
+            strokeWidthDp = 0.8f,
+        )
 
     fun circleDrawable(color: Int): GradientDrawable =
         GradientDrawable().apply {
