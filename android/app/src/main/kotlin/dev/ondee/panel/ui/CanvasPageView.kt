@@ -29,6 +29,8 @@ interface CanvasCallbacks {
 
     fun onClearNotifications(id: String?) = Unit
 
+    fun onToggleNoteLine(cardId: String, lineIndex: Int) = Unit
+
     fun onLocalTickNeedChanged() = Unit
 }
 
@@ -208,7 +210,8 @@ class CanvasPageView(
                     narrow = narrow,
                     onStateToggled = callbacks::onLocalTickNeedChanged,
                 )
-            WidgetKind.NOTE -> CanvasNoteCardView(context, compact, short = short)
+            WidgetKind.NOTE ->
+                CanvasNoteCardView(context, compact, short = short, callbacks::onToggleNoteLine)
             WidgetKind.PHOTO ->
                 CanvasPhotoCardView(
                     context = context,

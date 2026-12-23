@@ -388,4 +388,96 @@ class ProtocolCodecTest {
         assertEquals("ok", ws[4].notifications[0].level)
         assertFalse(ws[4].notifications[0].read)
     }
+
+    @Test
+    fun v060PolishWeatherHostClockAndVolumeCodecs() {
+        val volSet = JSONObject(ProtocolCodec.encodeVolumeControl("set", level = 68))
+        assertEquals("set", volSet.getString("op"))
+        assertEquals(68, volSet.getInt("level"))
+        assertFalse(volSet.has("step"))
+
+        val frame =
+            ProtocolCodec.decodeServerMessage(
+                """{
+                "type":"frame","rev":41,"ts":1736000100,"widgets":[],
+                "pages":[{
+                    "id":"home","title":"Home","template":"canvas","cols":12,"rows":4,
+                    "widgets":[
+                        {
+                            "id":"clk","kind":"clock","x":0,"y":0,"w":6,"h":2,
+                            "show_seconds":true,"show_host_bar":true,"sub":"aliaxy-Mac · ↑ 5d 11h · BAT 80%"
+                        },
+                        {
+                            "id":"host","kind":"host","x":6,"y":0,"w":6,"h":2,
+                            "label":"HOST","value":"aliaxy-Mac","sub":"macOS 15.4",
+                            "b_label":"BAT","b_value":"80%",
+                            "kv_items":[
+                                {"key":"CPU","value":"Apple M4","color":"#34D399"},
+                                {"key":"IP","value":"192.168.1.20"}
+                            ]
+                        },
+                        {
+                            "id":"sr","kind":"storage_ram","x":0,"y":2,"w":6,"h":2,
+                            "label":"RAM & DISK","meta":"Swap 2/4G",
+                            "bars":[
+                                {"label":"RAM","tag":"2.7G Free","value":"13.3/16G","progress":0.83,"group":"mem"},
+                                {"label":"VRAM","tag":"Apple M4","value":"1.1 GB","progress":0.14,"group":"mem"}
+                            ]
+                        },
+                        {
+                            "id":"sq","kind":"stats_quad","x":6,"y":2,"w":3,"h":2,
+                            "stats":[{"label":"CPU","value":"42%","sub":"58°C","progress":0.42,"level":"ok"}]
+                        },
+                        {
+                            "id":"wx","kind":"weather","x":9,"y":2,"w":3,"h":2,
+                            "weather_mode":"forecast",
+                            "weather":{
+                                "temp":19.0,"unit":"c","code":1,"icon":"sun","condition":"Clear",
+                                "hi":23.0,"lo":12.0,"feels_like":18.5,"city":"Shanghai","fetched_at":1736000000,
+                                "humidity":55,"wind_speed":11.5,"uv_index":4.2,
+                                "sunrise":"06:12","sunset":"18:24",
+                                "aqi":32,"aqi_label":"Good","pm25":8.4,"pm10":16.2,
+                                "hourly":[{"time":"14:00","temp":20.5,"icon":"sun","pop":10}],
+                                "daily":[{"date":"Tue","hi":24.0,"lo":13.0,"icon":"cloud","pop":25}]
+                            }
+                        }
+                    ]
+                }]
+            }"""
+            ) as ServerMessage.Frame
+        val ws = frame.pages[0].widgets
+        assertEquals(5, ws.size)
+
+        assertTrue(ws[0].showHostBar)
+        assertEquals("aliaxy-Mac · ↑ 5d 11h · BAT 80%", ws[0].sub)
+
+        assertEquals(2, ws[1].kvItems.size)
+        assertEquals("CPU", ws[1].kvItems[0].key)
+        assertEquals("Apple M4", ws[1].kvItems[0].value)
+        assertEquals("#34D399", ws[1].kvItems[0].color)
+
+        assertEquals("2.7G Free", ws[2].bars[0].tag)
+        assertEquals("Apple M4", ws[2].bars[1].tag)
+
+        assertEquals("58°C", ws[3].stats[0].sub)
+        assertEquals(0.42f, ws[3].stats[0].progress!!, 0.0001f)
+
+        assertEquals("forecast", ws[4].weatherMode)
+        val wx = ws[4].weather!!
+        assertEquals(55, wx.humidity)
+        assertEquals(11.5, wx.windSpeed, 0.001)
+        assertEquals(4.2, wx.uvIndex, 0.001)
+        assertEquals("06:12", wx.sunrise)
+        assertEquals("18:24", wx.sunset)
+        assertEquals(32, wx.aqi)
+        assertEquals("Good", wx.aqiLabel)
+        assertEquals(8.4, wx.pm25, 0.001)
+        assertEquals(16.2, wx.pm10, 0.001)
+        assertEquals(1, wx.hourly.size)
+        assertEquals("14:00", wx.hourly[0].time)
+        assertEquals(10, wx.hourly[0].pop)
+        assertEquals(1, wx.daily.size)
+        assertEquals("Tue", wx.daily[0].date)
+        assertEquals(25, wx.daily[0].pop)
+    }
 }

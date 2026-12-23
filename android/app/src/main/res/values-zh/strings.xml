@@ -43,4 +43,8 @@
     <string name="weather_sun_moon">日月与月相</string>
     <string name="weather_humidity">湿度</string>
     <string name="weather_uv">紫外线</string>
+    <string name="pomo_set_time">设置番茄钟时长</string>
+    <string name="pomo_focus_min">专注时长</string>
+    <string name="pomo_break_min">休息时长</string>
+    <string name="pomo_save">保存</string>
 </resources>

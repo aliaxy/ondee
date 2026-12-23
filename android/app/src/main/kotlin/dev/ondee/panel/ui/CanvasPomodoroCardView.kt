@@ -1,5 +1,6 @@
 package dev.ondee.panel.ui
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Typeface
 import android.os.SystemClock
@@ -96,6 +97,13 @@ class CanvasPomodoroCardView(
                 includeFontPadding = false
                 gravity = Gravity.CENTER
                 maxLines = 1
+                isClickable = true
+                setOnClickListener {
+                    if (cardId.isNotEmpty()) {
+                        ScreenWakeHelper.triggerHapticTick(context)
+                        openDurationPicker()
+                    }
+                }
             }
         addView(timeView, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -183,9 +191,201 @@ class CanvasPomodoroCardView(
         val lbl = widget.label.ifEmpty { context.getString(R.string.pomo_title) }
         if (titleView.text.toString() != lbl) titleView.text = lbl
         val cfg = widget.pomodoro
-        val snap = PomodoroStateStore.configure(cardId, cfg?.focusMin ?: 25, cfg?.breakMin ?: 5)
+        val snap =
+            PomodoroStateStore.configure(
+                cardId = cardId,
+                focusMin = cfg?.focusMin ?: 25,
+                breakMin = cfg?.breakMin ?: 5,
+                context = context,
+            )
         renderSnapshot(snap)
     }
+
+    private fun openDurationPicker() {
+        val (curFocus, curBreak) = PomodoroStateStore.currentDurations(cardId)
+        var focusMin = curFocus
+        var breakMin = curBreak
+
+        val pad = OndeeTheme.dp(context, 14f)
+        val root =
+            LinearLayout(context).apply {
+                orientation = VERTICAL
+                setBackgroundColor(OndeeTheme.SURFACE)
+                setPadding(pad, pad, pad, pad)
+            }
+        val title =
+            TextView(context).apply {
+                text = context.getString(R.string.pomo_set_time)
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            }
+        root.addView(title)
+
+        val focusValView = buildStepperValue(focusMin)
+        val breakValView = buildStepperValue(breakMin)
+        root.addView(
+            buildDurationSection(
+                label = context.getString(R.string.pomo_focus_min),
+                valueView = focusValView,
+                presets = listOf(15, 25, 45, 60),
+                onDelta = { d ->
+                    focusMin = (focusMin + d).coerceIn(1, 180)
+                    focusValView.text = "${focusMin}m"
+                },
+                onPreset = { v ->
+                    focusMin = v
+                    focusValView.text = "${focusMin}m"
+                },
+            ),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, 10f)
+            },
+        )
+        root.addView(
+            buildDurationSection(
+                label = context.getString(R.string.pomo_break_min),
+                valueView = breakValView,
+                presets = listOf(5, 10, 15),
+                onDelta = { d ->
+                    breakMin = (breakMin + d).coerceIn(1, 60)
+                    breakValView.text = "${breakMin}m"
+                },
+                onPreset = { v ->
+                    breakMin = v
+                    breakValView.text = "${breakMin}m"
+                },
+            ),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, 10f)
+            },
+        )
+
+        val dialog = AlertDialog.Builder(context).setView(root).create()
+        val actionRow =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.END
+            }
+        val cancelBtn =
+            makeDialogChip(context.getString(R.string.pair_cancel), accent = false) {
+                dialog.dismiss()
+            }
+        val saveBtn =
+            makeDialogChip(context.getString(R.string.pomo_save), accent = true) {
+                ScreenWakeHelper.triggerHapticTick(context)
+                val updated =
+                    PomodoroStateStore.setLocalDurations(context, cardId, focusMin, breakMin)
+                renderSnapshot(updated)
+                onStateToggled()
+                dialog.dismiss()
+            }
+        actionRow.addView(cancelBtn)
+        actionRow.addView(
+            saveBtn,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = OndeeTheme.dp(context, 8f)
+            },
+        )
+        root.addView(
+            actionRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, 12f)
+            },
+        )
+        dialog.show()
+    }
+
+    private fun buildStepperValue(initial: Int): TextView =
+        TextView(context).apply {
+            text = "${initial}m"
+            setTextColor(OndeeTheme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+            gravity = Gravity.CENTER
+            minWidth = OndeeTheme.dp(context, 48f)
+        }
+
+    private fun buildDurationSection(
+        label: String,
+        valueView: TextView,
+        presets: List<Int>,
+        onDelta: (Int) -> Unit,
+        onPreset: (Int) -> Unit,
+    ): LinearLayout {
+        val box = LinearLayout(context).apply { orientation = VERTICAL }
+        val row =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        val lbl =
+            TextView(context).apply {
+                text = label
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            }
+        row.addView(lbl, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(makeDialogChip("−", accent = false) { onDelta(-1) })
+        row.addView(valueView)
+        row.addView(makeDialogChip("+", accent = false) { onDelta(1) })
+        box.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val presetRow =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.START
+            }
+        for ((idx, v) in presets.withIndex()) {
+            presetRow.addView(
+                makeDialogChip("${v}m", accent = false) { onPreset(v) },
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    if (idx > 0) leftMargin = OndeeTheme.dp(context, 6f)
+                },
+            )
+        }
+        box.addView(
+            presetRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, 6f)
+            },
+        )
+        return box
+    }
+
+    private fun makeDialogChip(label: String, accent: Boolean, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            setTextColor(if (accent) 0xFF0B0E14.toInt() else OndeeTheme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background =
+                if (accent) {
+                    OndeeTheme.roundedCardDrawable(
+                        context,
+                        OndeeTheme.ACCENT_SKY,
+                        OndeeTheme.ACCENT_SKY,
+                        8f,
+                        0f,
+                    )
+                } else {
+                    OndeeTheme.roundedCardDrawable(
+                        context,
+                        OndeeTheme.SURFACE_ELEVATED,
+                        OndeeTheme.BORDER_ACTIVE,
+                        8f,
+                        0.8f,
+                    )
+                }
+            val ph = OndeeTheme.dp(context, 12f)
+            val pv = OndeeTheme.dp(context, 6f)
+            setPadding(ph, pv, ph, pv)
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
 
     fun tickPomodoro() {
         if (cardId.isEmpty()) return

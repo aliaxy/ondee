@@ -51,4 +51,8 @@
     <string name="weather_sun_moon">SUN &amp; MOON</string>
     <string name="weather_humidity">RH</string>
     <string name="weather_uv">UV</string>
+    <string name="pomo_set_time">Timer Duration</string>
+    <string name="pomo_focus_min">Focus</string>
+    <string name="pomo_break_min">Break</string>
+    <string name="pomo_save">Save</string>
 </resources>

@@ -171,6 +171,18 @@ internal class CanvasActionDispatcher(
         }
     }
 
+    override fun onToggleNoteLine(cardId: String, lineIndex: Int) {
+        ScreenWakeHelper.triggerHapticTick(context)
+        val target = host.activeHost() ?: return
+        executor.execute {
+            try {
+                apiClient.toggleNoteChecklist(target, cardId, lineIndex)
+            } catch (_: Exception) {
+                // Silent failure; next server frame restores authoritative state.
+            }
+        }
+    }
+
     override fun onLocalTickNeedChanged() {
         host.onLocalTickNeedChanged()
     }

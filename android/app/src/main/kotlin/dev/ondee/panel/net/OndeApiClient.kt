@@ -214,6 +214,13 @@ class OndeApiClient(
             ProtocolCodec.encodeNotificationClear(id),
         )
 
+    fun toggleNoteChecklist(host: PairedHost, cardId: String, lineIndex: Int): Boolean =
+        postPinnedJson(
+            host,
+            "/api/v1/notes/toggle",
+            ProtocolCodec.encodeNoteToggle(cardId, lineIndex),
+        )
+
     private fun postPinnedJson(host: PairedHost, path: String, jsonBody: String): Boolean {
         val payload = jsonBody.toByteArray(Charsets.UTF_8)
         for (address in host.addresses) {

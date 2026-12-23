@@ -314,33 +314,40 @@ Primary V1 targets:
     - **Card Catalog Reorganization & Visual Previews**: reorganized the Web Studio catalog into **All** + 4 usage
       categories (**Hardware Monitor**, **Desk & Productivity**, **Media & Controls**, **Feeds & Push**), each card
       displaying a miniature visual preview thumbnail plus default & minimum size badges.
-    - **New Canvas Cards**:
-      - **Now Playing (`media`)**: track title, artist, client-interpolated playback progress bar, `prev`/`play_pause`/
-        `next` controls, and optional `96×96` hash-cached JPEG album art (Windows pure-Go WinRT SMTC + macOS layered
-        `CGO_ENABLED=0` Apple Music / Spotify / `media-control` adapter; strict per-page zero-poll via `NeedsMedia()`;
-        lyrics deferred).
+    - **New & Expanded Canvas Cards**:
+      - **Now Playing (`media`)**: ambient dominant-color tint sampled from `96×96` hash-cached JPEG album art (zero
+        blur), track title, artist, source/state badge, `mm:ss` client-interpolated playback progress bar, and elevated
+        `prev`/`play_pause`/`next` controls (Windows pure-Go WinRT SMTC + macOS layered `CGO_ENABLED=0` Apple Music /
+        Spotify / `media-control` adapter; strict per-page zero-poll via `NeedsMedia()`; lyrics deferred).
       - **Pomodoro / Timer (`pomodoro`)**: pure-local zero-traffic Android focus/break timer with cross-page state
-        persistence (`PomodoroStateStore`), tap to play/pause, reset, and phase switch.
-      - **Quick Note (`note`)**: static reminder / daily quote / read-only `- [ ]` & `- [x]` checklist with `left`/
-        `center` alignment and `sm`/`md`/`lg` font sizing.
+        persistence (`PomodoroStateStore`), tap countdown to open an on-device duration picker persisted in
+        `SharedPreferences`, plus play/pause, reset, and phase switch.
+      - **Quick Note (`note`)**: reminder / daily quote / interactive Markdown `- [ ]` & `- [x]` checklist tappable on
+        the panel and synced back to host config via `POST /api/v1/notes/toggle`, with `left`/`center` alignment and
+        `sm`/`md`/`lg` font sizing.
       - **Photo Carousel (`photo`)**: local host folder slideshow (`<= 400px` wide JPEG with EXIF auto-rotation and
         bounded lazy cache); Android decodes `RGB_565` holding at most **1 `Bitmap`** in memory, default `centerCrop`
         (switchable to `fitCenter`), tap to advance.
+      - **4-Card Weather Ecosystem (`weather` with `weather_mode`)**: split into **Overview**, **Forecast** (hourly
+        strip + 4-day min/max bars), **Air Quality** (keyless Open-Meteo AQI + PM2.5/PM10 gauge), and **Sun & Moon**
+        (pure-Canvas solar horizon arc + pure-local zero-network lunar phase).
       - **Notification Center (`notification_center`) + `POST /api/notify`**: persisted to
         `<config-dir>/notifications.json` (max 30 entries, isolated from `state.json`), reverse-chronological feed with
         tap-to-read, long-press delete, Clear button, top-bar unread pill jumping straight to the notification page when
         off-page, and a Notifications tab in the Web Console.
-    - **Existing Card Polish & Windows Bugfixes**:
-      - Refined LX04 4" layout across existing card groups A–E while keeping all hardware info visible (smart vendor
-        prefix shortening, centered borderless/hero clock & 3×2 seconds auto-fit, 3×2 weather details, 1-row volume thin
-        progress bar + disabled unavailable state + mute press feedback, `stats_quad` narrow vertical cells + left
-        semantic accent stripes, `host` OS pill badge & narrow 2-row footer, 4-tier narrow `metric`, `NET` per-NIC
-        selector + `0.55x`/`0.58x` unit spans, 3-disk compact `storage_ram`, 1-row `text`, graceful unavailable fallback).
+    - **Existing Card Redesign, UX Polish & Windows Bugfixes**:
+      - Redesigned all core cards across Android and 1:1 Web Studio live previews: semantic tinted chip capsules &
+        2-line secondary metrics on CPU/GPU, 3-zone RAM card (90%/95% warn/crit thresholds), RAM/DISK Free & GPU-model
+        VRAM tags (removing uptime clutter), Fastfetch-style `host` card with 12 user-selectable zero-overhead fields,
+        airy left-aligned Clock + Weather hero with optional `show_host_bar` strip, rounded glass-capsule `stats_quad`
+        with bottom progress bars, and Control-Center `volume` with a custom pure-Canvas tap/drag slider.
+      - Filtered already-paired `host_id`s from Android UDP discovery, fixed Web Studio preview topbar standby pill
+        alignment, removed dark backdrop boxes behind Web Actions Library icons, and clarified `push` as Live Push Slot.
       - Fixed Windows app discovery missing software under `Program Files` (added registry `Uninstall` + `App Paths`
         scanning alongside Start Menu `.lnk`), stripped surrounding quotes on manual `.exe` paths, automatically
         extracted icons on save/reload, added clean monogram/kind-icon fallback on Android (`CanvasActionTileCardView` /
         `CanvasActionGridCardView`), and added "On Canvas / Not Placed" status + one-click "Place on Canvas" in the Web
-        Actions Library. Built `versionCode=6` Release APK at `~134 KB` (`< 500 KB` budget).
+        Actions Library. Built `versionCode=6` Release APK well within the `< 500 KB` budget.
 11. **v0.7.0 / Backlog**: `hotkey` macro actions, custom launcher icon uploads, synced `media` lyrics, unprivileged
     native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), extra panel color themes, and Linux
     server adapter.
