@@ -508,6 +508,8 @@ class StatsQuadCardView(
     private val compact: Boolean,
     private val narrow: Boolean = false,
     private val short: Boolean = false,
+    private val tall: Boolean = false,
+    private val hero: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val titleView: TextView
     private val cellLabels = ArrayList<TextView>(4)
@@ -573,7 +575,13 @@ class StatsQuadCardView(
                         setTextColor(OndeeTheme.TEXT_SECONDARY)
                         setTextSize(
                             TypedValue.COMPLEX_UNIT_SP,
-                            if (stackCell) 8.5f else if (compact) 10.5f else 11.5f,
+                            when {
+                                stackCell -> 8.5f
+                                hero -> 13f
+                                tall -> 12f
+                                compact -> 10.5f
+                                else -> 11.5f
+                            },
                         )
                         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                         includeFontPadding = false
@@ -584,7 +592,13 @@ class StatsQuadCardView(
                         setTextColor(OndeeTheme.TEXT_PRIMARY)
                         setTextSize(
                             TypedValue.COMPLEX_UNIT_SP,
-                            if (stackCell) 12f else if (compact) 14f else 16f,
+                            when {
+                                stackCell -> 12f
+                                hero -> 24f
+                                tall -> 19f
+                                compact -> 14f
+                                else -> 16f
+                            },
                         )
                         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                         fontFeatureSettings = "tnum"
@@ -704,6 +718,8 @@ class HostCardView(
     private val compact: Boolean,
     private val narrow: Boolean = false,
     private val short: Boolean = false,
+    private val tall: Boolean = false,
+    private val hero: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val osView: TextView
@@ -716,9 +732,29 @@ class HostCardView(
         orientation = if (short) HORIZONTAL else VERTICAL
         if (short) gravity = Gravity.CENTER_VERTICAL
         background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (short || narrow) 8f else if (compact) 10f else 13f)
+        val padH =
+            OndeeTheme.dp(
+                context,
+                when {
+                    short || narrow -> 8f
+                    hero -> 16f
+                    tall -> 13f
+                    compact -> 10f
+                    else -> 13f
+                },
+            )
         val padV =
-            OndeeTheme.dp(context, if (short) 4f else if (narrow) 6f else if (compact) 7f else 9f)
+            OndeeTheme.dp(
+                context,
+                when {
+                    short -> 4f
+                    hero -> 12f
+                    tall -> 10f
+                    narrow -> 6f
+                    compact -> 7f
+                    else -> 9f
+                },
+            )
         setPadding(padH, padV, padH, padV)
 
         val head =
@@ -731,7 +767,13 @@ class HostCardView(
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (narrow) 10f else if (compact) 11f else 12f,
+                    when {
+                        narrow -> 10f
+                        hero -> 12.5f
+                        tall -> 11.5f
+                        compact -> 11f
+                        else -> 12f
+                    },
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 maxLines = 1
@@ -739,11 +781,14 @@ class HostCardView(
         osView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.ACCENT_MOON)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (narrow) 8.5f else 9.5f)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (hero) 11f else if (tall) 10f else if (narrow) 8.5f else 9.5f,
+                )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 background = OndeeTheme.tintedPillDrawable(context, OndeeTheme.ACCENT_SKY)
-                val bh = OndeeTheme.dp(context, 6f)
-                val bv = OndeeTheme.dp(context, 1.5f)
+                val bh = OndeeTheme.dp(context, if (hero) 8f else 6f)
+                val bv = OndeeTheme.dp(context, if (hero) 2.5f else 1.5f)
                 setPadding(bh, bv, bh, bv)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -758,7 +803,13 @@ class HostCardView(
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (narrow) 13.5f else if (compact) 15.5f else 17.5f,
+                    when {
+                        hero -> 23f
+                        tall -> 18.5f
+                        narrow -> 13.5f
+                        compact -> 15.5f
+                        else -> 17.5f
+                    },
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 maxLines = 1
@@ -767,12 +818,15 @@ class HostCardView(
         batPillView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.SEMANTIC_CPU)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (narrow) 8.5f else 9.5f)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (hero) 11f else if (tall) 10f else if (narrow) 8.5f else 9.5f,
+                )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
                 background = OndeeTheme.tintedPillDrawable(context, OndeeTheme.SEMANTIC_CPU)
-                val bh = OndeeTheme.dp(context, 5.5f)
-                val bv = OndeeTheme.dp(context, 1.5f)
+                val bh = OndeeTheme.dp(context, if (hero) 7.5f else 5.5f)
+                val bv = OndeeTheme.dp(context, if (hero) 2.5f else 1.5f)
                 setPadding(bh, bv, bh, bv)
                 maxLines = 1
                 visibility = GONE
@@ -845,7 +899,8 @@ class HostCardView(
         if (labelView.text.toString() != widget.label) labelView.text = widget.label
         val showOs = widget.sub.isNotEmpty() && (!short || widget.badge.isEmpty())
         osView.visibility = if (showOs) VISIBLE else GONE
-        if (osView.text.toString() != widget.sub) osView.text = widget.sub
+        val osDisplay = compactHostText(widget.sub, tight = narrow || short)
+        if (osView.text.toString() != osDisplay) osView.text = osDisplay
         if (nameView.text.toString() != widget.value) nameView.text = widget.value
         batPillView.visibility = if (widget.badge.isEmpty()) GONE else VISIBLE
         if (widget.badge.isNotEmpty() && batPillView.text.toString() != widget.badge) {
@@ -869,7 +924,13 @@ class HostCardView(
                         },
                 )
             }
-        val maxShow = if (short) (if (narrow) 1 else 3) else if (narrow) 4 else 8
+        val maxShow =
+            when {
+                short -> if (narrow) 1 else 3
+                tall || hero -> 12
+                narrow -> 4
+                else -> 6
+            }
         val visible = items.take(maxShow)
         val sig = visible.joinToString("|") { "${it.key}=${it.value}" }
         if (sig == lastKvSig) return
@@ -879,7 +940,7 @@ class HostCardView(
         if (short) {
             for ((idx, kv) in visible.withIndex()) {
                 kvContainer.addView(
-                    buildKvCell(kv),
+                    buildKvCell(kv, tight = true),
                     LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                         if (idx > 0) leftMargin = OndeeTheme.dp(context, 6f)
                     },
@@ -891,9 +952,10 @@ class HostCardView(
     }
 
     private fun renderKvGrid(visible: List<dev.ondee.panel.protocol.KVItem>) {
-        val cols = if (narrow || visible.size <= 3) 1 else 2
+        val cols = if (narrow || visible.size <= 4) 1 else 2
         val rowCount = (visible.size + cols - 1) / cols
-        val rowGap = OndeeTheme.dp(context, if (narrow) 2f else 3f)
+        val tight = narrow || (!hero && cols == 2)
+        val colGap = OndeeTheme.dp(context, if (hero) 18f else if (tall) 12f else 8f)
         for (r in 0 until rowCount) {
             val row =
                 LinearLayout(context).apply {
@@ -901,24 +963,19 @@ class HostCardView(
                     gravity = Gravity.CENTER_VERTICAL
                 }
             for (c in 0 until cols) {
-                val cell = buildKvCell(visible.getOrNull(r * cols + c))
+                val cell = buildKvCell(visible.getOrNull(r * cols + c), tight = tight)
                 row.addView(
                     cell,
                     LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (c > 0) leftMargin = OndeeTheme.dp(context, 8f)
+                        if (c > 0) leftMargin = colGap
                     },
                 )
             }
-            kvContainer.addView(
-                row,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    if (r > 0) topMargin = rowGap
-                },
-            )
+            kvContainer.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
     }
 
-    private fun buildKvCell(item: dev.ondee.panel.protocol.KVItem?): LinearLayout {
+    private fun buildKvCell(item: dev.ondee.panel.protocol.KVItem?, tight: Boolean): LinearLayout {
         val cell =
             LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -926,45 +983,79 @@ class HostCardView(
             }
         if (item == null) return cell
         val kColor = OndeeTheme.parseColorOrDefault(item.color, OndeeTheme.ACCENT_SKY)
+        val keySp =
+            when {
+                hero -> 12f
+                tall -> 10.5f
+                narrow -> 8.5f
+                else -> 9.5f
+            }
+        val valSp =
+            when {
+                hero -> 13.5f
+                tall -> 12f
+                narrow -> 9.5f
+                else -> 10.5f
+            }
         val kView =
             TextView(context).apply {
                 text = item.key
                 setTextColor(kColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (narrow) 8.5f else 9.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, keySp)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                minWidth = OndeeTheme.dp(context, if (narrow) 28f else 32f)
+                minWidth = OndeeTheme.dp(context, if (hero) 40f else if (tall) 35f else 30f)
                 maxLines = 1
             }
         val vView =
             TextView(context).apply {
-                text = item.value
+                text = compactHostText(item.value, tight = tight)
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
-                alpha = 0.88f
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (narrow) 9.5f else 10.5f)
+                alpha = 0.9f
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, valSp)
                 fontFeatureSettings = "tnum"
-                maxLines = 1
+                maxLines = if (tall || hero) 2 else 1
                 ellipsize = TextUtils.TruncateAt.END
             }
         cell.addView(kView)
         cell.addView(
             vView,
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = OndeeTheme.dp(context, 3f)
+                leftMargin = OndeeTheme.dp(context, if (hero) 6f else 4f)
             },
         )
         return cell
     }
+
+    private fun compactHostText(raw: String, tight: Boolean): String {
+        val s = raw.trim()
+        if (s.isEmpty() || !tight) return s
+        return s.replace("(R)", "")
+            .replace("(TM)", "")
+            .replace("Intel Core ", "")
+            .replace("AMD Ryzen ", "Ryzen ")
+            .replace("NVIDIA GeForce ", "")
+            .replace("AMD Radeon ", "Radeon ")
+            .replace("Microsoft Windows ", "Win ")
+            .replace("Windows ", "Win ")
+            .replace(" Processor", "")
+            .replace(" · arm64", "")
+            .replace(" · amd64", "")
+            .replace("  ", " ")
+            .trim()
+    }
 }
 
 /**
- * Control-Center style system volume card with interactive thick pill slider (tap-to-set + in-track
- * drag without hijacking outside page swipes) and tactile "- / Mute / +" buttons.
+ * Pure-button Control-Center system volume card with clean visual pill progress bar (no swipe
+ * hijacking) and tactile "- 5 / Mute / + 5" buttons.
  */
 class VolumeCardView(
     context: Context,
     private val compact: Boolean,
     private val onVolumeOp: (String) -> Unit,
     private val short: Boolean = false,
+    private val tall: Boolean = false,
+    private val hero: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val statusView: TextView
@@ -997,7 +1088,13 @@ class VolumeCardView(
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (short) 11.5f else if (compact) 21f else 25f,
+                    when {
+                        short -> 11.5f
+                        hero -> 42f
+                        tall -> 32f
+                        compact -> 21f
+                        else -> 25f
+                    },
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"

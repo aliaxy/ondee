@@ -27,6 +27,8 @@ class CanvasPomodoroCardView(
     private val narrow: Boolean,
     private val onStateToggled: () -> Unit,
     private val short: Boolean = false,
+    private val tall: Boolean = false,
+    private val hero: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val titleView: TextView
     private val phasePill: TextView
@@ -85,7 +87,14 @@ class CanvasPomodoroCardView(
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (short) 21f else if (narrow) 24f else if (compact) 32f else 38f,
+                    when {
+                        short -> 21f
+                        hero -> 62f
+                        tall -> 46f
+                        narrow -> 24f
+                        compact -> 32f
+                        else -> 38f
+                    },
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
@@ -152,13 +161,20 @@ class CanvasPomodoroCardView(
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-            btnRow.addView(
-                toggleBtn,
-                LayoutParams(0, OndeeTheme.dp(context, if (compact) 28f else 34f), 2f),
-            )
+            val btnH =
+                OndeeTheme.dp(
+                    context,
+                    when {
+                        hero -> 46f
+                        tall -> 38f
+                        compact -> 28f
+                        else -> 34f
+                    },
+                )
+            btnRow.addView(toggleBtn, LayoutParams(0, btnH, 2f))
             btnRow.addView(
                 resetBtn,
-                LayoutParams(0, OndeeTheme.dp(context, if (compact) 28f else 34f), 1f).apply {
+                LayoutParams(0, btnH, 1f).apply {
                     leftMargin = gap
                 },
             )

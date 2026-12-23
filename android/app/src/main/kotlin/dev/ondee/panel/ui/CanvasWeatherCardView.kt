@@ -34,6 +34,8 @@ class CanvasWeatherCardView(
     private val compact: Boolean,
     private val wide: Boolean,
     private val short: Boolean = false,
+    private val tall: Boolean = false,
+    private val hero: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val headerRow: LinearLayout
     private val titleView: TextView
@@ -357,7 +359,16 @@ class CanvasWeatherCardView(
                 orientation = HORIZONTAL
                 gravity = if (wide) Gravity.CENTER_VERTICAL else Gravity.CENTER
             }
-        val iconPx = OndeeTheme.dp(context, if (wide) 32f else 24f)
+        val iconPx =
+            OndeeTheme.dp(
+                context,
+                when {
+                    hero -> 52f
+                    tall -> 42f
+                    wide -> 32f
+                    else -> 24f
+                },
+            )
         val iconView =
             ImageView(context).apply {
                 setImageDrawable(WeatherIconDrawable().apply { setIcon(wx.icon) })
@@ -367,7 +378,15 @@ class CanvasWeatherCardView(
             TextView(context).apply {
                 text = "${wx.temp.roundToInt()}$uSym"
                 setTextColor(customColor ?: OndeeTheme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 32f else 23f)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    when {
+                        hero -> 54f
+                        tall -> 42f
+                        wide -> 32f
+                        else -> 23f
+                    },
+                )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
                 includeFontPadding = false
@@ -416,7 +435,7 @@ class CanvasWeatherCardView(
         pillView.background = OndeeTheme.tintedPillDrawable(context, OndeeTheme.ACCENT_SKY)
         pillView.visibility = VISIBLE
 
-        val hours = wx.hourly.take(if (wide) 5 else 3)
+        val hours = wx.hourly.take(if (hero) 7 else if (wide) 5 else 3)
         if (hours.isEmpty()) {
             val fallback =
                 TextView(context).apply {

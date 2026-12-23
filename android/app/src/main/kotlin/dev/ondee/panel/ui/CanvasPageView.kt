@@ -179,9 +179,10 @@ class CanvasPageView(
         val heightFrac = w.h.toFloat() / rows.toFloat()
         val narrow = widthFrac <= 0.34f
         val wide = widthFrac >= 0.5f
-        val tall = heightFrac >= 0.75f
+        val tall = heightFrac >= 0.70f
         val short = heightFrac <= 0.30f && !isPortrait
         val hero = wide && tall
+        val fullHero = widthFrac >= 0.72f && tall
 
         val w12 = ((w.w * 12f) / cols).roundToInt().coerceIn(1, 12)
         val h4 = ((w.h * 4f) / rows).roundToInt().coerceIn(1, 4)
@@ -193,17 +194,46 @@ class CanvasPageView(
                     compact,
                     narrow,
                     tall = tall,
-                    hero = widthFrac >= 0.75f && tall,
+                    hero = fullHero,
                     short = short,
                 )
             WidgetKind.WEATHER ->
-                CanvasWeatherCardView(context, compact, wide = wide, short = short)
+                CanvasWeatherCardView(
+                    context,
+                    compact,
+                    wide = wide,
+                    short = short,
+                    tall = tall,
+                    hero = fullHero,
+                )
             WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
             WidgetKind.STATS_QUAD ->
-                StatsQuadCardView(context, compact, narrow = w12 <= 4, short = short)
-            WidgetKind.HOST -> HostCardView(context, compact, narrow = w12 <= 4, short = short)
+                StatsQuadCardView(
+                    context,
+                    compact,
+                    narrow = w12 <= 4,
+                    short = short,
+                    tall = tall,
+                    hero = fullHero,
+                )
+            WidgetKind.HOST ->
+                HostCardView(
+                    context,
+                    compact,
+                    narrow = w12 <= 4,
+                    short = short,
+                    tall = tall,
+                    hero = fullHero,
+                )
             WidgetKind.VOLUME ->
-                VolumeCardView(context, compact, callbacks::onVolumeOp, short = short)
+                VolumeCardView(
+                    context,
+                    compact,
+                    callbacks::onVolumeOp,
+                    short = short,
+                    tall = tall,
+                    hero = fullHero,
+                )
             WidgetKind.ACTION_GRID ->
                 CanvasActionGridCardView(
                     context,
@@ -238,6 +268,8 @@ class CanvasPageView(
                     narrow = narrow,
                     onStateToggled = callbacks::onLocalTickNeedChanged,
                     short = short,
+                    tall = tall,
+                    hero = fullHero,
                 )
             WidgetKind.NOTE ->
                 CanvasNoteCardView(context, compact, short = short, callbacks::onToggleNoteLine)
