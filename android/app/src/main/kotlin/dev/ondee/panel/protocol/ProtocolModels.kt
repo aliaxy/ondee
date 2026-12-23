@@ -281,6 +281,8 @@ data class Widget(
     val fontSize: String = "",
     val items: List<LayoutAction> = emptyList(),
     val density: String = "",
+    val gridCols: Int = 0,
+    val gridRows: Int = 0,
     val stats: List<StatTile> = emptyList(),
     val kvItems: List<KVItem> = emptyList(),
     val bars: List<CapacityBar> = emptyList(),

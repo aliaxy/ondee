@@ -44,6 +44,7 @@ class CanvasMediaCardView(
     private val playDrawable = MediaIconDrawable("play", 0xFF0B0E14.toInt())
     private var accentColor = OndeeTheme.ACCENT_SKY
     private var ambientTint: Int? = null
+    private var isBorderless: Boolean = false
     private var lastArtHash: String? = null
     private var lastMedia: MediaInfo? = null
     private var lastAvailable = false
@@ -360,6 +361,10 @@ class CanvasMediaCardView(
     }
 
     override fun bind(widget: Widget) {
+        if (isBorderless != widget.borderless) {
+            isBorderless = widget.borderless
+            applyAmbientBackground(ambientTint)
+        }
         accentColor = OndeeTheme.parseColorOrNull(widget.color) ?: OndeeTheme.ACCENT_SKY
         val media = widget.media
         lastMedia = media
@@ -440,6 +445,10 @@ class CanvasMediaCardView(
     }
 
     private fun applyAmbientBackground(tint: Int?) {
+        if (isBorderless) {
+            background = null
+            return
+        }
         val topColor =
             if (tint != null) {
                 OndeeTheme.blendColor(OndeeTheme.SURFACE, tint, 0.28f)

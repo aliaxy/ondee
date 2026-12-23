@@ -290,6 +290,8 @@ object ProtocolCodec {
             fontSize = obj.optString("font_size").trim().lowercase(),
             items = decodeActions(obj.optJSONArray("items")),
             density = obj.optString("density").trim().lowercase(),
+            gridCols = obj.optInt("grid_cols", 0).coerceIn(0, 8),
+            gridRows = obj.optInt("grid_rows", 0).coerceIn(0, 6),
             stats = decodeStatTiles(obj.optJSONArray("stats")),
             kvItems = decodeKVItems(obj.optJSONArray("kv_items")),
             bars = decodeCapacityBars(obj.optJSONArray("bars")),

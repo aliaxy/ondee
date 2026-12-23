@@ -26,6 +26,7 @@ class CanvasPomodoroCardView(
     private val compact: Boolean,
     private val narrow: Boolean,
     private val onStateToggled: () -> Unit,
+    private val short: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val titleView: TextView
     private val phasePill: TextView
@@ -40,10 +41,11 @@ class CanvasPomodoroCardView(
         get() = cardId.isNotEmpty() && PomodoroStateStore.hasRunning(cardId)
 
     init {
-        orientation = VERTICAL
+        orientation = if (short) HORIZONTAL else VERTICAL
+        if (short) gravity = Gravity.CENTER_VERTICAL
         background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (narrow) 8f else if (compact) 10f else 13f)
-        val padV = OndeeTheme.dp(context, if (compact) 7f else 10f)
+        val padH = OndeeTheme.dp(context, if (short || narrow) 8f else if (compact) 10f else 13f)
+        val padV = OndeeTheme.dp(context, if (short) 4f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
 
         val header =
@@ -64,7 +66,7 @@ class CanvasPomodoroCardView(
             }
         phasePill =
             TextView(context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (narrow) 9.5f else 10.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (short || narrow) 9f else 10.5f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 val ph = OndeeTheme.dp(context, 6f)
                 val pv = OndeeTheme.dp(context, 1.5f)
@@ -78,19 +80,12 @@ class CanvasPomodoroCardView(
                     }
                 }
             }
-        header.addView(titleView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(
-            phasePill,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
-        )
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
         timeView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (narrow) 24f else if (compact) 32f else 38f,
+                    if (short) 21f else if (narrow) 24f else if (compact) 32f else 38f,
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
@@ -105,23 +100,10 @@ class CanvasPomodoroCardView(
                     }
                 }
             }
-        addView(timeView, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-
         progressBar = MetricProgressBar(context)
-        addView(
-            progressBar,
-            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 4.5f)).apply {
-                bottomMargin = OndeeTheme.dp(context, 6f)
-            },
-        )
 
-        val btnRow =
-            LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-        val gap = OndeeTheme.dp(context, 6f)
-        val iconPx = OndeeTheme.dp(context, if (narrow) 14f else 16f)
+        val gap = OndeeTheme.dp(context, if (short) 4f else 6f)
+        val iconPx = OndeeTheme.dp(context, if (short || narrow) 13f else 16f)
         val toggleBtn =
             createBtn(context, playDrawable, iconPx) {
                 if (cardId.isNotEmpty()) {
@@ -138,17 +120,50 @@ class CanvasPomodoroCardView(
                     onStateToggled()
                 }
             }
-        btnRow.addView(
-            toggleBtn,
-            LayoutParams(0, OndeeTheme.dp(context, if (compact) 28f else 34f), 2f),
-        )
-        btnRow.addView(
-            resetBtn,
-            LayoutParams(0, OndeeTheme.dp(context, if (compact) 28f else 34f), 1f).apply {
-                leftMargin = gap
-            },
-        )
-        addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        if (short) {
+            addView(phasePill, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            addView(
+                timeView,
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = OndeeTheme.dp(context, 6f)
+                    rightMargin = OndeeTheme.dp(context, 6f)
+                },
+            )
+            val btnSz = OndeeTheme.dp(context, 28f)
+            addView(toggleBtn, LayoutParams(btnSz, btnSz))
+            addView(resetBtn, LayoutParams(btnSz, btnSz).apply { leftMargin = gap })
+        } else {
+            header.addView(titleView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            header.addView(
+                phasePill,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(timeView, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(
+                progressBar,
+                LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 4.5f)).apply {
+                    bottomMargin = OndeeTheme.dp(context, 6f)
+                },
+            )
+            val btnRow =
+                LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            btnRow.addView(
+                toggleBtn,
+                LayoutParams(0, OndeeTheme.dp(context, if (compact) 28f else 34f), 2f),
+            )
+            btnRow.addView(
+                resetBtn,
+                LayoutParams(0, OndeeTheme.dp(context, if (compact) 28f else 34f), 1f).apply {
+                    leftMargin = gap
+                },
+            )
+            addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
     }
 
     private fun createBtn(

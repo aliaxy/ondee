@@ -5,23 +5,16 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.os.SystemClock
-import android.view.MotionEvent
 import android.view.View
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
- * Pure-Canvas Control-Center thick rounded pill slider for VolumeCardView.
+ * Pure-Canvas rounded pill volume progress bar for VolumeCardView.
  *
- * Supports both tap-to-set AND smooth in-track horizontal drag via
- * parent.requestDisallowInterceptTouchEvent(true) while keeping touches outside the slider track
- * 100% free for HorizontalPagerView page swiping.
+ * Intentionally non-interactive (pure visual readout) so horizontal touches never conflict with
+ * page swiping in HorizontalPagerView; volume adjustments use the tactile "- 5 / Mute / + 5"
+ * buttons. Renders optional centered label text only in single-row compact strips.
  */
-class VolumeSliderView(
-    context: Context,
-    private val onVolumeCommitted: (Int) -> Unit,
-) : View(context) {
+class VolumeSliderView(context: Context) : View(context) {
     private val trackPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = OndeeTheme.SURFACE_ELEVATED
@@ -41,23 +34,18 @@ class VolumeSliderView(
     private val textPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = OndeeTheme.TEXT_PRIMARY
-            textSize = OndeeTheme.dpF(context, 10.5f)
+            textSize = OndeeTheme.dpF(context, 10f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            textAlign = Paint.Align.RIGHT
+            textAlign = Paint.Align.CENTER
         }
     private val rect = RectF()
     private val fillRect = RectF()
-    private val padTextPx = OndeeTheme.dpF(context, 9f)
 
     private var volume = 50
     private var accent = OndeeTheme.ACCENT_SKY
-    private var labelText = "50%"
-    private var dragging = false
-    private var lastSentLevel = -1
-    private var lastSendMs = 0L
+    private var labelText = ""
 
-    fun setVolumeState(level: Int, color: Int, text: String) {
-        if (dragging) return
+    fun setVolumeState(level: Int, color: Int, text: String = "") {
         val clamped = level.coerceIn(0, 100)
         if (volume == clamped && accent == color && labelText == text) return
         volume = clamped
@@ -65,59 +53,6 @@ class VolumeSliderView(
         labelText = text
         fillPaint.color = color
         invalidate()
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isEnabled || width <= 0) return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
-                dragging = true
-                updateFromTouch(event.x, forceSend = false)
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (dragging) {
-                    updateFromTouch(event.x, forceSend = false)
-                    return true
-                }
-            }
-            MotionEvent.ACTION_UP -> {
-                if (dragging) {
-                    dragging = false
-                    parent?.requestDisallowInterceptTouchEvent(false)
-                    updateFromTouch(event.x, forceSend = true)
-                    performClick()
-                    return true
-                }
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                dragging = false
-                parent?.requestDisallowInterceptTouchEvent(false)
-                return true
-            }
-        }
-        return super.onTouchEvent(event)
-    }
-
-    override fun performClick(): Boolean = super.performClick()
-
-    private fun updateFromTouch(x: Float, forceSend: Boolean) {
-        val ratio = (x / width.toFloat()).coerceIn(0f, 1f)
-        val lvl = (ratio * 100f).roundToInt().coerceIn(0, 100)
-        if (lvl != volume) {
-            volume = lvl
-            labelText = "$lvl%"
-            invalidate()
-        }
-        val now = SystemClock.elapsedRealtime()
-        val shouldSend =
-            forceSend || (abs(lvl - lastSentLevel) >= 3 && now - lastSendMs >= THROTTLE_MS)
-        if (shouldSend && (forceSend || lvl != lastSentLevel)) {
-            lastSentLevel = lvl
-            lastSendMs = now
-            onVolumeCommitted(lvl)
-        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -137,11 +72,7 @@ class VolumeSliderView(
         if (labelText.isNotEmpty()) {
             val fm = textPaint.fontMetrics
             val baseline = h / 2f - (fm.ascent + fm.descent) / 2f
-            canvas.drawText(labelText, w - padTextPx, baseline, textPaint)
+            canvas.drawText(labelText, w / 2f, baseline, textPaint)
         }
-    }
-
-    companion object {
-        private const val THROTTLE_MS = 140L
     }
 }

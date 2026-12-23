@@ -27,11 +27,17 @@ object CanvasGridMath {
      * Returns (cols, rows, capacity) for an action_grid card spanning (w12, h4) in 12x4 logical
      * units.
      */
-    fun actionGridCapacity(w12: Int, h4: Int, density: String): Triple<Int, Int, Int> {
+    fun actionGridCapacity(
+        w12: Int,
+        h4: Int,
+        density: String,
+        gridCols: Int = 0,
+        gridRows: Int = 0,
+    ): Triple<Int, Int, Int> {
         val w = w12.coerceAtLeast(1)
         val h = h4.coerceAtLeast(1)
-        val cols: Int
-        val rows: Int
+        var cols: Int
+        var rows: Int
         when (density.trim().lowercase()) {
             DENSITY_COMFORTABLE -> {
                 cols = (w / 3).coerceAtLeast(1)
@@ -58,6 +64,8 @@ object CanvasGridMath {
                     }
             }
         }
+        if (gridCols > 0) cols = gridCols.coerceAtMost(8)
+        if (gridRows > 0) rows = gridRows.coerceAtMost(6)
         return Triple(cols, rows, cols * rows)
     }
 
@@ -107,7 +115,7 @@ class CanvasActionGridCardView(
     private val onRequestIcon: (String, (Bitmap?) -> Unit) -> Unit,
 ) : LinearLayout(context), WidgetBindable {
     private var lastItems: List<LayoutAction> = emptyList()
-    private var lastDensity: String = ""
+    private var lastGridSig: String = ""
 
     init {
         orientation = VERTICAL
@@ -118,11 +126,19 @@ class CanvasActionGridCardView(
 
     override fun bind(widget: Widget) {
         val density = widget.density.ifBlank { CanvasGridMath.DENSITY_AUTO }
-        val (cols, maxRows, capacity) = CanvasGridMath.actionGridCapacity(w12, h4, density)
+        val (cols, maxRows, capacity) =
+            CanvasGridMath.actionGridCapacity(
+                w12,
+                h4,
+                density,
+                widget.gridCols,
+                widget.gridRows,
+            )
         val items = widget.items.take(capacity)
-        if (items == lastItems && density == lastDensity && childCount > 0) return
+        val gridSig = "$density:${widget.gridCols}x${widget.gridRows}"
+        if (items == lastItems && gridSig == lastGridSig && childCount > 0) return
         lastItems = items
-        lastDensity = density
+        lastGridSig = gridSig
         removeAllViews()
         if (items.isEmpty()) return
 

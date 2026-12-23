@@ -580,6 +580,7 @@ class StatPairCardView(
     context: Context,
     compact: Boolean,
     private val narrow: Boolean = false,
+    private val short: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val subView: TextView
@@ -638,29 +639,60 @@ class StatPairCardView(
 
         val pairContainer =
             LinearLayout(context).apply {
-                orientation = VERTICAL
+                orientation = if (short) HORIZONTAL else VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
             }
 
         val rowA = buildStatRow(context, compact, OndeeTheme.ACCENT_SKY)
         aLabelView = rowA.first
         aValueView = rowA.second
-        pairContainer.addView(
-            rowA.third,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = OndeeTheme.dp(context, if (narrow) 3f else if (compact) 4f else 6f)
-            },
-        )
-
         val rowB = buildStatRow(context, compact, OndeeTheme.ACCENT_RAIN)
         bLabelView = rowB.first
         bValueView = rowB.second
-        pairContainer.addView(
-            rowB.third,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
-        )
 
-        addView(pairContainer, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        if (short) {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(
+                OndeeTheme.dp(context, 8f),
+                OndeeTheme.dp(context, 4f),
+                OndeeTheme.dp(context, 8f),
+                OndeeTheme.dp(context, 4f),
+            )
+            header.removeAllViews()
+            removeAllViews()
+            aLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            bLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            aValueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            bValueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            pairContainer.addView(rowA.third, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            pairContainer.addView(
+                rowB.third,
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = OndeeTheme.dp(context, 6f)
+                },
+            )
+            addView(labelView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            addView(
+                pairContainer,
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = OndeeTheme.dp(context, 8f)
+                },
+            )
+        } else {
+            pairContainer.addView(
+                rowA.third,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin =
+                        OndeeTheme.dp(context, if (narrow) 3f else if (compact) 4f else 6f)
+                },
+            )
+            pairContainer.addView(
+                rowB.third,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+            )
+            addView(pairContainer, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        }
     }
 
     private fun buildStatRow(
@@ -991,7 +1023,8 @@ class MetricsPageView(
                     onMediaOp = {},
                     onRequestArt = { _, cb -> cb(null) },
                 )
-            WidgetKind.POMODORO -> CanvasPomodoroCardView(context, tight, dense) {}
+            WidgetKind.POMODORO ->
+                CanvasPomodoroCardView(context, tight, dense, onStateToggled = {})
             WidgetKind.NOTE -> CanvasNoteCardView(context, tight, short = false)
             WidgetKind.PHOTO -> CanvasPhotoCardView(context, tight) { _, cb -> cb(null) }
             WidgetKind.NOTIFICATION_CENTER -> CanvasNotificationCardView(context, tight, {}, {})

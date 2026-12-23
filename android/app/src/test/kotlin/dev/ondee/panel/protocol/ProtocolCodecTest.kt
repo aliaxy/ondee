@@ -480,4 +480,40 @@ class ProtocolCodecTest {
         assertEquals("Tue", wx.daily[0].date)
         assertEquals(25, wx.daily[0].pop)
     }
+
+    @Test
+    fun v060FlexGridActionGridOverrideAndBorderlessCodecs() {
+        val frame =
+            ProtocolCodec.decodeServerMessage(
+                """{
+                "type":"frame","rev":42,"ts":1736000200,"widgets":[],
+                "pages":[{
+                    "id":"flex","title":"Flex","template":"canvas","cols":8,"rows":6,
+                    "widgets":[
+                        {"id":"ag1","kind":"action_grid","x":0,"y":0,"w":8,"h":2,"borderless":true,"density":"auto","grid_cols":5,"grid_rows":1,"items":[{"id":"a1","label":"Term"}]},
+                        {"id":"wx1","kind":"weather","x":0,"y":2,"w":8,"h":1,"borderless":true,"weather_mode":"forecast"}
+                    ]
+                }]
+            }"""
+            ) as ServerMessage.Frame
+        val p = frame.pages[0]
+        assertEquals(8, p.cols)
+        assertEquals(6, p.rows)
+        assertTrue(p.widgets[0].borderless)
+        assertEquals(5, p.widgets[0].gridCols)
+        assertEquals(1, p.widgets[0].gridRows)
+        assertTrue(p.widgets[1].borderless)
+
+        val (cols, rows, cap) =
+            dev.ondee.panel.ui.CanvasGridMath.actionGridCapacity(
+                w12 = 6,
+                h4 = 2,
+                density = "auto",
+                gridCols = 5,
+                gridRows = 1,
+            )
+        assertEquals(5, cols)
+        assertEquals(1, rows)
+        assertEquals(5, cap)
+    }
 }

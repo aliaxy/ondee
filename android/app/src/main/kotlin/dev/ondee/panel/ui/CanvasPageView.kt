@@ -100,7 +100,8 @@ class CanvasPageView(
     private fun applyState(forceRebuild: Boolean) {
         val ordered = if (isPortrait) portraitRows.flatten() else widgets
         val signature = ordered.map { w ->
-            "${w.id}:${w.kind.wireValue}:${w.x},${w.y},${w.w},${w.h}:${w.density}"
+            "${w.id}:${w.kind.wireValue}:${w.x},${w.y},${w.w},${w.h}" +
+                ":${w.density}:${w.gridCols}x${w.gridRows}:${w.borderless}"
         }
         if (forceRebuild || signature != lastSignature) {
             removeAllViews()
@@ -108,14 +109,23 @@ class CanvasPageView(
             for (w in ordered) {
                 val card = createCardView(w)
                 (card as WidgetBindable).bind(w)
+                applyOuterBorderless(card, w)
                 addView(card)
             }
             requestLayout()
         } else {
             for (i in ordered.indices) {
-                (getChildAt(i) as? WidgetBindable)?.bind(ordered[i])
+                val child = getChildAt(i)
+                (child as? WidgetBindable)?.bind(ordered[i])
+                applyOuterBorderless(child, ordered[i])
             }
         }
+    }
+
+    private fun applyOuterBorderless(card: View, w: Widget) {
+        if (!w.borderless) return
+        if (card is CanvasActionTileCardView || card is CanvasMediaCardView) return
+        if (card.background != null) card.background = null
     }
 
     fun tickClocks(now: Date) {
@@ -169,11 +179,14 @@ class CanvasPageView(
                     narrow,
                     tall = tall,
                     hero = widthFrac >= 0.75f && tall,
+                    short = short,
                 )
-            WidgetKind.WEATHER -> CanvasWeatherCardView(context, compact, wide = wide)
+            WidgetKind.WEATHER ->
+                CanvasWeatherCardView(context, compact, wide = wide, short = short)
             WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
-            WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact, narrow = w12 <= 4)
-            WidgetKind.HOST -> HostCardView(context, compact, narrow = w12 <= 4)
+            WidgetKind.STATS_QUAD ->
+                StatsQuadCardView(context, compact, narrow = w12 <= 4, short = short)
+            WidgetKind.HOST -> HostCardView(context, compact, narrow = w12 <= 4, short = short)
             WidgetKind.VOLUME ->
                 VolumeCardView(context, compact, callbacks::onVolumeOp, short = short)
             WidgetKind.ACTION_GRID ->
@@ -209,6 +222,7 @@ class CanvasPageView(
                     compact = compact,
                     narrow = narrow,
                     onStateToggled = callbacks::onLocalTickNeedChanged,
+                    short = short,
                 )
             WidgetKind.NOTE ->
                 CanvasNoteCardView(context, compact, short = short, callbacks::onToggleNoteLine)
@@ -228,8 +242,9 @@ class CanvasPageView(
             WidgetKind.METRIC ->
                 MetricCardView(context, compact || narrow, short = short, narrow = narrow)
             WidgetKind.RING -> RingCardView(context, compact, hero, narrow)
-            WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, narrow)
-            WidgetKind.STAT_PAIR -> StatPairCardView(context, compact || narrow, narrow = narrow)
+            WidgetKind.SPARKLINE -> SparklineCardView(context, compact, hero, narrow, short = short)
+            WidgetKind.STAT_PAIR ->
+                StatPairCardView(context, compact || narrow, narrow = narrow, short = short)
             WidgetKind.TEXT -> TextCardView(context, compact || narrow, short = short)
             WidgetKind.EMPTY -> EmptySlotView(context, compact)
         }

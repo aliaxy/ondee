@@ -220,6 +220,7 @@ class SparklineCardView(
     compact: Boolean,
     private val hero: Boolean,
     dense: Boolean,
+    private val short: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val subView: TextView
@@ -433,12 +434,56 @@ class SparklineCardView(
 
         // Row 3 (~53dp): dedicated lower sparkline area with 3 subtle gridlines
         sparklineView = SparklineView(context)
-        addView(
-            sparklineView,
-            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = OndeeTheme.dp(context, if (dense) 3f else 4f)
-            },
-        )
+        if (short) {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(
+                OndeeTheme.dp(context, 8f),
+                OndeeTheme.dp(context, 4f),
+                OndeeTheme.dp(context, 8f),
+                OndeeTheme.dp(context, 4f),
+            )
+            header.removeAllViews()
+            removeAllViews()
+            valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            unitView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            aValueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            bValueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            aLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            bLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            val leftCol =
+                LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            leftCol.addView(
+                labelView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            leftCol.addView(
+                singleRow,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            leftCol.addView(
+                pairRow,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            sideStack.visibility = GONE
+            addView(leftCol, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            addView(
+                sparklineView,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                    leftMargin = OndeeTheme.dp(context, 8f)
+                },
+            )
+        } else {
+            addView(
+                sparklineView,
+                LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                    topMargin = OndeeTheme.dp(context, if (dense) 3f else 4f)
+                },
+            )
+        }
     }
 
     override fun bind(widget: Widget) {
@@ -507,7 +552,7 @@ class SparklineCardView(
 
         val showBadge = widget.badge.isNotEmpty()
         val showSideSub = widget.sub.isNotEmpty() && (widget.meta.isNotEmpty() || showBadge)
-        sideStack.visibility = if (showBadge || showSideSub) VISIBLE else GONE
+        sideStack.visibility = if (!short && (showBadge || showSideSub)) VISIBLE else GONE
         badgeView.visibility = if (showBadge) VISIBLE else GONE
         if (showBadge && badgeView.text.toString() != widget.badge) badgeView.text = widget.badge
         sideSubView.visibility = if (showSideSub) VISIBLE else GONE
