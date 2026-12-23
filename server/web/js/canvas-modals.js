@@ -155,22 +155,48 @@ function renderCatalogThumb(item) {
       </div>`;
     case "host":
       return `<div class="cat-thumb" style="justify-content:space-between">
-        <div class="cat-th-row"><span class="cat-th-lbl">HOST</span><span class="cat-th-pill">WIN</span></div>
-        <div style="font-size:11px;font-weight:700;color:#edf2f9">WORKSTATION</div>
-        <div class="cat-th-lbl">UP 2d 6h · RAM 44%</div>
+        <div class="cat-th-row"><span class="cat-th-lbl">HOST</span><span class="cat-th-pill">macOS 15</span></div>
+        <div style="font-size:10.5px;font-weight:700;color:#edf2f9">MacBook-Air</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px;font-size:8.5px;color:#94a3b8">
+          <span><b style="color:#34d399">CPU</b> M4</span><span><b style="color:#a78bfa">MEM</b> 13/16G</span>
+          <span><b style="color:#38bdf8">IP</b> .1.189</span><span><b style="color:#38bdf8">UP</b> 5d 11h</span>
+        </div>
       </div>`;
     case "clock":
-      return `<div class="cat-thumb cat-thumb-center">
-        <div style="font-size:18px;font-weight:300;letter-spacing:1px;color:#edf2f9;line-height:1">20<span style="opacity:.5">:</span>36</div>
-        <div class="cat-th-lbl" style="margin-top:3px">12月22日 · ☀ 24°C</div>
+      return `<div class="cat-thumb" style="justify-content:center;gap:2px">
+        <div style="font-size:18px;font-weight:300;letter-spacing:1px;color:#edf2f9;line-height:1">00<span style="opacity:.45">:</span>58<sup style="font-size:8px;opacity:.7">09</sup></div>
+        <div class="cat-th-lbl">12月23日 · ☀ 18° · 体感17°</div>
       </div>`;
     case "weather":
       return `<div class="cat-thumb cat-thumb-center">
         <div style="display:flex;align-items:center;gap:6px">
           <span style="color:#fbbf24;font-size:16px">☀</span>
-          <span style="font-size:16px;font-weight:700;color:#edf2f9">24°C</span>
+          <span style="font-size:16px;font-weight:700;color:#edf2f9">24°</span>
+          <span class="cat-th-pill" style="color:#34d399">AQI 32</span>
         </div>
-        <div class="cat-th-lbl">19° / 28° · Clear</div>
+        <div class="cat-th-lbl">↑28° ↓19° · 湿度 48%</div>
+      </div>`;
+    case "weather_forecast":
+      return `<div class="cat-thumb" style="justify-content:space-between">
+        <div class="cat-th-row"><span style="font-size:11px;font-weight:700;color:#edf2f9">☀ 18°</span><span class="cat-th-pill">14°/22°</span></div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:3px;text-align:center;font-size:8.5px;color:#cbd5e1">
+          <span class="cat-th-btn">09h<br/>18°</span><span class="cat-th-btn">12h<br/>21°</span><span class="cat-th-btn">15h<br/>22°</span><span class="cat-th-btn">18h<br/>19°</span>
+        </div>
+      </div>`;
+    case "weather_aqi":
+      return `<div class="cat-thumb" style="justify-content:space-between">
+        <div class="cat-th-row"><span class="cat-th-lbl">AQI</span><span class="cat-th-pill" style="color:#34d399">32 · Good</span></div>
+        <div class="cat-th-bar"><span style="width:22%;background:#34d399"></span></div>
+        <div class="cat-th-lbl">PM2.5 8.2 · 湿度 48% · UV 3</div>
+      </div>`;
+    case "weather_sun_moon":
+      return `<div class="cat-thumb" style="justify-content:space-between">
+        <div class="cat-th-row"><span class="cat-th-lbl">☀ 06:42</span><span class="cat-th-lbl">☾ 17:18</span></div>
+        <svg viewBox="0 0 100 22" style="width:100%;height:20px">
+          <path d="M8,20 Q50,-4 92,20" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="3 2"/>
+          <circle cx="58" cy="7" r="4" fill="#fbbf24"/>
+        </svg>
+        <div class="cat-th-lbl">盈凸月 · 78%</div>
       </div>`;
     case "pomodoro":
       return `<div class="cat-thumb cat-thumb-center">

@@ -220,11 +220,14 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
         badges.push(`${Math.round(snap.cpu_temp_c)}°C`);
       if (fields.includes("power") && snap.cpu_power_w != null && snap.cpu_power_w > 0)
         badges.push(`${Math.round(snap.cpu_power_w)}W`);
+      if (badges.length === 0 && snap.cpu_cores > 0) badges.push(`${snap.cpu_cores} Cores`);
       const subs = [];
       if (fields.includes("clock") && snap.cpu_clock_mhz != null)
         subs.push(formatClock(snap.cpu_clock_mhz));
       if (fields.includes("fan") && snap.fan_rpm != null)
         subs.push(`${Math.round(snap.fan_rpm)} RPM`);
+      if (subs.length === 0 && snap.load_1 != null)
+        subs.push(`Load ${Number(snap.load_1).toFixed(2)}`);
       return {
         kind: singleKind(style),
         label: label || "CPU",
@@ -244,18 +247,24 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
         return { kind: "metric", label: label || "GPU", value: "—", unit: "", sub: "N/A" };
       }
       const pct = Math.round(snap.gpu_percent);
-      const badges = [];
-      if (fields.includes("temp") && snap.gpu_temp_c != null)
-        badges.push(`${Math.round(snap.gpu_temp_c)}°C`);
-      if (fields.includes("power") && snap.gpu_power_w != null && snap.gpu_power_w > 0)
-        badges.push(`${Math.round(snap.gpu_power_w)}W`);
+      let badge = "";
       const subs = [];
-      if (fields.includes("vram")) {
-        if (snap.vram_used_gb != null && snap.vram_total_gb) {
-          subs.push(`${snap.vram_used_gb.toFixed(1)}/${Math.round(snap.vram_total_gb)} GB`);
-        } else if (snap.vram_used_gb != null && snap.vram_used_gb > 0) {
-          subs.push(`${snap.vram_used_gb.toFixed(1)} GB`);
-        }
+      const hasVram = fields.includes("vram") && snap.vram_used_gb != null && snap.vram_used_gb > 0;
+      if (hasVram) {
+        badge =
+          snap.vram_total_gb > 0
+            ? `${snap.vram_used_gb.toFixed(1)}/${Math.round(snap.vram_total_gb)} GB`
+            : `${snap.vram_used_gb.toFixed(1)} GB VRAM`;
+      }
+      const tp = [];
+      if (fields.includes("temp") && snap.gpu_temp_c != null)
+        tp.push(`${Math.round(snap.gpu_temp_c)}°C`);
+      if (fields.includes("power") && snap.gpu_power_w != null && snap.gpu_power_w > 0)
+        tp.push(`${Math.round(snap.gpu_power_w)}W`);
+      if (hasVram) {
+        subs.push(...tp);
+      } else {
+        badge = tp.join(" · ");
       }
       if (fields.includes("clock") && snap.gpu_clock_mhz != null)
         subs.push(formatClock(snap.gpu_clock_mhz));
@@ -265,7 +274,7 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
         kind: singleKind(style),
         label: label || "GPU",
         meta: snap.gpu_model || "",
-        badge: badges.join(" · "),
+        badge,
         value: String(pct),
         unit: "%",
         sub: subs.join(" · "),
@@ -280,19 +289,22 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
       const used = (snap.ram_used_gb || 0).toFixed(1);
       const total = Math.round(snap.ram_total_gb || 0);
       const free = Math.max(0, (snap.ram_total_gb || 0) - (snap.ram_used_gb || 0)).toFixed(1);
-      const subs = [];
-      if (fields.includes("used_total")) subs.push(`${used}/${total} GB`);
-      if (fields.includes("free")) subs.push(`${free}G free`);
-      if (fields.includes("pct") && unitPref !== "pct") subs.push(`${pct}%`);
-      if (fields.includes("swap") && snap.swap_used_gb != null && snap.swap_total_gb > 0) {
-        subs.push(`Swap ${snap.swap_used_gb.toFixed(1)}/${Math.round(snap.swap_total_gb)}G`);
-      }
+      const meta = unitPref === "pct" ? `${used}/${total} GB` : `${pct}% · ${total} GB`;
+      const badge = fields.includes("free") || !slot.fields ? `${free}G Free` : "";
+      const sub =
+        (fields.includes("swap") || !slot.fields) &&
+        snap.swap_used_gb != null &&
+        snap.swap_total_gb > 0
+          ? `Swap ${snap.swap_used_gb.toFixed(1)}/${Math.round(snap.swap_total_gb)}G`
+          : "";
       return {
         kind: singleKind(style),
         label: label || "RAM",
+        meta,
+        badge,
         value: unitPref === "pct" ? String(pct) : used,
         unit: unitPref === "pct" ? "%" : "GB",
-        sub: subs.join(" · "),
+        sub,
         progress: pct / 100,
         level: levelFor(pct, thresholds?.ram),
         color: color || SEMANTIC_COLORS.ram,
@@ -302,83 +314,109 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
     case "storage_ram": {
       const ramPct = Math.round(snap.ram_percent || 0);
       const ramColor = color || SEMANTIC_COLORS.storage_ram;
+      const totalG = Math.round(snap.ram_total_gb || 0);
+      const freeG = Math.max(0, (snap.ram_total_gb || 0) - (snap.ram_used_gb || 0)).toFixed(1);
       const bars = [
         {
           label: "RAM",
-          value: `${(snap.ram_used_gb || 0).toFixed(1)}/${Math.round(snap.ram_total_gb || 0)}G`,
+          tag: `${freeG}G Free`,
+          value: `${(snap.ram_used_gb || 0).toFixed(1)}/${totalG}G · ${ramPct}%`,
           progress: ramPct / 100,
           level: levelFor(ramPct, thresholds?.ram),
           color: ramColor,
           group: "mem",
         },
       ];
-      if (fields.includes("vram") && snap.vram_total_gb > 0) {
-        const vu = Math.max(0, snap.vram_used_gb || 0);
-        const vp = Math.min(100, Math.round((vu / snap.vram_total_gb) * 100));
-        bars.push({
-          label: "VRAM",
-          value: `${vu.toFixed(1)}/${Math.round(snap.vram_total_gb)}G`,
-          progress: vp / 100,
-          level: levelFor(vp, thresholds?.gpu),
-          color: SEMANTIC_COLORS.gpu,
-          group: "mem",
-        });
-      }
-      if (fields.includes("disks")) {
-        const rawVols =
-          Array.isArray(snap.disk_volumes) && snap.disk_volumes.length > 0
-            ? [...snap.disk_volumes]
-            : snap.disk_percent != null
-              ? [
-                  {
-                    id: "/",
-                    label: "/",
-                    total_gb: snap.disk_total_gb || 0,
-                    percent: snap.disk_percent,
-                  },
-                ]
-              : [];
-        const isSys = (v) =>
-          v.id === "/" ||
-          String(v.id || "")
-            .toUpperCase()
-            .startsWith("C:") ||
-          String(v.label || "")
-            .toLowerCase()
-            .includes("system");
-        rawVols.sort((a, b) => {
-          const sa = isSys(a);
-          const sb = isSys(b);
-          if (sa !== sb) return sa ? -1 : 1;
-          if ((b.total_gb || 0) !== (a.total_gb || 0)) return (b.total_gb || 0) - (a.total_gb || 0);
-          return String(a.id || "").localeCompare(String(b.id || ""));
-        });
-        for (const v of rawVols.slice(0, 3)) {
-          const p = Math.round(v.percent || 0);
-          const id = String(v.id || "").trim();
-          const dLbl =
-            id === "/"
-              ? "/"
-              : id.length >= 2 && id[1] === ":"
-                ? id.slice(0, 2).toUpperCase()
-                : v.label || id || "DISK";
+      if (fields.includes("vram")) {
+        if (snap.vram_total_gb > 0) {
+          const vu = Math.max(0, snap.vram_used_gb || 0);
+          const vp = Math.min(100, Math.round((vu / snap.vram_total_gb) * 100));
           bars.push({
-            label: dLbl,
-            value: `${p}%`,
-            progress: p / 100,
-            level: levelFor(p, thresholds?.ram),
-            color: SEMANTIC_COLORS.disk,
-            group: "disk",
+            label: "VRAM",
+            tag: snap.gpu_model || "",
+            value: `${vu.toFixed(1)}/${Math.round(snap.vram_total_gb)}G · ${vp}%`,
+            progress: vp / 100,
+            level: levelFor(vp, thresholds?.gpu),
+            color: SEMANTIC_COLORS.gpu,
+            group: "mem",
+          });
+        } else if (snap.vram_used_gb > 0) {
+          const vu = Math.max(0, snap.vram_used_gb);
+          const vp = Math.min(100, Math.round((vu / Math.max(snap.ram_total_gb || 8, 8)) * 100));
+          bars.push({
+            label: "VRAM",
+            tag: snap.gpu_model || "",
+            value: `${vu.toFixed(1)} GB`,
+            progress: vp / 100,
+            level: "ok",
+            color: SEMANTIC_COLORS.gpu,
+            group: "mem",
           });
         }
       }
+      const rawVols = fields.includes("disks")
+        ? Array.isArray(snap.disk_volumes) && snap.disk_volumes.length > 0
+          ? [...snap.disk_volumes]
+          : snap.disk_percent != null
+            ? [
+                {
+                  id: "/",
+                  label: "/",
+                  used_gb: snap.disk_used_gb || 0,
+                  total_gb: snap.disk_total_gb || 0,
+                  percent: snap.disk_percent,
+                },
+              ]
+            : []
+        : [];
+      const isSys = (v) =>
+        v.id === "/" ||
+        String(v.id || "")
+          .toUpperCase()
+          .startsWith("C:") ||
+        String(v.label || "")
+          .toLowerCase()
+          .includes("system");
+      rawVols.sort((a, b) => {
+        const sa = isSys(a);
+        const sb = isSys(b);
+        if (sa !== sb) return sa ? -1 : 1;
+        if ((b.total_gb || 0) !== (a.total_gb || 0)) return (b.total_gb || 0) - (a.total_gb || 0);
+        return String(a.id || "").localeCompare(String(b.id || ""));
+      });
+      const shownDisks = rawVols.slice(0, 3);
+      for (const v of shownDisks) {
+        const p = Math.round(v.percent || 0);
+        const id = String(v.id || "").trim();
+        const dLbl =
+          id === "/"
+            ? "/"
+            : id.length >= 2 && id[1] === ":"
+              ? id.slice(0, 2).toUpperCase()
+              : v.label || id || "DISK";
+        const dVal =
+          shownDisks.length === 1 && v.total_gb > 0
+            ? `${Math.round(v.used_gb || 0)}/${Math.round(v.total_gb)}G · ${p}%`
+            : `${p}%`;
+        bars.push({
+          label: dLbl,
+          value: dVal,
+          progress: p / 100,
+          level: levelFor(p, thresholds?.ram),
+          color: SEMANTIC_COLORS.netUp,
+          group: "disk",
+        });
+      }
+      const meta =
+        snap.swap_used_gb != null && snap.swap_total_gb > 0
+          ? `Swap ${snap.swap_used_gb.toFixed(1)}/${Math.round(snap.swap_total_gb)}G`
+          : shownDisks.length > 0
+            ? `${totalG}G · ${shownDisks.length} ${shownDisks.length > 1 ? "Disks" : "Disk"}`
+            : "";
       return {
         kind: "storage_ram",
         label: label || "RAM & DISK",
-        meta:
-          fields.includes("uptime") && snap.uptime_sec != null
-            ? `UP ${formatCompactUptime(snap.uptime_sec)}`
-            : "",
+        meta,
         level: levelFor(ramPct, thresholds?.ram),
         color: ramColor,
         bars,
@@ -595,6 +633,91 @@ function escapeHTML(str) {
     .replaceAll('"', "&quot;");
 }
 
+function previewHostKV(key, snap, os) {
+  if (!snap) return { k: key.toUpperCase(), v: "—", color: "#38bdf8" };
+  switch (key) {
+    case "os":
+      return { k: "OS", v: snap.os_version || String(os || "").toUpperCase(), color: "#38bdf8" };
+    case "kernel":
+      return snap.kernel_version ? { k: "KERN", v: snap.kernel_version, color: "#38bdf8" } : null;
+    case "cpu":
+      return {
+        k: "CPU",
+        v: snap.cpu_model
+          ? `${snap.cpu_model}${snap.cpu_cores ? ` (${snap.cpu_cores}C)` : ""}`
+          : `${Math.round(snap.cpu_percent || 0)}%`,
+        color: "#34d399",
+      };
+    case "gpu":
+      return snap.gpu_model ? { k: "GPU", v: snap.gpu_model, color: "#a3e635" } : null;
+    case "mem":
+      return {
+        k: "MEM",
+        v: `${(snap.ram_used_gb || 0).toFixed(1)} / ${Math.round(snap.ram_total_gb || 0)} GB`,
+        color: "#a78bfa",
+      };
+    case "disk":
+      return snap.disk_total_gb > 0
+        ? {
+            k: "DISK",
+            v: `${Math.round(snap.disk_used_gb || 0)} / ${Math.round(snap.disk_total_gb)} GB`,
+            color: "#94a3b8",
+          }
+        : null;
+    case "swap":
+      return snap.swap_total_gb > 0
+        ? {
+            k: "SWAP",
+            v: `${(snap.swap_used_gb || 0).toFixed(1)} / ${Math.round(snap.swap_total_gb)} GB`,
+            color: "#f59e0b",
+          }
+        : null;
+    case "ip":
+      return snap.local_ip ? { k: "IP", v: snap.local_ip, color: "#38bdf8" } : null;
+    case "uptime":
+      return snap.uptime_sec != null
+        ? { k: "UP", v: formatCompactUptime(snap.uptime_sec), color: "#38bdf8" }
+        : null;
+    case "battery":
+      return snap.battery_pct != null
+        ? {
+            k: "BAT",
+            v: `${Math.round(snap.battery_pct)}%${snap.battery_charging ? " ⚡" : ""}`,
+            color: "#34d399",
+          }
+        : null;
+    case "load":
+      return snap.load_1 != null
+        ? { k: "LOAD", v: Number(snap.load_1).toFixed(2), color: "#34d399" }
+        : { k: "CPU", v: `${Math.round(snap.cpu_percent || 0)}%`, color: "#34d399" };
+    case "resolution":
+      return snap.resolution ? { k: "RES", v: snap.resolution, color: "#38bdf8" } : null;
+    default:
+      return null;
+  }
+}
+
+function computeMoonPhase(date = new Date()) {
+  const synodic = 29.53058867;
+  const knownNewMoon = Date.UTC(2000, 0, 6, 18, 14, 0);
+  const days = (date.getTime() - knownNewMoon) / 86400000;
+  const age = ((days % synodic) + synodic) % synodic;
+  const phase = age / synodic;
+  const illum = Math.round(((1 - Math.cos(2 * Math.PI * phase)) / 2) * 100);
+  const idx = Math.floor((phase * 8 + 0.5) % 8);
+  const phases = [
+    { emoji: "🌑", zh: "新月", en: "New Moon" },
+    { emoji: "🌒", zh: "蛾眉月", en: "Waxing Crescent" },
+    { emoji: "🌓", zh: "上弦月", en: "First Quarter" },
+    { emoji: "🌔", zh: "盈凸月", en: "Waxing Gibbous" },
+    { emoji: "🌕", zh: "满月", en: "Full Moon" },
+    { emoji: "🌖", zh: "亏凸月", en: "Waning Gibbous" },
+    { emoji: "🌗", zh: "下弦月", en: "Last Quarter" },
+    { emoji: "🌘", zh: "残月", en: "Waning Crescent" },
+  ];
+  return { ...phases[idx], illum };
+}
+
 export function renderSystemIconSVG(iconOrTarget, size = 18) {
   const key = String(iconOrTarget || "").replace(/^sys:/, "");
   const common = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`;
@@ -779,19 +902,21 @@ function renderMetricWidgetInner(w, wide) {
       return `
         <div class="lx04-sr-item">
           <div class="lx04-sr-row">
-            <span class="lx04-sr-lbl">${escapeHTML(b.label)}</span>
+            <span class="lx04-sr-lbl">${escapeHTML(b.label)}${b.tag ? `<span class="lx04-sr-tag">${escapeHTML(b.tag)}</span>` : ""}</span>
             <span class="lx04-sr-val mono ${escapeHTML(b.level || "")}">${escapeHTML(b.value)}</span>
           </div>
-          <div class="lx04-bar" style="margin-top:2px"><div class="lx04-bar-fill" style="width:${pct}%;background:${escapeHTML(fill)}"></div></div>
+          <div class="lx04-bar" style="margin-top:3px"><div class="lx04-bar-fill" style="width:${pct}%;background:${escapeHTML(fill)}"></div></div>
         </div>`;
     };
     return `
       <div class="lx04-head">
         <span>${escapeHTML(w.label || "RAM & DISK")}</span>
-        <span class="lx04-meta mono">${escapeHTML(w.meta || "")}</span>
+        ${w.meta ? `<span class="lx04-meta-pill mono" style="--pill-accent:${escapeHTML(w.color || "#a78bfa")}">${escapeHTML(w.meta)}</span>` : ""}
       </div>
-      <div class="lx04-sr-mem">${memBars.map(renderBar).join("")}</div>
-      ${diskBars.length > 0 ? `<div class="lx04-sr-disks" style="--sr-cols:${diskBars.length}">${diskBars.map(renderBar).join("")}</div>` : ""}`;
+      <div class="lx04-sr-body">
+        <div class="lx04-sr-mem">${memBars.map(renderBar).join("")}</div>
+        ${diskBars.length > 0 ? `<div class="lx04-sr-disks" style="--sr-cols:${diskBars.length}">${diskBars.map(renderBar).join("")}</div>` : ""}
+      </div>`;
   }
   if (w.kind === "stat_pair") {
     const cB = w.color_b || "#f59e0b";
@@ -810,7 +935,7 @@ function renderMetricWidgetInner(w, wide) {
     return `
       <div class="lx04-head">
         <span>${escapeHTML(w.label)}</span>
-        ${w.meta ? `<span class="lx04-meta">${escapeHTML(w.meta)}</span>` : ""}
+        ${w.meta ? `<span class="lx04-meta-pill" style="--pill-accent:${escapeHTML(w.color || "#7dd3fc")}">${escapeHTML(w.meta)}</span>` : ""}
       </div>
       <div class="lx04-ring-wrap">
         ${buildRingSVG(w.progress, color)}
@@ -840,13 +965,15 @@ function renderMetricWidgetInner(w, wide) {
     const sparkColor = primaryColorFor(w);
     const spark = buildSparkSVG(w.series, w.series_b, sparkColor, true, w.color_b || "#f59e0b");
     const rightHeader = w.meta
-      ? `<span class="lx04-meta">${escapeHTML(w.meta)}</span>`
-      : `<span class="lx04-sub">${escapeHTML(w.sub || "")}</span>`;
+      ? `<span class="lx04-meta-pill" style="--pill-accent:${escapeHTML(sparkColor)}">${escapeHTML(w.meta)}</span>`
+      : w.sub && !w.badge
+        ? `<span class="lx04-sub">${escapeHTML(w.sub)}</span>`
+        : "";
     const rightValStack =
       w.badge || (w.meta && w.sub)
         ? `<div class="lx04-val-side">
-            ${w.badge ? `<span class="lx04-badge mono">${escapeHTML(w.badge)}</span>` : ""}
-            ${w.meta && w.sub ? `<span class="lx04-sub">${escapeHTML(w.sub)}</span>` : ""}
+            ${w.badge ? `<span class="lx04-side-hi mono">${escapeHTML(w.badge)}</span>` : ""}
+            ${w.sub ? `<span class="lx04-side-lo mono">${escapeHTML(w.sub)}</span>` : ""}
           </div>`
         : "";
     return `
@@ -1150,31 +1277,80 @@ function renderCanvasCardInner(c, ctx) {
   if (c.type === "clock") {
     const wInfo = c.show_weather ? weather : null;
     const isHeroFull = c.w >= 10 && c.h >= 3;
-    const timePx = isHeroFull ? 64 : isWide && isTall ? 44 : isWide ? 38 : 26;
-    const datePx = isHeroFull ? 14 : isNarrow ? 10 : 12;
+    const timePx = isHeroFull ? 60 : isWide && isTall ? 48 : isWide ? 36 : 24;
+    const datePx = isHeroFull ? 14 : isNarrow ? 10 : 12.5;
     let weatherHTML = "";
     if (wInfo) {
-      const uSym = wInfo.unit === "f" ? "°F" : "°C";
-      if (!isTall) {
-        weatherHTML = `<div class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, isNarrow ? 15 : 19)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span></div>`;
+      const condCity = [wInfo.condition, wInfo.city].filter(Boolean).join(" · ");
+      const rangeFeels = `↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}° · ${getLang() === "zh" ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}°`;
+      if (isNarrow) {
+        weatherHTML = `<div class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, 16)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}°</span></div>`;
       } else {
-        weatherHTML = `<div class="lx04-clock-wx full">${renderWeatherIconSVG(wInfo.icon, isHeroFull ? 28 : 24)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}${uSym}</span><span class="lx04-clock-wx-detail">${escapeHTML(wInfo.condition || "")} · <span class="mono">${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span></span></div>`;
+        weatherHTML = `
+          <div class="lx04-clock-wx-fused">
+            ${renderWeatherIconSVG(wInfo.icon, isHeroFull ? 28 : 22)}
+            <span class="lx04-clock-wx-deg mono">${Math.round(wInfo.temp)}°</span>
+            <div class="lx04-clock-wx-stack">
+              <div class="lx04-clock-wx-top">${escapeHTML(condCity || "Weather")}${wInfo.aqi > 0 ? `<span class="lx04-aqi-mini mono">AQI ${wInfo.aqi}</span>` : ""}</div>
+              <div class="lx04-clock-wx-bot mono">${escapeHTML(rangeFeels)}</div>
+            </div>
+          </div>`;
       }
+    }
+    let hostBarHTML = "";
+    if (c.show_host_bar && snap) {
+      const up = formatCompactUptime(snap.uptime_sec);
+      const bat =
+        snap.battery_pct != null
+          ? `<span>BAT <b>${Math.round(snap.battery_pct)}%${snap.battery_charging ? "⚡" : ""}</b></span>`
+          : "";
+      hostBarHTML = `
+        <div class="lx04-clock-hostbar mono">
+          <span>UP <b>${escapeHTML(up)}</b></span>
+          ${bat}
+          <span style="color:#34d399">CPU <b>${Math.round(snap.cpu_percent || 0)}%</b></span>
+          <span style="color:#a78bfa">RAM <b>${Math.round(snap.ram_percent || 0)}%</b></span>
+        </div>`;
     }
     return {
       extraCls: c.borderless ? "borderless" : "",
       html: `
-        <div class="lx04-bento-clock ${isNarrow ? "compact" : ""} ${c.borderless || isHeroFull ? "hero" : ""}">
-          <div class="lx04-bento-clock-time mono" style="font-size:${timePx}px;${accent ? `color:${escapeHTML(accent)}` : ""}">${renderClockTimeHTML(Boolean(c.show_seconds), Boolean(c.borderless || c.show_weather))}</div>
+        <div class="lx04-bento-clock ${isNarrow ? "compact" : ""} ${isHeroFull ? "hero centered" : c.borderless ? "hero" : ""}">
+          <div class="lx04-bento-clock-time mono" style="font-size:${timePx}px;${accent ? `color:${escapeHTML(accent)}` : ""}">${renderClockTimeHTML(Boolean(c.show_seconds), true)}</div>
           <div class="lx04-bento-clock-date" style="font-size:${datePx}px">${escapeHTML(dateNowFormatted())}</div>
           ${weatherHTML}
-          ${c.title ? `<div class="lx04-bento-clock-sub">${escapeHTML(c.title)}</div>` : ""}
+          ${hostBarHTML}
         </div>`,
     };
   }
 
   if (c.type === "weather") {
+    const mode = c.weather_mode || "overview";
     const wInfo = weather;
+    if (mode === "sun_moon") {
+      const moon = computeMoonPhase();
+      const sr = wInfo?.sunrise || "06:30";
+      const ss = wInfo?.sunset || "18:00";
+      return {
+        extraCls: "",
+        html: `
+          <div class="lx04-head">
+            <span>${escapeHTML(c.title || t("canvas.item.weather_sun_moon"))}</span>
+            <span class="lx04-meta-pill mono" style="--pill-accent:#fbbf24">${escapeHTML(moon.illum)}%</span>
+          </div>
+          <div class="lx04-sunmoon-arc">
+            <svg viewBox="0 0 140 38" class="lx04-sun-svg">
+              <line x1="8" y1="32" x2="132" y2="32" stroke="#222c3f" stroke-width="1"/>
+              <path d="M12,32 Q70,-6 128,32" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="3 2"/>
+              <circle cx="82" cy="14" r="4.5" fill="#fbbf24"/>
+            </svg>
+            <div class="lx04-sunmoon-times mono"><span>☀ ${escapeHTML(sr)}</span><span>☾ ${escapeHTML(ss)}</span></div>
+          </div>
+          <div class="lx04-sunmoon-foot">
+            <span class="lx04-moon-badge">${moon.emoji} ${escapeHTML(getLang() === "zh" ? moon.zh : moon.en)}</span>
+          </div>`,
+      };
+    }
     if (!wInfo) {
       return {
         extraCls: "",
@@ -1182,18 +1358,68 @@ function renderCanvasCardInner(c, ctx) {
       };
     }
     const uSym = wInfo.unit === "f" ? "°F" : "°C";
+    if (mode === "aqi") {
+      const aqi = wInfo.aqi || 0;
+      const aqiCol =
+        aqi <= 50 ? "#34d399" : aqi <= 100 ? "#f5b041" : aqi <= 150 ? "#fb923c" : "#f06565";
+      const pct = Math.min(100, Math.round((aqi / 200) * 100));
+      return {
+        extraCls: "",
+        html: `
+          <div class="lx04-head">
+            <span>${escapeHTML(c.title || wInfo.city || "AQI")}</span>
+            <span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">${aqi > 0 ? `${aqi} · ${escapeHTML(wInfo.aqi_label || "Good")}` : "N/A"}</span>
+          </div>
+          <div class="lx04-bar" style="margin:5px 0"><div class="lx04-bar-fill" style="width:${pct}%;background:${aqiCol}"></div></div>
+          <div class="lx04-aqi-grid mono">
+            <div><span>PM2.5</span><b>${wInfo.pm25 != null ? Number(wInfo.pm25).toFixed(1) : "—"}</b></div>
+            <div><span>PM10</span><b>${wInfo.pm10 != null ? Number(wInfo.pm10).toFixed(1) : "—"}</b></div>
+            <div><span>RH</span><b>${wInfo.humidity ? `${wInfo.humidity}%` : "—"}</b></div>
+            <div><span>UV</span><b>${wInfo.uv_index != null ? Number(wInfo.uv_index).toFixed(1) : "—"}</b></div>
+          </div>`,
+      };
+    }
+    if (mode === "forecast") {
+      const hours = (wInfo.hourly || []).slice(0, isNarrow ? 3 : 5);
+      const hrHTML =
+        hours.length > 0
+          ? hours
+              .map(
+                (h) => `
+                  <div class="lx04-wx-h">
+                    <span class="mono">${escapeHTML(String(h.time || "").slice(0, 2))}h</span>
+                    ${renderWeatherIconSVG(h.icon, 14)}
+                    <b class="mono">${Math.round(h.temp)}°</b>
+                  </div>`,
+              )
+              .join("")
+          : `<div class="lx04-sub">Forecast pending…</div>`;
+      return {
+        extraCls: "",
+        html: `
+          <div class="lx04-head">
+            <span>${escapeHTML(c.title || wInfo.city || "FORECAST")}</span>
+            <span class="lx04-meta-pill mono" style="--pill-accent:#38bdf8">${Math.round(wInfo.temp)}${uSym} · ${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span>
+          </div>
+          <div class="lx04-wx-hours">${hrHTML}</div>`,
+      };
+    }
+    const aqiPill =
+      wInfo.aqi > 0
+        ? `<span class="lx04-meta-pill mono" style="--pill-accent:${wInfo.aqi <= 50 ? "#34d399" : "#f5b041"}">AQI ${wInfo.aqi}</span>`
+        : `<span class="lx04-sub">${escapeHTML(wInfo.condition || "")}</span>`;
     return {
       extraCls: "",
       html: `
         <div class="lx04-head">
           <span>${escapeHTML(c.title || wInfo.city || "WEATHER")}</span>
-          <span class="lx04-sub">${escapeHTML(wInfo.condition || "")}</span>
+          ${aqiPill}
         </div>
         <div class="lx04-wx-main">
           ${renderWeatherIconSVG(wInfo.icon, isNarrow ? 22 : 28)}
           <span class="lx04-val mono">${Math.round(wInfo.temp)}<span class="lx04-unit">${uSym}</span></span>
         </div>
-        ${isWide ? `<div class="lx04-sub mono">${Math.round(wInfo.lo)}° / ${Math.round(wInfo.hi)}° · ${Math.round(wInfo.feels_like)}°</div>` : ""}`,
+        <div class="lx04-sub mono">↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}° · ${getLang() === "zh" ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}°${wInfo.humidity ? ` · ${wInfo.humidity}%` : ""}</div>`,
     };
   }
 
@@ -1219,7 +1445,7 @@ function renderCanvasCardInner(c, ctx) {
       cpu: "#34d399",
       gpu: "#a3e635",
       ram: "#a78bfa",
-      net: "#38bdf8",
+      net: "#f59e0b",
       disk: "#94a3b8",
       battery: "#34d399",
       uptime: "#94a3b8",
@@ -1229,10 +1455,28 @@ function renderCanvasCardInner(c, ctx) {
       .map((m) => {
         const tile = synthesizeQuadTile(m, snap, thresholds);
         const stripe = semColors[m] || "#38bdf8";
+        const pct =
+          m === "cpu"
+            ? Math.round(snap?.cpu_percent || 0)
+            : m === "gpu"
+              ? Math.round(snap?.gpu_percent || 0)
+              : m === "ram"
+                ? Math.round(snap?.ram_percent || 0)
+                : m === "disk"
+                  ? Math.round(snap?.disk_percent || 0)
+                  : 35;
+        const subLine =
+          m === "ram" && snap?.ram_total_gb
+            ? `<div class="lx04-quad-sub mono">${(snap.ram_used_gb || 0).toFixed(1)} / ${Math.round(snap.ram_total_gb)} GB</div>`
+            : "";
         return `
-          <div class="lx04-quad-item ${isNarrow ? "stacked" : ""}" style="border-left:2.5px solid ${stripe}">
-            <span class="lx04-quad-lbl" style="color:${stripe}">${escapeHTML(tile.label)}</span>
-            <span class="lx04-quad-val mono ${escapeHTML(tile.level)}">${escapeHTML(tile.value)}</span>
+          <div class="lx04-quad-item capsule">
+            <div class="lx04-quad-top">
+              <span class="lx04-quad-lbl" style="color:${stripe}">${escapeHTML(tile.label)}</span>
+              <span class="lx04-quad-val mono ${escapeHTML(tile.level)}">${escapeHTML(tile.value)}</span>
+            </div>
+            ${subLine}
+            <div class="lx04-quad-bar"><span style="width:${Math.min(100, Math.max(4, pct))}%;background:${stripe}"></span></div>
           </div>`;
       })
       .join("");
@@ -1243,26 +1487,36 @@ function renderCanvasCardInner(c, ctx) {
   }
 
   if (c.type === "host") {
-    const up = formatCompactUptime(snap?.uptime_sec);
-    const hasBat = snap?.battery_pct != null;
-    const bLbl = hasBat ? "BAT" : "RAM";
-    const bVal = hasBat
-      ? `${Math.round(snap.battery_pct)}%${snap.battery_charging ? " ⚡" : ""}`
-      : snap
-        ? `${Math.round(snap.ram_percent || 0)}%`
-        : "—";
+    const osBadge = snap?.os_version || String(os || "").toUpperCase();
+    const batBadge =
+      snap?.battery_pct != null
+        ? `<span class="lx04-meta-pill mono" style="--pill-accent:#34d399">${snap.battery_charging ? "⚡ " : ""}${Math.round(snap.battery_pct)}%</span>`
+        : "";
+    const fields =
+      Array.isArray(c.host_fields) && c.host_fields.length > 0
+        ? c.host_fields
+        : ["cpu", "mem", "gpu", "disk", "ip", "uptime"];
+    const kvRows = fields
+      .map((f) => previewHostKV(f, snap, os))
+      .filter(Boolean)
+      .slice(0, isNarrow ? 4 : 8)
+      .map(
+        (kv) =>
+          `<div class="lx04-ff-kv"><span class="lx04-ff-k" style="color:${kv.color}">${escapeHTML(kv.k)}</span><span class="lx04-ff-v mono">${escapeHTML(kv.v)}</span></div>`,
+      )
+      .join("");
     return {
       extraCls: "",
       html: `
         <div class="lx04-head">
           <span>${escapeHTML(c.title || "HOST")}</span>
-          <span class="lx04-sub">${escapeHTML(String(os || "").toUpperCase())}</span>
+          <span class="lx04-meta-pill">${escapeHTML(osBadge)}</span>
         </div>
-        <div class="lx04-bento-host-name">${escapeHTML(hostName || "ondee")}</div>
-        <div class="lx04-bento-host-meta mono">
-          <span><strong>UP</strong> ${escapeHTML(up)}</span>
-          <span><strong>${escapeHTML(bLbl)}</strong> ${escapeHTML(bVal)}</span>
-        </div>`,
+        <div class="lx04-ff-title">
+          <span class="lx04-bento-host-name">${escapeHTML(hostName || "ondee")}</span>
+          ${batBadge}
+        </div>
+        <div class="lx04-ff-grid ${isNarrow ? "single" : ""}">${kvRows}</div>`,
     };
   }
 
@@ -1276,12 +1530,8 @@ function renderCanvasCardInner(c, ctx) {
         extraCls: "compact-row",
         html: `
           <div class="lx04-vol-inline">
-            <span class="lx04-vol-inline-lbl mono">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span>
-            <div class="lx04-vol-btns inline">
-              <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">−</button>
-              <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 14)}</button>
-              <button type="button" class="lx04-vol-btn" data-vol-op="up" title="+5%">+</button>
-            </div>
+            <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" style="width:28px;flex:0 0 28px" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 13)}</button>
+            <div class="lx04-vol-pill-track" style="flex:1;height:18px;margin:0"><div class="lx04-vol-pill-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div><span class="lx04-vol-pill-txt mono">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span></div>
           </div>`,
       };
     }
@@ -1290,13 +1540,16 @@ function renderCanvasCardInner(c, ctx) {
       html: `
         <div class="lx04-head">
           <span>${escapeHTML(c.title || "VOLUME")}</span>
-          <span class="lx04-sub mono ${muted ? "warn" : ""}">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span>
+          <span class="lx04-vol-hero mono ${muted ? "warn" : ""}">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span>
         </div>
-        <div class="lx04-bar" style="margin:3px 0 6px"><div class="lx04-bar-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div></div>
+        <div class="lx04-vol-pill-track">
+          <div class="lx04-vol-pill-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div>
+          <span class="lx04-vol-pill-txt mono">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 12)} <span>${avail ? `${vol}%` : "N/A"}</span></span>
+        </div>
         <div class="lx04-vol-btns">
-          <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">−</button>
-          <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 16)}</button>
-          <button type="button" class="lx04-vol-btn" data-vol-op="up" title="+5%">+</button>
+          <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">− 5</button>
+          <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 15)}</button>
+          <button type="button" class="lx04-vol-btn" data-vol-op="up" title="+5%">+ 5</button>
         </div>`,
     };
   }
@@ -1421,18 +1674,30 @@ function renderCanvasCardInner(c, ctx) {
           </div>`,
       };
     }
+    const srcLabel =
+      avail && ms.app ? `${ms.app.toUpperCase()} · ${ms.playing ? "PLAYING" : "PAUSED"}` : "MEDIA";
+    const fmtMS = (v) => {
+      const s = Math.max(0, Math.floor((Number(v) || 0) / 1000));
+      return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    };
+    const timesHTML =
+      avail && ms.duration_ms > 0
+        ? `<div class="lx04-media-times mono"><span>${fmtMS(ms.position_ms)}</span><span>${fmtMS(ms.duration_ms)}</span></div>`
+        : "";
     return {
-      extraCls: "",
+      extraCls: "lx04-media-ambient",
       html: `
-        <div class="lx04-media-top">
+        <div class="lx04-media-top ${isTall ? "tall" : ""}">
           ${artHTML}
           <div class="lx04-media-meta">
+            <div class="lx04-media-src">${avail && ms.playing ? "● " : ""}${escapeHTML(srcLabel)}</div>
             <div class="lx04-media-title">${escapeHTML(title)}</div>
             <div class="lx04-media-artist">${escapeHTML(artist)}</div>
           </div>
         </div>
-        <div class="lx04-bar" style="height:4px;margin:5px 0"><div class="lx04-bar-fill" style="width:${pct}%;background:${barCol}"></div></div>
-        <div class="lx04-media-btns"><span>⏮</span><span>${avail && ms.playing ? "⏸" : "▶"}</span><span>⏭</span></div>`,
+        <div class="lx04-bar" style="height:4px;margin:5px 0 2px"><div class="lx04-bar-fill" style="width:${pct}%;background:${barCol}"></div></div>
+        ${timesHTML}
+        <div class="lx04-media-btns circle"><span>⏮</span><span class="play-hero">${avail && ms.playing ? "⏸" : "▶"}</span><span>⏭</span></div>`,
     };
   }
 

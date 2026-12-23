@@ -24,6 +24,22 @@ const ROWS = 4;
 const MAX_PAGES = 8;
 
 const QUAD_METRICS = ["cpu", "gpu", "ram", "net", "disk", "battery", "uptime"];
+const WEATHER_MODES = ["overview", "forecast", "aqi", "sun_moon"];
+const HOST_FIELDS = [
+  "os",
+  "kernel",
+  "cpu",
+  "gpu",
+  "mem",
+  "disk",
+  "swap",
+  "ip",
+  "uptime",
+  "battery",
+  "load",
+  "resolution",
+];
+const DEFAULT_HOST_FIELDS = ["cpu", "mem", "gpu", "disk", "ip", "uptime"];
 
 const CARD_CATALOG = [
   {
@@ -50,7 +66,10 @@ const CARD_CATALOG = [
     category: "desk",
     items: [
       { key: "clock", type: "clock", w: 6, h: 2 },
-      { key: "weather", type: "weather", w: 6, h: 2 },
+      { key: "weather", type: "weather", weather_mode: "overview", w: 6, h: 2 },
+      { key: "weather_forecast", type: "weather", weather_mode: "forecast", w: 6, h: 2 },
+      { key: "weather_aqi", type: "weather", weather_mode: "aqi", w: 4, h: 2 },
+      { key: "weather_sun_moon", type: "weather", weather_mode: "sun_moon", w: 4, h: 2 },
       { key: "pomodoro", type: "pomodoro", w: 4, h: 2 },
       { key: "note", type: "note", w: 6, h: 2 },
       { key: "photo", type: "photo", w: 6, h: 4 },
@@ -423,7 +442,19 @@ function buildCardFromCatalog(item, page, slot, pushItems, actions) {
     };
   }
   if (item.type === "clock") {
-    return { ...base, show_seconds: false, borderless: false, show_weather: true };
+    return {
+      ...base,
+      show_seconds: false,
+      borderless: false,
+      show_weather: true,
+      show_host_bar: false,
+    };
+  }
+  if (item.type === "weather") {
+    return { ...base, weather_mode: item.weather_mode || "overview" };
+  }
+  if (item.type === "host") {
+    return { ...base, host_fields: [...DEFAULT_HOST_FIELDS] };
   }
   if (item.type === "stats_quad") {
     return { ...base, metrics: ["cpu", "gpu", "ram", "net"] };
@@ -736,13 +767,27 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
         <span>${esc(t("home.showWeather"))}</span>
         <input type="checkbox" id="cv-clock-weather" ${card.show_weather ? "checked" : ""} />
       </label>
+      <label class="switch-inline" style="justify-content:space-between">
+        <span>${esc(t("home.showHostBar"))}</span>
+        <input type="checkbox" id="cv-clock-hostbar" ${card.show_host_bar ? "checked" : ""} />
+      </label>
       ${accentsHTML}`;
   } else if (card.type === "weather") {
+    const curMode = card.weather_mode || "overview";
     body = `
       <label class="field">
         <span>${esc(t("monitor.customLabel"))}</span>
         <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" />
       </label>
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px">${esc(t("canvas.weatherMode"))}</div>
+        <div class="field-chips">
+          ${WEATHER_MODES.map(
+            (m) =>
+              `<button type="button" class="field-chip ${curMode === m ? "active" : ""}" data-cv-wx-mode="${m}">${esc(t(`canvas.weatherMode.${m}`))}</button>`,
+          ).join("")}
+        </div>
+      </div>
       <div class="hint">${esc(t("home.weatherHint"))}</div>
       ${accentsHTML}`;
   } else if (card.type === "push") {
@@ -786,11 +831,25 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
       </div>
       ${accentsHTML}`;
   } else if (card.type === "host") {
+    const activeFields = new Set(
+      Array.isArray(card.host_fields) && card.host_fields.length > 0
+        ? card.host_fields
+        : DEFAULT_HOST_FIELDS,
+    );
     body = `
       <label class="field">
         <span>${esc(t("monitor.customLabel"))}</span>
         <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" />
       </label>
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px">${esc(t("canvas.hostFields"))}</div>
+        <div class="field-chips">
+          ${HOST_FIELDS.map(
+            (f) =>
+              `<button type="button" class="field-chip ${activeFields.has(f) ? "active" : ""}" data-cv-host-field="${f}">${esc(t(`canvas.hostField.${f}`))}</button>`,
+          ).join("")}
+        </div>
+      </div>
       ${accentsHTML}`;
   } else if (card.type === "volume") {
     const audio = preview?.audio || null;
@@ -1349,6 +1408,36 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
   root.querySelector("#cv-clock-weather")?.addEventListener("change", (e) => {
     updateCard((c) => {
       c.show_weather = e.target.checked;
+    });
+  });
+  root.querySelector("#cv-clock-hostbar")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      c.show_host_bar = e.target.checked;
+    });
+  });
+  root.querySelectorAll("[data-cv-wx-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      updateCard((c) => {
+        c.weather_mode = btn.dataset.cvWxMode;
+      });
+    });
+  });
+  root.querySelectorAll("[data-cv-host-field]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const f = btn.dataset.cvHostField;
+      updateCard((c) => {
+        const cur =
+          Array.isArray(c.host_fields) && c.host_fields.length > 0
+            ? [...c.host_fields]
+            : [...DEFAULT_HOST_FIELDS];
+        const idx = cur.indexOf(f);
+        if (idx >= 0) {
+          if (cur.length > 1) cur.splice(idx, 1);
+        } else {
+          cur.push(f);
+        }
+        c.host_fields = cur;
+      });
     });
   });
 
