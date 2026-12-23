@@ -633,23 +633,49 @@ function escapeHTML(str) {
     .replaceAll('"', "&quot;");
 }
 
-function previewHostKV(key, snap, os) {
+function compactHardwareLabel(raw, tight) {
+  const s = String(raw || "").trim();
+  if (!s || !tight) return s;
+  return s
+    .replaceAll("(R)", "")
+    .replaceAll("(TM)", "")
+    .replace(/^Intel\s+Core\s+/i, "")
+    .replace(/^AMD\s+Ryzen\s+/i, "Ryzen ")
+    .replace(/^NVIDIA\s+GeForce\s+/i, "")
+    .replace(/^AMD\s+Radeon\s+/i, "Radeon ")
+    .replace(/^Microsoft\s+Windows\s+/i, "Win ")
+    .replace(/^Windows\s+/i, "Win ")
+    .replace(/\s+Processor$/i, "")
+    .replace(/\s*·\s*(arm64|amd64|x64)$/i, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function previewHostKV(key, snap, os, tight = false) {
   if (!snap) return { k: key.toUpperCase(), v: "—", color: "#38bdf8" };
   switch (key) {
     case "os":
-      return { k: "OS", v: snap.os_version || String(os || "").toUpperCase(), color: "#38bdf8" };
+      return {
+        k: "OS",
+        v: compactHardwareLabel(snap.os_version || String(os || "").toUpperCase(), tight),
+        color: "#38bdf8",
+      };
     case "kernel":
-      return snap.kernel_version ? { k: "KERN", v: snap.kernel_version, color: "#38bdf8" } : null;
+      return snap.kernel_version
+        ? { k: "KERN", v: compactHardwareLabel(snap.kernel_version, tight), color: "#38bdf8" }
+        : null;
     case "cpu":
       return {
         k: "CPU",
         v: snap.cpu_model
-          ? `${snap.cpu_model}${snap.cpu_cores ? ` (${snap.cpu_cores}C)` : ""}`
+          ? `${compactHardwareLabel(snap.cpu_model, tight)}${snap.cpu_cores ? ` (${snap.cpu_cores}C)` : ""}`
           : `${Math.round(snap.cpu_percent || 0)}%`,
         color: "#34d399",
       };
     case "gpu":
-      return snap.gpu_model ? { k: "GPU", v: snap.gpu_model, color: "#a3e635" } : null;
+      return snap.gpu_model
+        ? { k: "GPU", v: compactHardwareLabel(snap.gpu_model, tight), color: "#a3e635" }
+        : null;
     case "mem":
       return {
         k: "MEM",
@@ -1307,7 +1333,8 @@ function renderCanvasCardInner(c, ctx) {
   const accent = (c.color || "").trim();
   const isNarrow = widthFrac <= 0.34;
   const isWide = widthFrac >= 0.5;
-  const isTall = heightFrac >= 0.75;
+  const isTall = heightFrac >= 0.7;
+  const isHero = widthFrac >= 0.72 && heightFrac >= 0.7;
   const isShort = heightFrac <= 0.3;
   const w12 = Math.max(1, Math.min(12, Math.round((c.w * 12) / pageCols)));
   const h4 = Math.max(1, Math.min(4, Math.round((c.h * 4) / pageRows)));
@@ -1502,7 +1529,7 @@ function renderCanvasCardInner(c, ctx) {
       };
     }
     if (mode === "forecast") {
-      const hours = (wInfo.hourly || []).slice(0, isNarrow ? 3 : 5);
+      const hours = (wInfo.hourly || []).slice(0, isHero ? 7 : isWide ? 5 : 3);
       const hrHTML =
         hours.length > 0
           ? hours
@@ -1609,7 +1636,8 @@ function renderCanvasCardInner(c, ctx) {
   }
 
   if (c.type === "host") {
-    const osBadge = snap?.os_version || String(os || "").toUpperCase();
+    const osBadgeRaw = snap?.os_version || String(os || "").toUpperCase();
+    const osBadge = compactHardwareLabel(osBadgeRaw, isNarrow || !isWide);
     const batBadge =
       snap?.battery_pct != null
         ? `<span class="lx04-meta-pill mono" style="--pill-accent:#34d399">${snap.battery_charging ? "⚡ " : ""}${Math.round(snap.battery_pct)}%</span>`
@@ -1620,7 +1648,7 @@ function renderCanvasCardInner(c, ctx) {
         : ["cpu", "mem", "gpu", "disk", "ip", "uptime"];
     if (isShort) {
       const inlineKVs = fields
-        .map((f) => previewHostKV(f, snap, os))
+        .map((f) => previewHostKV(f, snap, os, true))
         .filter(Boolean)
         .slice(0, isWide ? 3 : 1)
         .map(
@@ -1638,10 +1666,13 @@ function renderCanvasCardInner(c, ctx) {
           </div>`,
       };
     }
-    const kvRows = fields
-      .map((f) => previewHostKV(f, snap, os))
+    const maxItems = isTall ? 12 : isHero ? 12 : isNarrow ? 4 : widthFrac >= 0.72 ? 8 : 6;
+    const rawItems = fields
+      .map((f) => previewHostKV(f, snap, os, isNarrow || !isHero))
       .filter(Boolean)
-      .slice(0, isNarrow ? 4 : 8)
+      .slice(0, maxItems);
+    const singleCol = isNarrow || rawItems.length <= 4;
+    const kvRows = rawItems
       .map(
         (kv) =>
           `<div class="lx04-ff-kv"><span class="lx04-ff-k" style="color:${kv.color}">${escapeHTML(kv.k)}</span><span class="lx04-ff-v mono">${escapeHTML(kv.v)}</span></div>`,
@@ -1658,7 +1689,7 @@ function renderCanvasCardInner(c, ctx) {
           <span class="lx04-bento-host-name">${escapeHTML(hostName || "ondee")}</span>
           ${batBadge}
         </div>
-        <div class="lx04-ff-grid ${isNarrow ? "single" : ""}">${kvRows}</div>`,
+        <div class="lx04-ff-grid ${singleCol ? "single" : ""}">${kvRows}</div>`,
     };
   }
 
@@ -1907,10 +1938,11 @@ function renderCanvasCardInner(c, ctx) {
   if (c.type === "note") {
     const align = c.align === "center" ? "center" : "left";
     const fontCls = c.font_size === "lg" ? "sz-lg" : c.font_size === "sm" ? "sz-sm" : "sz-md";
+    const maxNoteLines = isShort ? 2 : isTall ? 12 : 6;
     const lines = String(c.body || "")
       .split("\n")
       .filter((l) => l.length > 0)
-      .slice(0, isShort ? 2 : 6)
+      .slice(0, maxNoteLines)
       .map((line) => {
         const trimmed = line.trim();
         if (trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ")) {
@@ -1948,7 +1980,12 @@ function renderCanvasCardInner(c, ctx) {
   }
 
   if (c.type === "notification_center") {
-    const list = (ctx.notifications || []).slice(0, Math.min(c.max_items || 15, 4));
+    const maxVisible = isShort
+      ? 1
+      : isTall
+        ? Math.min(c.max_items || 15, 9)
+        : Math.min(c.max_items || 15, 4);
+    const list = (ctx.notifications || []).slice(0, maxVisible);
     const unread = ctx.unreadNotifications || 0;
     const rows = list
       .map(
@@ -2037,6 +2074,9 @@ export function renderCanvasPreview(container, opts) {
   const cardEls = sortedCards.map((c) => {
     const sel = c.id === selectedCardId ? "selected" : "";
     const borderlessCls = c.borderless ? "borderless" : "";
+    const wFrac = c.w / Math.max(1, cols);
+    const hFrac = c.h / Math.max(1, rows);
+    const tierCls = wFrac >= 0.72 && hFrac >= 0.7 ? "tier-hero" : hFrac >= 0.7 ? "tier-tall" : "";
     const accent = (c.color || "").trim();
     const posStyle = isPortrait
       ? `${c.w > cols / 2 ? "grid-column:span 2" : "grid-column:span 1"}`
@@ -2046,7 +2086,7 @@ export function renderCanvasPreview(container, opts) {
     const handlesHTML = isPortrait
       ? ""
       : `<span class="resize-handle handle-se" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="se" title="Drag to resize"></span>`;
-    return `<div class="lx04-slot lx04-bento-card ${extraCls} ${borderlessCls} ${sel}" data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${html}${handlesHTML}</div>`;
+    return `<div class="lx04-slot lx04-bento-card ${extraCls} ${tierCls} ${borderlessCls} ${sel}" data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${html}${handlesHTML}</div>`;
   });
 
   // Subtle background 12x4 guide cells for drop targets in landscape modes.

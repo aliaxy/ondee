@@ -67,10 +67,8 @@ const PRESET_SPECS = {
     borderless: true,
     zeroPoll: true,
     rects: [
-      [0, 0, 6, 1, "CLOCK", "clock"],
-      [0, 1, 6, 3, "POMO", "pomo"],
-      [6, 0, 6, 3, "NOTE", "note"],
-      [6, 3, 6, 1, "MEDIA", "media"],
+      [0, 0, 6, 4, "POMO", "pomo"],
+      [6, 0, 6, 4, "NOTE", "note"],
     ],
   },
   morning_brief: {
@@ -129,10 +127,9 @@ const PRESET_SPECS = {
     cols: 12,
     rows: 4,
     rects: [
-      [0, 0, 12, 1, "QUAD 1×4", "cpu"],
-      [0, 1, 6, 3, "HOST", "host"],
-      [6, 1, 6, 2, "CPU", "cpu"],
-      [6, 3, 6, 1, "NET", "net"],
+      [0, 0, 7, 4, "HOST", "host"],
+      [7, 0, 5, 2, "CPU", "cpu"],
+      [7, 2, 5, 2, "RAM", "ram"],
     ],
   },
   gaming_hud: {
@@ -180,9 +177,8 @@ const PRESET_SPECS = {
     rects: [
       [0, 0, 6, 2, "NOW", "wx"],
       [6, 0, 6, 2, "AQI", "cpu"],
-      [0, 2, 12, 1, "FORECAST", "wx"],
-      [0, 3, 6, 1, "SUN", "inbox"],
-      [6, 3, 6, 1, "CLK", "clock"],
+      [0, 2, 7, 2, "FORECAST", "wx"],
+      [7, 2, 5, 2, "SUN/MOON", "inbox"],
     ],
   },
   photo_frame: {

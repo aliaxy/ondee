@@ -3257,8 +3257,11 @@ body {
 .lx04-ff-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 3px 8px;
-  margin-top: auto;
+  gap: 4px 10px;
+  flex: 1;
+  align-content: space-evenly;
+  margin-top: 4px;
+  min-height: 0;
 }
 
 .lx04-ff-grid.single {
@@ -3268,15 +3271,15 @@ body {
 .lx04-ff-kv {
   display: flex;
   align-items: baseline;
-  gap: 4px;
-  font-size: 9.5px;
+  gap: 5px;
+  font-size: 10px;
   min-width: 0;
 }
 
 .lx04-ff-k {
   font-weight: 700;
-  font-size: 8.5px;
-  width: 28px;
+  font-size: 9px;
+  min-width: 30px;
   flex-shrink: 0;
 }
 
@@ -3285,6 +3288,131 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* Adaptive typography & spacing when cards are stretched tall (6x4) or hero (12x4) */
+.lx04-bento-card.tier-tall {
+  padding: 10px 13px;
+}
+
+.lx04-bento-card.tier-hero {
+  padding: 12px 16px;
+}
+
+.lx04-bento-card.tier-tall .lx04-head,
+.lx04-bento-card.tier-hero .lx04-head {
+  font-size: 12px;
+}
+
+.lx04-bento-card.tier-tall .lx04-bento-host-name {
+  font-size: 18px;
+}
+
+.lx04-bento-card.tier-hero .lx04-bento-host-name {
+  font-size: 22px;
+}
+
+.lx04-bento-card.tier-tall .lx04-ff-grid {
+  gap: 7px 14px;
+  margin-top: 8px;
+}
+
+.lx04-bento-card.tier-hero .lx04-ff-grid {
+  gap: 10px 22px;
+  margin-top: 10px;
+}
+
+.lx04-bento-card.tier-tall .lx04-ff-kv {
+  font-size: 11.5px;
+}
+
+.lx04-bento-card.tier-tall .lx04-ff-k {
+  font-size: 10px;
+  min-width: 34px;
+}
+
+.lx04-bento-card.tier-hero .lx04-ff-kv {
+  font-size: 13px;
+}
+
+.lx04-bento-card.tier-hero .lx04-ff-k {
+  font-size: 11.5px;
+  min-width: 40px;
+}
+
+.lx04-bento-card.tier-tall .lx04-ff-v,
+.lx04-bento-card.tier-hero .lx04-ff-v {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.25;
+}
+
+.lx04-bento-card.tier-tall .lx04-pomo-time {
+  font-size: 46px;
+}
+
+.lx04-bento-card.tier-hero .lx04-pomo-time {
+  font-size: 64px;
+}
+
+.lx04-bento-card.tier-tall .lx04-pomo-btn,
+.lx04-bento-card.tier-hero .lx04-pomo-btn {
+  height: 36px;
+  font-size: 15px;
+}
+
+.lx04-bento-card.tier-tall .lx04-val {
+  font-size: 40px;
+}
+
+.lx04-bento-card.tier-hero .lx04-val {
+  font-size: 52px;
+}
+
+.lx04-bento-card.tier-tall .lx04-vol-hero {
+  font-size: 30px;
+}
+
+.lx04-bento-card.tier-hero .lx04-vol-hero {
+  font-size: 40px;
+}
+
+.lx04-bento-card.tier-tall .lx04-aqi-grid,
+.lx04-bento-card.tier-hero .lx04-aqi-grid {
+  font-size: 12.5px;
+  gap: 8px 14px;
+}
+
+.lx04-bento-card.tier-tall .lx04-note-body {
+  font-size: 12.5px;
+  gap: 5px;
+}
+
+.lx04-bento-card.tier-hero .lx04-note-body {
+  font-size: 14.5px;
+  gap: 6px;
+}
+
+.lx04-bento-card.tier-tall .lx04-nf-row,
+.lx04-bento-card.tier-hero .lx04-nf-row {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+
+.lx04-bento-card.tier-tall .lx04-quad-val {
+  font-size: 18px;
+}
+
+.lx04-bento-card.tier-hero .lx04-quad-val {
+  font-size: 24px;
+}
+
+.lx04-bento-card.tier-tall .lx04-quad-lbl,
+.lx04-bento-card.tier-hero .lx04-quad-lbl {
+  font-size: 12px;
 }
 
 .lx04-bento-clock.centered {

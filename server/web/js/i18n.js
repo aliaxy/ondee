@@ -155,14 +155,14 @@ const DICT = {
     "canvas.presetDesc.monitor_3x2": "6 张高密度硬件监控卡片",
     "canvas.presetDesc.launcher": "最多 8 张独立 3×2 快捷启动按钮",
     "canvas.presetDesc.minimal_clock": "无边框大号时钟 + 天气 Hero",
-    "canvas.presetDesc.focus_desk": "时钟横条 + 番茄钟 + 可勾选便签 + 媒体条",
+    "canvas.presetDesc.focus_desk": "纯净双栏专注：大号番茄钟 + 满高可勾选待办清单",
     "canvas.presetDesc.morning_brief": "时钟天气 + 预报与日出月相条 + 待办 + 通知中心",
     "canvas.presetDesc.command_hub": "12×6 精细网格：时钟主机栏 + 通知 + 1×4 快览 + 媒体 + 快捷",
-    "canvas.presetDesc.system_overview": "顶部 1×4 快览条 + Fastfetch 主机详情 + CPU + 网络",
+    "canvas.presetDesc.system_overview": "左侧全字段 Fastfetch 主机详情 + 右侧 CPU 曲线与内存磁盘",
     "canvas.presetDesc.gaming_hud": "12×6 游戏屏：大号 GPU/CPU 曲线 + 显存磁盘 + 延迟 + 底部音量条",
     "canvas.presetDesc.dev_ops": "1×4 监控条 + CI 通知中心 + 发布清单 + 2 个 Push 槽",
     "canvas.presetDesc.media_deck": "大号氛围封面播放器 + 纯按钮音量 + 快捷媒体控制",
-    "canvas.presetDesc.weather_station": "天气概览 + AQI 空气质量 + 6 小时预报条 + 日出月相 + 时钟",
+    "canvas.presetDesc.weather_station": "纯净四格天气：实时概览 + AQI + 小时预报 + 日出月相",
     "canvas.presetDesc.photo_frame": "左侧主体电子相册轮播 + 右侧通透时钟与实时天气",
     "canvas.presetNote.focus":
       "- [ ] 深度专注 1 个番茄钟\n- [ ] 处理今日关键任务\n- [ ] 起身活动与喝水",
@@ -679,20 +679,20 @@ const DICT = {
     "canvas.presetDesc.monitor_3x2": "6 compact hardware monitor cards",
     "canvas.presetDesc.launcher": "Up to 8 independent 3×2 app launch tiles",
     "canvas.presetDesc.minimal_clock": "Borderless large clock + weather Hero",
-    "canvas.presetDesc.focus_desk": "Clock strip + Pomodoro + checklist Note + Media strip",
+    "canvas.presetDesc.focus_desk":
+      "Pure two-column focus: Hero Pomodoro + full-height checklist Note",
     "canvas.presetDesc.morning_brief":
       "Clock + Forecast & Sun/Moon strips + Today checklist + Inbox",
     "canvas.presetDesc.command_hub":
       "12×6 grid: Clock/Host + Inbox + 1×4 Stats + Media + Quick Actions",
-    "canvas.presetDesc.system_overview":
-      "1×4 Stats strip + Fastfetch Host + CPU sparkline + Net pair",
+    "canvas.presetDesc.system_overview": "Full Fastfetch Host card + CPU sparkline + Storage & RAM",
     "canvas.presetDesc.gaming_hud":
       "12×6 HUD: Big GPU/CPU sparklines + VRAM/Disk + Ping + Volume strip",
     "canvas.presetDesc.dev_ops": "1×4 Stats strip + CI Inbox + Release checklist + 2 Push slots",
     "canvas.presetDesc.media_deck":
       "Tall ambient-art Now Playing + pure-button Volume + Quick controls",
     "canvas.presetDesc.weather_station":
-      "Overview + AQI + 6h Forecast strip + Sun/Moon + Clock strip",
+      "Pure 4-card Weather: Overview + AQI + Hourly Forecast + Sun/Moon",
     "canvas.presetDesc.photo_frame": "Wide local Photo carousel + airy Clock + live Weather",
     "canvas.presetNote.focus":
       "- [ ] Deep work block\n- [ ] Review key tasks\n- [ ] Stretch & hydrate",
