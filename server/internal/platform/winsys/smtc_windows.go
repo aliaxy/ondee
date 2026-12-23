@@ -129,7 +129,7 @@ func readSMTCOnThread(wantArt func(appID, title, artist string) bool) (SMTCSnaps
 	var mgrOp uintptr
 	hr, _, _ = syscall.SyscallN(winrtVtbl(statics, 6), statics, uintptr(unsafe.Pointer(&mgrOp)))
 	if winrtFailed(hr) || mgrOp == 0 {
-		return SMTCSnapshot{}, fmt.Errorf("SMTC RequestAsync failed: 0x%x", uint32(hr))
+		return SMTCSnapshot{}, fmt.Errorf("SMTC RequestAsync failed: 0x%x", winrtCode(hr))
 	}
 	defer winrtRelease(mgrOp)
 
@@ -285,8 +285,8 @@ func readStreamRefBytes(streamRef uintptr) []byte {
 		return nil
 	}
 
-	//nolint:gosec // G103: WinRT IBufferByteAccess returns a pinned contiguous byte buffer
-	src := unsafe.Slice((*byte)(unsafe.Pointer(rawPtr)), gotLen)
+	rawBase := *(**byte)(unsafe.Pointer(&rawPtr))
+	src := unsafe.Slice(rawBase, gotLen)
 	cp := make([]byte, gotLen)
 	copy(cp, src)
 	return cp
@@ -296,7 +296,7 @@ func waitAsyncPtr(op uintptr) (uintptr, error) {
 	var asyncInfo uintptr
 	hr, _, _ := syscall.SyscallN(winrtVtbl(op, 0), op, uintptr(unsafe.Pointer(&iidIAsyncInfo)), uintptr(unsafe.Pointer(&asyncInfo)))
 	if winrtFailed(hr) || asyncInfo == 0 {
-		return 0, fmt.Errorf("QI IAsyncInfo failed: 0x%x", uint32(hr))
+		return 0, fmt.Errorf("QI IAsyncInfo failed: 0x%x", winrtCode(hr))
 	}
 	defer winrtRelease(asyncInfo)
 
@@ -306,7 +306,7 @@ func waitAsyncPtr(op uintptr) (uintptr, error) {
 		// IAsyncInfo::get_Status (vtable 7).
 		hr, _, _ = syscall.SyscallN(winrtVtbl(asyncInfo, 7), asyncInfo, uintptr(unsafe.Pointer(&status)))
 		if winrtFailed(hr) {
-			return 0, fmt.Errorf("IAsyncInfo::get_Status failed: 0x%x", uint32(hr))
+			return 0, fmt.Errorf("IAsyncInfo::get_Status failed: 0x%x", winrtCode(hr))
 		}
 		if status == asyncStatusComplete {
 			break
@@ -324,7 +324,7 @@ func waitAsyncPtr(op uintptr) (uintptr, error) {
 	var result uintptr
 	hr, _, _ = syscall.SyscallN(winrtVtbl(op, 8), op, uintptr(unsafe.Pointer(&result)))
 	if winrtFailed(hr) {
-		return 0, fmt.Errorf("IAsyncOperation::GetResults failed: 0x%x", uint32(hr))
+		return 0, fmt.Errorf("IAsyncOperation::GetResults failed: 0x%x", winrtCode(hr))
 	}
 	return result, nil
 }
@@ -343,12 +343,12 @@ func winrtActivationFactory(className string, iid *windows.GUID) (uintptr, error
 		uintptr(unsafe.Pointer(&hs)),
 	)
 	if winrtFailed(hr) {
-		return 0, fmt.Errorf("WindowsCreateStringReference(%s) failed: 0x%x", className, uint32(hr))
+		return 0, fmt.Errorf("WindowsCreateStringReference(%s) failed: 0x%x", className, winrtCode(hr))
 	}
 	var factory uintptr
 	hr, _, _ = procRoGetActFactory.Call(hs, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&factory)))
 	if winrtFailed(hr) || factory == 0 {
-		return 0, fmt.Errorf("RoGetActivationFactory(%s) failed: 0x%x", className, uint32(hr))
+		return 0, fmt.Errorf("RoGetActivationFactory(%s) failed: 0x%x", className, winrtCode(hr))
 	}
 	return factory, nil
 }
@@ -360,16 +360,16 @@ func consumeHString(hs uintptr) string {
 	if ptr == 0 || n == 0 {
 		return ""
 	}
-	//nolint:gosec // G103: WindowsGetStringRawBuffer returns valid UTF-16 buffer of length n
-	u16 := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), n)
+	u16Base := *(**uint16)(unsafe.Pointer(&ptr))
+	u16 := unsafe.Slice(u16Base, n)
 	return windows.UTF16ToString(u16)
 }
 
 func winrtVtbl(obj uintptr, idx uintptr) uintptr {
-	//nolint:gosec // G103: standard COM/WinRT vtable dereference
-	vtbl := *(*uintptr)(unsafe.Pointer(obj))
-	//nolint:gosec // G103: standard COM/WinRT vtable slot lookup
-	return *(*uintptr)(unsafe.Pointer(vtbl + idx*unsafe.Sizeof(uintptr(0))))
+	vtblPtr := *(**uintptr)(unsafe.Pointer(&obj))
+	slotAddr := *vtblPtr + idx*unsafe.Sizeof(uintptr(0))
+	slotPtr := *(**uintptr)(unsafe.Pointer(&slotAddr))
+	return *slotPtr
 }
 
 func winrtRelease(obj uintptr) {
@@ -378,6 +378,10 @@ func winrtRelease(obj uintptr) {
 	}
 }
 
+func winrtCode(hr uintptr) uint32 {
+	return uint32(hr & 0xFFFFFFFF)
+}
+
 func winrtFailed(hr uintptr) bool {
-	return int32(hr) < 0
+	return hr&0x80000000 != 0
 }

@@ -1171,6 +1171,7 @@ func relativeDepth(root, target string) int {
 }
 
 func isExistingDir(path string) bool {
+	//nolint:gosec // G703: local Windows installation directory probe from system roots/registry
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }

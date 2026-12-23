@@ -58,6 +58,7 @@ func (m *windowsMediaController) GetMediaState(ctx context.Context) (MediaState,
 		return !ok
 	})
 	if err != nil || !snap.Available {
+		//nolint:nilerr // SMTC unavailable degrades gracefully to controls-only state
 		return MediaState{Available: false, CanControl: true}, nil
 	}
 
