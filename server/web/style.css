@@ -1075,7 +1075,6 @@ body {
 .lx04-bento-card.borderless,
 .lx04-bento-card.borderless.lx04-media-ambient,
 .lx04-bento-card.borderless.tile-card {
-  background: transparent;
   border-color: transparent;
 }
 

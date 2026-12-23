@@ -251,7 +251,8 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 
   `pages[]` is an additive field carrying unified canvas pages (`template: "canvas"`, default `cols: 12`, `rows: 4`,
   customizable per page within `cols: 4..16`, `rows: 2..8`), where every widget carries `x`, `y`, `w`, `h` logical cell
-  coordinates and optional `borderless: true` (hiding the outer card frame while keeping inner button/control borders).
+  coordinates and optional `borderless: true` (hiding the outer 1px card border while keeping the rounded card surface
+  and inner button/control borders).
   `frame` also carries an optional `unread_notifications` integer for the top-bar unread indicator when the user is
   viewing another page. Legacy templates (`bento_4x2`, `grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`)
   remain supported for older clients/servers, and older clients can ignore `pages[]` and fall back to the flat
@@ -262,8 +263,8 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 ## 6. Native UI Primitives (v1)
 
 On `canvas` (`4..16 × 2..8`, default `12×4`) and legacy `bento_4x2` (`4×2`) pages, every widget carries grid placement
-fields `x`, `y`, `w`, `h` (`0..cols-1`, `0..rows-1`) and optional `borderless` (boolean, hides outer card background
-and stroke while preserving inner control/button borders).
+fields `x`, `y`, `w`, `h` (`0..cols-1`, `0..rows-1`) and optional `borderless` (boolean, hides outer 1px card stroke
+while preserving the rounded card surface and inner control/button borders).
 
 | `kind`                | Fields                                                                                                                                                                                             | Purpose                                                                                     |
 | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |

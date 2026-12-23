@@ -2,6 +2,7 @@ package dev.ondee.panel.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -124,8 +125,22 @@ class CanvasPageView(
 
     private fun applyOuterBorderless(card: View, w: Widget) {
         if (!w.borderless) return
-        if (card is CanvasActionTileCardView || card is CanvasMediaCardView) return
-        if (card.background != null) card.background = null
+        if (
+            card is CanvasActionTileCardView || card is CanvasMediaCardView || card is ClockCardView
+        ) {
+            return
+        }
+        val bg = card.background
+        if (bg is GradientDrawable) {
+            bg.setStroke(0, 0)
+        } else {
+            card.background =
+                OndeeTheme.roundedCardDrawable(
+                    context,
+                    radiusDp = if (compact) 9f else 11f,
+                    strokeWidthDp = 0f,
+                )
+        }
     }
 
     fun tickClocks(now: Date) {

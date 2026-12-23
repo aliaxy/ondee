@@ -37,6 +37,12 @@ class ClockCardView(
 ) : LinearLayout(context), WidgetBindable {
     private val cardBackground =
         OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+    private val borderlessBackground =
+        OndeeTheme.roundedCardDrawable(
+            context,
+            radiusDp = if (compact) 9f else 11f,
+            strokeWidthDp = 0f,
+        )
     private val timeView: TextView
     private val dateView: TextView
     private val weatherRow: LinearLayout
@@ -256,7 +262,7 @@ class ClockCardView(
         if (narrow && !short) {
             timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wantsSeconds) 21f else 25f)
         }
-        background = if (widget.borderless) null else cardBackground
+        background = if (widget.borderless) borderlessBackground else cardBackground
 
         val customColor = OndeeTheme.parseColorOrNull(widget.color)
         timeView.setTextColor(customColor ?: OndeeTheme.TEXT_PRIMARY)

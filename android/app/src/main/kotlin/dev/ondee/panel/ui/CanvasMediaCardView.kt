@@ -445,10 +445,6 @@ class CanvasMediaCardView(
     }
 
     private fun applyAmbientBackground(tint: Int?) {
-        if (isBorderless) {
-            background = null
-            return
-        }
         val topColor =
             if (tint != null) {
                 OndeeTheme.blendColor(OndeeTheme.SURFACE, tint, 0.28f)
@@ -469,7 +465,9 @@ class CanvasMediaCardView(
                 .apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = OndeeTheme.dpF(context, if (compact) 9f else 11f)
-                    setStroke(OndeeTheme.dp(context, 1f).coerceAtLeast(1), borderColor)
+                    if (!isBorderless) {
+                        setStroke(OndeeTheme.dp(context, 1f).coerceAtLeast(1), borderColor)
+                    }
                 }
     }
 
