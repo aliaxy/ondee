@@ -484,3 +484,72 @@ func TestCanvasV060CardTypesNormalizeAndValidate(t *testing.T) {
 		t.Fatalf("unexpected notification max_items default: %d", c[4].MaxItems)
 	}
 }
+
+func TestCanvasFlexGridBorderlessAndActionGridOverride(t *testing.T) {
+	cfg := Default()
+	cfg.Pages = []CanvasPage{
+		{
+			ID:    "custom-6x3",
+			Title: "Compact",
+			Cols:  6,
+			Rows:  3,
+			Cards: []CanvasCard{
+				{ID: "w1", Type: CanvasCardWeather, X: 0, Y: 0, W: 3, H: 1, Borderless: true, WeatherMode: WeatherModeForecast},
+				{ID: "c1", Type: CanvasCardClock, X: 3, Y: 0, W: 3, H: 1, Borderless: true},
+				{ID: "s1", Type: CanvasCardStatsQuad, X: 0, Y: 1, W: 6, H: 1, Borderless: true},
+				{ID: "ag1", Type: CanvasCardActionGrid, X: 0, Y: 2, W: 6, H: 1, GridCols: 5, GridRows: 1, Borderless: true},
+			},
+		},
+		{
+			ID:    "dense-12x6",
+			Title: "Dense",
+			Cols:  12,
+			Rows:  6,
+			Cards: []CanvasCard{
+				{ID: "m1", Type: CanvasCardMetric, X: 0, Y: 0, W: 6, H: 1, Metric: MetricCPU, Style: SlotStyleSparkline, Borderless: true},
+				{ID: "p1", Type: CanvasCardPomodoro, X: 6, Y: 0, W: 6, H: 1},
+				{ID: "h1", Type: CanvasCardHost, X: 0, Y: 1, W: 12, H: 1},
+				{ID: "ph1", Type: CanvasCardPhoto, X: 0, Y: 2, W: 6, H: 2},
+			},
+		},
+	}
+	cfg.Normalize()
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("expected custom flex grids and borderless cards to validate, got %v", err)
+	}
+	// Borderless preserved on non-clock cards.
+	if !cfg.Pages[0].Cards[0].Borderless || !cfg.Pages[0].Cards[2].Borderless || !cfg.Pages[1].Cards[0].Borderless {
+		t.Fatalf("expected borderless preserved across all card types: %+v", cfg.Pages)
+	}
+	// ActionGridCapacityWithOverride honors explicit GridCols/GridRows.
+	cols, rows, capN := ActionGridCapacityWithOverride(6, 1, ActionDensityAuto, 5, 1)
+	if cols != 5 || rows != 1 || capN != 5 {
+		t.Fatalf("expected explicit 5x1 capacity, got %dx%d=%d", cols, rows, capN)
+	}
+	// CardMinSizeForGrid scales minW down for narrow grids and keeps photo at minH=2 on rows>=3.
+	if w, h := CardMinSizeForGrid(CanvasCardPhoto, "", 6, 3); w != 2 || h != 2 {
+		t.Fatalf("expected photo on 6x3 min 2x2, got %dx%d", w, h)
+	}
+	if w, h := CardMinSizeForGrid(CanvasCardWeather, "", 12, 4); w != 3 || h != 1 {
+		t.Fatalf("expected weather on 12x4 min 3x1, got %dx%d", w, h)
+	}
+
+	// Out-of-range page grid must fail validation.
+	bad := Default()
+	bad.Pages = []CanvasPage{{ID: "bad", Cols: 3, Rows: 4, Cards: []CanvasCard{}}}
+	bad.Normalize()
+	if err := bad.Validate(); err == nil {
+		t.Fatal("expected cols=3 to fail validation")
+	}
+
+	// Out-of-range action_grid override must fail validation.
+	badAG := Default()
+	badAG.Pages = []CanvasPage{{
+		ID: "bad-ag", Cols: 12, Rows: 4,
+		Cards: []CanvasCard{{ID: "ag", Type: CanvasCardActionGrid, X: 0, Y: 0, W: 6, H: 2, GridCols: 9}},
+	}}
+	badAG.Normalize()
+	if err := badAG.Validate(); err == nil {
+		t.Fatal("expected action_grid grid_cols=9 to fail validation")
+	}
+}

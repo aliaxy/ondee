@@ -2,20 +2,27 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
 
-// Unified 12x4 multi-page canvas constants, card types, densities, and presets.
+// Unified multi-page canvas constants, card types, densities, and presets.
 const (
 	// ConfigBackupFileName stores the verbatim legacy config.yaml before first v0.5.0 migration save.
 	ConfigBackupFileName = "config.yaml.bak"
 
-	CanvasGridCols = 12
-	CanvasGridRows = 4
-	maxCanvasPages = 8
+	CanvasGridCols    = 12
+	CanvasGridRows    = 4
+	MinCanvasGridCols = 4
+	MaxCanvasGridCols = 16
+	MinCanvasGridRows = 2
+	MaxCanvasGridRows = 8
+	MaxActionGridCols = 8
+	MaxActionGridRows = 6
+	maxCanvasPages    = 8
 
 	CanvasCardClock              = "clock"
 	CanvasCardWeather            = "weather"
@@ -92,6 +99,8 @@ type CanvasCard struct {
 	ActionIDs   []string `yaml:"action_ids,omitempty" json:"action_ids,omitempty"`
 	ActionID    string   `yaml:"action_id,omitempty" json:"action_id,omitempty"`
 	Density     string   `yaml:"density,omitempty" json:"density,omitempty"`
+	GridCols    int      `yaml:"grid_cols,omitempty" json:"grid_cols,omitempty"`
+	GridRows    int      `yaml:"grid_rows,omitempty" json:"grid_rows,omitempty"`
 	ShowArt     *bool    `yaml:"show_art,omitempty" json:"show_art,omitempty"`
 	FocusMin    int      `yaml:"focus_min,omitempty" json:"focus_min,omitempty"`
 	BreakMin    int      `yaml:"break_min,omitempty" json:"break_min,omitempty"`
@@ -122,21 +131,27 @@ type CanvasPage struct {
 	Cards []CanvasCard `yaml:"cards" json:"cards"`
 }
 
-// CardMinSize returns the minimum (w, h) span in 12x4 logical cells for cardType and style
+// CardMinSize returns the baseline minimum (w, h) span in 12x4 logical cells for cardType and style
 // so cards remain legible on 4-inch LX04 (533x320 dp) displays.
 func CardMinSize(cardType, style string) (int, int) {
 	switch strings.TrimSpace(cardType) {
 	case CanvasCardMetric:
 		switch strings.TrimSpace(style) {
-		case SlotStyleSparkline, SlotStyleStorageRAM:
+		case SlotStyleStorageRAM:
 			return 4, 2
-		case SlotStyleMetric:
+		case SlotStyleRing:
+			return 3, 2
+		case SlotStyleSparkline:
+			return 4, 1
+		case SlotStyleMetric, SlotStyleStatPair:
 			return 3, 1
 		default:
-			return 3, 2
+			return 3, 1
 		}
 	case CanvasCardStatsQuad, CanvasCardHost, CanvasCardClock, CanvasCardWeather,
-		CanvasCardPomodoro, CanvasCardPhoto:
+		CanvasCardPomodoro:
+		return 3, 1
+	case CanvasCardPhoto:
 		return 3, 2
 	case CanvasCardVolume, CanvasCardMedia:
 		return 4, 1
@@ -151,9 +166,37 @@ func CardMinSize(cardType, style string) (int, int) {
 	}
 }
 
+// CardMinSizeForGrid scales CardMinSize proportionally for custom page grids (4..16 cols x 2..8 rows)
+// while preserving exact 12x4 baselines and keeping h=1 compact strips usable on denser grids.
+func CardMinSizeForGrid(cardType, style string, pageCols, pageRows int) (int, int) {
+	if pageCols <= 0 {
+		pageCols = CanvasGridCols
+	}
+	if pageRows <= 0 {
+		pageRows = CanvasGridRows
+	}
+	baseW, baseH := CardMinSize(cardType, style)
+	scaledW := baseW
+	if pageCols < CanvasGridCols {
+		scaledW = int(math.Round(float64(baseW) * float64(pageCols) / float64(CanvasGridCols)))
+	}
+	minW := min(max(scaledW, 1), pageCols)
+	minH := 1
+	if baseH >= 2 && pageRows > 2 {
+		minH = min(baseH, pageRows)
+	}
+	return minW, minH
+}
+
 // ActionGridCapacity returns the deterministic (cols, rows, capacity) for an action_grid card
 // spanning (w, h) cells on a 12x4 canvas. Kept identical across Go, Web Console, and Android.
 func ActionGridCapacity(w, h int, density string) (cols, rows, capacity int) {
+	return ActionGridCapacityWithOverride(w, h, density, 0, 0)
+}
+
+// ActionGridCapacityWithOverride returns (cols, rows, capacity), honoring explicit user-chosen
+// gridCols / gridRows (> 0) before falling back to automatic density rules.
+func ActionGridCapacityWithOverride(w, h int, density string, gridCols, gridRows int) (cols, rows, capacity int) {
 	if w < 1 {
 		w = 1
 	}
@@ -188,6 +231,12 @@ func ActionGridCapacity(w, h int, density string) (cols, rows, capacity int) {
 		default:
 			rows = 1
 		}
+	}
+	if gridCols > 0 {
+		cols = min(gridCols, MaxActionGridCols)
+	}
+	if gridRows > 0 {
+		rows = min(gridRows, MaxActionGridRows)
 	}
 	return cols, rows, cols * rows
 }
@@ -920,8 +969,8 @@ func normalizeCanvasCard(card *CanvasCard, pageID string, idx int) {
 
 	if card.Type != CanvasCardClock {
 		card.ShowSeconds = false
-		card.Borderless = false
 		card.ShowWeather = false
+		card.ShowHostBar = false
 	}
 	if card.Type != CanvasCardPush {
 		card.PushID = ""
@@ -931,6 +980,15 @@ func normalizeCanvasCard(card *CanvasCard, pageID string, idx int) {
 	}
 	if card.Type != CanvasCardActionGrid {
 		card.Density = ""
+		card.GridCols = 0
+		card.GridRows = 0
+	} else {
+		if card.GridCols < 0 {
+			card.GridCols = 0
+		}
+		if card.GridRows < 0 {
+			card.GridRows = 0
+		}
 	}
 	if card.Type != CanvasCardMedia {
 		card.ShowArt = nil
@@ -1122,9 +1180,12 @@ func validateCanvasPages(pages []CanvasPage) error {
 			return fmt.Errorf("%w: duplicate page id %q", ErrInvalidConfig, p.ID)
 		}
 		seenPages[p.ID] = struct{}{}
-		if p.Cols != CanvasGridCols || p.Rows != CanvasGridRows {
-			return fmt.Errorf("%w: pages[%d] (%s) grid must be %dx%d, got %dx%d",
-				ErrInvalidConfig, i, p.ID, CanvasGridCols, CanvasGridRows, p.Cols, p.Rows)
+		if p.Cols < MinCanvasGridCols || p.Cols > MaxCanvasGridCols ||
+			p.Rows < MinCanvasGridRows || p.Rows > MaxCanvasGridRows {
+			return fmt.Errorf("%w: pages[%d] (%s) grid must be %d..%dx%d..%d, got %dx%d",
+				ErrInvalidConfig, i, p.ID,
+				MinCanvasGridCols, MaxCanvasGridCols, MinCanvasGridRows, MaxCanvasGridRows,
+				p.Cols, p.Rows)
 		}
 		if err := validateCanvasPageCards(i, p); err != nil {
 			return err
@@ -1134,7 +1195,10 @@ func validateCanvasPages(pages []CanvasPage) error {
 }
 
 func validateCanvasPageCards(pageIdx int, p *CanvasPage) error {
-	var occ [CanvasGridRows][CanvasGridCols]bool
+	occ := make([][]bool, p.Rows)
+	for r := range occ {
+		occ[r] = make([]bool, p.Cols)
+	}
 	seenCards := make(map[string]struct{}, len(p.Cards))
 
 	for j := range p.Cards {
@@ -1150,7 +1214,7 @@ func validateCanvasPageCards(pageIdx int, p *CanvasPage) error {
 		if !isValidCanvasCardType(c.Type) {
 			return fmt.Errorf("%w: pages[%d].cards[%d] invalid type %q", ErrInvalidConfig, pageIdx, j, c.Type)
 		}
-		minW, minH := CardMinSize(c.Type, c.Style)
+		minW, minH := CardMinSizeForGrid(c.Type, c.Style, p.Cols, p.Rows)
 		if c.W < minW || c.H < minH {
 			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) size %dx%d below min %dx%d",
 				ErrInvalidConfig, pageIdx, j, c.ID, c.W, c.H, minW, minH)
@@ -1207,6 +1271,12 @@ func validateCanvasCardPayload(pageIdx, cardIdx int, c *CanvasCard) error {
 		case "", ActionDensityAuto, ActionDensityComfortable, ActionDensityCompact:
 		default:
 			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) invalid density %q", ErrInvalidConfig, pageIdx, cardIdx, c.ID, c.Density)
+		}
+		if c.GridCols < 0 || c.GridCols > MaxActionGridCols {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) grid_cols must be 0..%d", ErrInvalidConfig, pageIdx, cardIdx, c.ID, MaxActionGridCols)
+		}
+		if c.GridRows < 0 || c.GridRows > MaxActionGridRows {
+			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) grid_rows must be 0..%d", ErrInvalidConfig, pageIdx, cardIdx, c.ID, MaxActionGridRows)
 		}
 		if len(c.ActionIDs) > maxCanvasActionGridIDs {
 			return fmt.Errorf("%w: pages[%d].cards[%d] (%s) exceeds max %d actions", ErrInvalidConfig, pageIdx, cardIdx, c.ID, maxCanvasActionGridIDs)

@@ -764,7 +764,7 @@ func normalizeMonitorSlot(sl *MonitorSlot) {
 func defaultSlotFields(metric string) []string {
 	switch metric {
 	case MetricCPU:
-		return []string{"temp", "clock", "power"}
+		return []string{"temp", "clock", "power", "load"}
 	case MetricGPU:
 		return []string{"temp", "vram", "power"}
 	case MetricRAM:

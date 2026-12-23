@@ -434,6 +434,8 @@ type Widget struct {
 	FontSize      string             `json:"font_size,omitempty"`
 	Items         []LayoutAction     `json:"items,omitempty"`
 	Density       string             `json:"density,omitempty"`
+	GridCols      int                `json:"grid_cols,omitempty"`
+	GridRows      int                `json:"grid_rows,omitempty"`
 	Stats         []StatTile         `json:"stats,omitempty"`
 	KVItems       []KVItem           `json:"kv_items,omitempty"`
 	Bars          []CapacityBar      `json:"bars,omitempty"`

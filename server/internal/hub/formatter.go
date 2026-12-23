@@ -117,6 +117,7 @@ func BuildFramePagesWithContext(
 			w.Y = card.Y
 			w.W = card.W
 			w.H = card.H
+			w.Borderless = card.Borderless
 			widgets = append(widgets, w)
 			if card.Type == config.CanvasCardMetric && w.Kind != protocol.WidgetKindEmpty {
 				flatW := w
@@ -283,12 +284,14 @@ func buildCanvasCardWidget(
 		}
 	case config.CanvasCardActionGrid:
 		return protocol.Widget{
-			ID:      card.ID,
-			Kind:    protocol.WidgetKindActionGrid,
-			Label:   card.Title,
-			Color:   card.Color,
-			Density: card.Density,
-			Items:   resolveHomeActionItems(card.ActionIDs, cfg.Actions, cfg.UI.Lang),
+			ID:       card.ID,
+			Kind:     protocol.WidgetKindActionGrid,
+			Label:    card.Title,
+			Color:    card.Color,
+			Density:  card.Density,
+			GridCols: card.GridCols,
+			GridRows: card.GridRows,
+			Items:    resolveHomeActionItems(card.ActionIDs, cfg.Actions, cfg.UI.Lang),
 		}
 	case config.CanvasCardActionTile:
 		var items []protocol.LayoutAction
@@ -1352,7 +1355,7 @@ func formatCPUBadge(snap *platform.Snapshot, fields []string) string {
 }
 
 func formatCPUSub(snap *platform.Snapshot, fields []string) string {
-	defs := []string{"temp", "clock", "power"}
+	defs := []string{"temp", "clock", "power", "load"}
 	var parts []string
 	if hasField(fields, "clock", defs) && snap.CPUClockMHz != nil && *snap.CPUClockMHz > 0 {
 		parts = append(parts, formatClock(*snap.CPUClockMHz))
@@ -1360,7 +1363,7 @@ func formatCPUSub(snap *platform.Snapshot, fields []string) string {
 	if hasField(fields, "fan", defs) && snap.FanRPM != nil && *snap.FanRPM > 0 {
 		parts = append(parts, fmt.Sprintf("%.0f RPM", math.Round(*snap.FanRPM)))
 	}
-	if len(parts) == 0 && snap.Load1 != nil {
+	if len(parts) == 0 && hasField(fields, "load", defs) && snap.Load1 != nil {
 		return fmt.Sprintf("Load %.2f", *snap.Load1)
 	}
 	return strings.Join(parts, " · ")

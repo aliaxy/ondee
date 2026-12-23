@@ -754,3 +754,40 @@ func TestV060QuadSemanticColorsNetTargetAndUnavailableFallback(t *testing.T) {
 		t.Fatalf("expected graceful unavailable fallback, got %+v", ws[2])
 	}
 }
+
+func TestV060FlexGridBorderlessAndCPULoadToggle(t *testing.T) {
+	load1 := 1.43
+	snap := &platform.Snapshot{
+		CPUPercent: 14,
+		CPUCores:   10,
+		Load1:      &load1,
+	}
+	cfg := config.Default()
+	cfg.Pages = []config.CanvasPage{
+		{
+			ID:   "flex",
+			Cols: 8,
+			Rows: 6,
+			Cards: []config.CanvasCard{
+				{ID: "cpu-default", Type: config.CanvasCardMetric, X: 0, Y: 0, W: 4, H: 1, Metric: config.MetricCPU, Style: config.SlotStyleSparkline, Borderless: true},
+				{ID: "cpu-noload", Type: config.CanvasCardMetric, X: 4, Y: 0, W: 4, H: 1, Metric: config.MetricCPU, Style: config.SlotStyleSparkline, Fields: []string{"temp", "clock", "power"}},
+				{ID: "ag-custom", Type: config.CanvasCardActionGrid, X: 0, Y: 1, W: 8, H: 2, GridCols: 4, GridRows: 2, Borderless: true},
+			},
+		},
+	}
+	cfg.Normalize()
+	pages, _ := BuildFramePagesWithContext(&FrameContext{Snap: snap}, &cfg, nil)
+	if pages[0].Cols != 8 || pages[0].Rows != 6 {
+		t.Fatalf("expected custom 8x6 page frame, got %dx%d", pages[0].Cols, pages[0].Rows)
+	}
+	ws := pages[0].Widgets
+	if !ws[0].Borderless || ws[0].Sub != "Load 1.43" {
+		t.Fatalf("expected default CPU card borderless with Load 1.43, got %+v", ws[0])
+	}
+	if ws[1].Borderless || ws[1].Sub != "" {
+		t.Fatalf("expected CPU card without load field to hide Load, got %+v", ws[1])
+	}
+	if !ws[2].Borderless || ws[2].GridCols != 4 || ws[2].GridRows != 2 {
+		t.Fatalf("expected action_grid borderless with 4x2 override, got %+v", ws[2])
+	}
+}
