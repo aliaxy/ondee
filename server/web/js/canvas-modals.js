@@ -55,14 +55,16 @@ const PRESET_THUMBS = {
   minimal_clock: [[0, 0, 12, 4]],
 };
 
-export function renderMiniWireframe(cards) {
+export function renderMiniWireframe(cards, cols = 12, rows = 4) {
+  const c = cols || 12;
+  const r = rows || 4;
   const rects = (cards || [])
     .map(
-      (c) =>
-        `<span class="mini-wf-card" style="grid-column:${c.x + 1} / span ${c.w};grid-row:${c.y + 1} / span ${c.h}"></span>`,
+      (card) =>
+        `<span class="mini-wf-card" style="grid-column:${card.x + 1} / span ${card.w};grid-row:${card.y + 1} / span ${card.h}"></span>`,
     )
     .join("");
-  return `<div class="mini-wf">${rects || `<span class="mini-wf-empty">12×4</span>`}</div>`;
+  return `<div class="mini-wf" style="--wf-cols:${c};--wf-rows:${r}">${rects || `<span class="mini-wf-empty">${c}×${r}</span>`}</div>`;
 }
 
 export function openPresetModal({ presets, onSelect }) {
@@ -267,7 +269,14 @@ function renderCatalogThumb(item) {
   }
 }
 
-export function openCatalogModal({ categories, initialCategory = "all", cardMinSize, onPick }) {
+export function openCatalogModal({
+  categories,
+  initialCategory = "all",
+  pageCols = 12,
+  pageRows = 4,
+  cardMinSize,
+  onPick,
+}) {
   const { backdrop, close } = createModalShell("ondee-catalog-modal");
   const allItems = categories.flatMap((g) => g.items);
   const tabs = [{ category: "all", items: allItems }, ...categories];
@@ -292,11 +301,13 @@ export function openCatalogModal({ categories, initialCategory = "all", cardMinS
         <div class="catalog-modal-grid">
           ${grp.items
             .map((item) => {
-              const { minW, minH } = cardMinSize(item.type, item.style || "");
+              const { minW, minH } = cardMinSize(item.type, item.style || "", pageCols, pageRows);
+              const defW = Math.max(minW, Math.min(pageCols, Math.round((item.w * pageCols) / 12)));
+              const defH = Math.max(minH, Math.min(pageRows, Math.round((item.h * pageRows) / 4)));
               const sizeLabel =
-                item.w === minW && item.h === minH
-                  ? `${item.w}×${item.h}`
-                  : `${item.w}×${item.h} · min ${minW}×${minH}`;
+                defW === minW && defH === minH
+                  ? `${defW}×${defH}`
+                  : `${defW}×${defH} · min ${minW}×${minH}`;
               return `
                 <button type="button" class="catalog-modal-item" data-cm-item="${esc(item.key)}">
                   ${renderCatalogThumb(item)}
@@ -429,5 +440,74 @@ export function openRenamePageModal({ currentTitle, onSave }) {
   backdrop.querySelector("#rn-ok")?.addEventListener("click", submit);
   input?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") submit();
+  });
+}
+
+const GRID_PRESETS = [
+  [12, 4],
+  [12, 6],
+  [8, 4],
+  [6, 3],
+  [16, 6],
+];
+
+export function openPageGridModal({ cols = 12, rows = 4, onApply }) {
+  const { backdrop, close } = createModalShell("ondee-grid-modal");
+  let curCols = cols || 12;
+  let curRows = rows || 4;
+
+  const presetsHTML = GRID_PRESETS.map(
+    ([c, r]) =>
+      `<button type="button" class="btn small ${c === curCols && r === curRows ? "primary" : ""}" data-grid-preset="${c}x${r}">${c}×${r}</button>`,
+  ).join("");
+
+  backdrop.innerHTML = `
+    <form class="modal-card stack" id="gm-form" role="dialog" aria-modal="true" style="max-width:420px">
+      <div class="card-head" style="margin-bottom:0">
+        <h2>${esc(t("canvas.pageGridTitle"))}</h2>
+        <button type="button" class="btn small ghost" id="gm-close">${esc(t("common.close"))}</button>
+      </div>
+      <div class="hint" style="margin:0">${esc(t("canvas.pageGridHint"))}</div>
+      <div class="btn-group" style="flex-wrap:wrap">${presetsHTML}</div>
+      <div class="grid-2">
+        <label class="field">
+          <span>${esc(t("canvas.pageGridCols"))}</span>
+          <input type="number" id="gm-cols" min="4" max="16" value="${curCols}" />
+        </label>
+        <label class="field">
+          <span>${esc(t("canvas.pageGridRows"))}</span>
+          <input type="number" id="gm-rows" min="2" max="8" value="${curRows}" />
+        </label>
+      </div>
+      <div class="btn-group" style="justify-content:flex-end">
+        <button type="button" class="btn small" id="gm-cancel">${esc(t("common.cancel"))}</button>
+        <button type="submit" class="btn small primary">${esc(t("canvas.pageGridApply"))}</button>
+      </div>
+    </form>`;
+
+  backdrop.querySelector("#gm-close")?.addEventListener("click", close);
+  backdrop.querySelector("#gm-cancel")?.addEventListener("click", close);
+  const colsInput = backdrop.querySelector("#gm-cols");
+  const rowsInput = backdrop.querySelector("#gm-rows");
+
+  backdrop.querySelectorAll("[data-grid-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const [c, r] = btn.dataset.gridPreset.split("x").map(Number);
+      curCols = c;
+      curRows = r;
+      if (colsInput) colsInput.value = String(c);
+      if (rowsInput) rowsInput.value = String(r);
+      backdrop.querySelectorAll("[data-grid-preset]").forEach((b) => {
+        b.classList.toggle("primary", b === btn);
+      });
+    });
+  });
+
+  backdrop.querySelector("#gm-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const nextCols = Math.max(4, Math.min(16, Number(colsInput?.value) || 12));
+    const nextRows = Math.max(2, Math.min(8, Number(rowsInput?.value) || 4));
+    close();
+    onApply(nextCols, nextRows);
   });
 }

@@ -34,8 +34,8 @@ export const METRICS = [
     id: "cpu",
     styles: ["sparkline", "ring", "metric"],
     defaultStyle: "sparkline",
-    fields: ["temp", "clock", "power", "fan"],
-    defaultFields: ["temp", "clock", "power"],
+    fields: ["temp", "clock", "power", "load", "fan"],
+    defaultFields: ["temp", "clock", "power", "load"],
     units: [],
     defaultUnit: "",
   },
@@ -226,7 +226,7 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
         subs.push(formatClock(snap.cpu_clock_mhz));
       if (fields.includes("fan") && snap.fan_rpm != null)
         subs.push(`${Math.round(snap.fan_rpm)} RPM`);
-      if (subs.length === 0 && snap.load_1 != null)
+      if (subs.length === 0 && fields.includes("load") && snap.load_1 != null)
         subs.push(`Load ${Number(snap.load_1).toFixed(2)}`);
       return {
         kind: singleKind(style),
@@ -1014,7 +1014,7 @@ function renderMetricWidgetInner(w, wide) {
  * Deterministic action_grid (cols, rows, capacity) matching Go config.ActionGridCapacity
  * and Android CanvasActionViews.
  */
-export function actionGridCapacity(w, h, density = "auto") {
+export function actionGridCapacity(w, h, density = "auto", gridCols = 0, gridRows = 0) {
   const cw = Math.max(1, Number(w) || 1);
   const ch = Math.max(1, Number(h) || 1);
   let cols = 1;
@@ -1035,39 +1035,71 @@ export function actionGridCapacity(w, h, density = "auto") {
     else if (ch >= 2) rows = 2;
     else rows = 1;
   }
+  const gc = Number(gridCols) || 0;
+  const gr = Number(gridRows) || 0;
+  if (gc > 0) cols = Math.min(8, Math.max(1, gc));
+  if (gr > 0) rows = Math.min(6, Math.max(1, gr));
   return { cols, rows, capacity: cols * rows };
 }
 
 /**
- * Minimum (minW, minH) in 12x4 logical cells matching Go config.CardMinSize.
+ * Minimum (minW, minH) scaled to the active page grid, matching Go config.CardMinSizeForGrid.
  */
-export function cardMinSize(cardType, style = "") {
+export function cardMinSize(cardType, style = "", pageCols = 12, pageRows = 4) {
+  let baseW = 3;
+  let baseH = 1;
   switch (cardType) {
     case "metric":
-      if (style === "sparkline" || style === "storage_ram") return { minW: 4, minH: 2 };
-      if (style === "metric") return { minW: 3, minH: 1 };
-      return { minW: 3, minH: 2 };
+      if (style === "storage_ram") {
+        baseW = 4;
+        baseH = 2;
+      } else if (style === "ring") {
+        baseW = 3;
+        baseH = 2;
+      } else if (style === "sparkline") {
+        baseW = 4;
+        baseH = 1;
+      } else {
+        baseW = 3;
+        baseH = 1;
+      }
+      break;
     case "stats_quad":
     case "host":
     case "clock":
     case "weather":
     case "pomodoro":
+      baseW = 3;
+      baseH = 1;
+      break;
     case "photo":
-      return { minW: 3, minH: 2 };
+      baseW = 3;
+      baseH = 2;
+      break;
     case "volume":
     case "media":
-      return { minW: 4, minH: 1 };
+      baseW = 4;
+      baseH = 1;
+      break;
     case "notification_center":
-      return { minW: 4, minH: 2 };
+      baseW = 4;
+      baseH = 2;
+      break;
     case "action_tile":
-      return { minW: 2, minH: 1 };
-    case "action_grid":
-    case "push":
-    case "note":
-      return { minW: 3, minH: 1 };
+      baseW = 2;
+      baseH = 1;
+      break;
     default:
-      return { minW: 3, minH: 1 };
+      baseW = 3;
+      baseH = 1;
+      break;
   }
+  const pc = Math.max(4, Number(pageCols) || 12);
+  const pr = Math.max(2, Number(pageRows) || 4);
+  const scaledW = pc < 12 ? Math.round((baseW * pc) / 12) : baseW;
+  const minW = Math.min(pc, Math.max(1, scaledW));
+  const minH = baseH >= 2 && pr > 2 ? Math.min(baseH, pr) : 1;
+  return { minW, minH };
 }
 
 function buildOccWithout(cards, cols, rows, ignoreId) {
@@ -1190,7 +1222,7 @@ function resolveDragSnap(cards, occ, card, rawX, rawY, ptrCol, ptrRow, cols, row
 
 export function computeResizeEnvelope(cards, card, dir, cols = 12, rows = 4) {
   const occ = buildOccWithout(cards, cols, rows, card.id);
-  const { minW, minH } = cardMinSize(card.type, card.style);
+  const { minW, minH } = cardMinSize(card.type, card.style, cols, rows);
   let maxW = card.w;
   if (dir === "e" || dir === "se") {
     while (rectFree(occ, card.x, card.y, maxW + 1, card.h, cols, rows)) {
@@ -1268,15 +1300,37 @@ function renderCanvasCardInner(c, ctx) {
     pushItems,
     thresholds,
   } = ctx;
+  const pageCols = Math.max(1, ctx.cols || 12);
+  const pageRows = Math.max(1, ctx.rows || 4);
+  const widthFrac = c.w / pageCols;
+  const heightFrac = c.h / pageRows;
   const accent = (c.color || "").trim();
-  const isNarrow = c.w <= 4;
-  const isWide = c.w >= 6;
-  const isTall = c.h >= 3;
-  const isShort = c.h <= 1;
+  const isNarrow = widthFrac <= 0.34;
+  const isWide = widthFrac >= 0.5;
+  const isTall = heightFrac >= 0.75;
+  const isShort = heightFrac <= 0.3;
+  const w12 = Math.max(1, Math.min(12, Math.round((c.w * 12) / pageCols)));
+  const h4 = Math.max(1, Math.min(4, Math.round((c.h * 4) / pageRows)));
 
   if (c.type === "clock") {
     const wInfo = c.show_weather ? weather : null;
-    const isHeroFull = c.w >= 10 && c.h >= 3;
+    if (isShort) {
+      const wxChip = wInfo
+        ? `<span class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, 14)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}°</span></span>`
+        : "";
+      return {
+        extraCls: "compact-row",
+        html: `
+          <div class="lx04-clock-strip">
+            <div class="lx04-bento-clock-time mono" style="font-size:${isNarrow ? 22 : 28}px;${accent ? `color:${escapeHTML(accent)}` : ""}">${renderClockTimeHTML(Boolean(c.show_seconds), true)}</div>
+            <div class="lx04-clock-strip-meta">
+              <div class="lx04-bento-clock-date" style="font-size:10.5px">${escapeHTML(dateNowFormatted())}</div>
+              ${wxChip}
+            </div>
+          </div>`,
+      };
+    }
+    const isHeroFull = widthFrac >= 0.75 && isTall;
     const timePx = isHeroFull ? 60 : isWide && isTall ? 48 : isWide ? 36 : 24;
     const datePx = isHeroFull ? 14 : isNarrow ? 10 : 12.5;
     let weatherHTML = "";
@@ -1313,7 +1367,7 @@ function renderCanvasCardInner(c, ctx) {
         </div>`;
     }
     return {
-      extraCls: c.borderless ? "borderless" : "",
+      extraCls: "",
       html: `
         <div class="lx04-bento-clock ${isNarrow ? "compact" : ""} ${isHeroFull ? "hero centered" : c.borderless ? "hero" : ""}">
           <div class="lx04-bento-clock-time mono" style="font-size:${timePx}px;${accent ? `color:${escapeHTML(accent)}` : ""}">${renderClockTimeHTML(Boolean(c.show_seconds), true)}</div>
@@ -1327,6 +1381,74 @@ function renderCanvasCardInner(c, ctx) {
   if (c.type === "weather") {
     const mode = c.weather_mode || "overview";
     const wInfo = weather;
+    if (isShort) {
+      if (mode === "sun_moon") {
+        const moon = computeMoonPhase();
+        const sr = wInfo?.sunrise || "06:30";
+        const ss = wInfo?.sunset || "18:00";
+        return {
+          extraCls: "compact-row",
+          html: `
+            <div class="lx04-wx-strip mono">
+              <span>☀ ${escapeHTML(sr)}</span>
+              <span>☾ ${escapeHTML(ss)}</span>
+              <span class="lx04-meta-pill" style="--pill-accent:#fbbf24">${moon.emoji} ${escapeHTML(moon.illum)}%</span>
+            </div>`,
+        };
+      }
+      if (!wInfo) {
+        return {
+          extraCls: "compact-row",
+          html: `<div class="lx04-wx-strip"><span>${escapeHTML(c.title || "WEATHER")}</span><span class="lx04-sub">—</span></div>`,
+        };
+      }
+      const uSym = wInfo.unit === "f" ? "°F" : "°C";
+      if (mode === "aqi") {
+        const aqi = wInfo.aqi || 0;
+        const aqiCol =
+          aqi <= 50 ? "#34d399" : aqi <= 100 ? "#f5b041" : aqi <= 150 ? "#fb923c" : "#f06565";
+        return {
+          extraCls: "compact-row",
+          html: `
+            <div class="lx04-wx-strip mono">
+              <span class="lx04-meta-pill" style="--pill-accent:${aqiCol}">AQI ${aqi > 0 ? aqi : "—"}</span>
+              <span class="lx04-sub">PM2.5 <b>${wInfo.pm25 != null ? Number(wInfo.pm25).toFixed(1) : "—"}</b></span>
+              ${isWide ? `<span class="lx04-sub">PM10 <b>${wInfo.pm10 != null ? Number(wInfo.pm10).toFixed(1) : "—"}</b></span>` : ""}
+            </div>`,
+        };
+      }
+      if (mode === "forecast") {
+        const hours = (wInfo.hourly || []).slice(0, isWide ? 6 : 3);
+        const hHtml =
+          hours.length > 0
+            ? hours
+                .map(
+                  (h) => `
+                    <div class="lx04-wx-strip-h">
+                      <span class="mono">${escapeHTML(String(h.time || "").slice(0, 2))}h</span>
+                      ${renderWeatherIconSVG(h.icon, 13)}
+                      <b class="mono">${Math.round(h.temp)}°</b>
+                    </div>`,
+                )
+                .join("")
+            : `<span class="lx04-sub">—</span>`;
+        return {
+          extraCls: "compact-row",
+          html: `<div class="lx04-wx-strip"><div class="lx04-wx-strip-hours">${hHtml}</div></div>`,
+        };
+      }
+      return {
+        extraCls: "compact-row",
+        html: `
+          <div class="lx04-wx-strip">
+            <div class="lx04-wx-strip-left">
+              ${renderWeatherIconSVG(wInfo.icon, 20)}
+              <span class="lx04-short-val mono">${Math.round(wInfo.temp)}<span class="lx04-unit">${uSym}</span></span>
+            </div>
+            <span class="lx04-sub mono">${escapeHTML(wInfo.condition || "")} · ↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}°</span>
+          </div>`,
+      };
+    }
     if (mode === "sun_moon") {
       const moon = computeMoonPhase();
       const sr = wInfo?.sunrise || "06:30";
@@ -1481,8 +1603,8 @@ function renderCanvasCardInner(c, ctx) {
       })
       .join("");
     return {
-      extraCls: "",
-      html: `${c.title ? `<div class="lx04-head"><span>${escapeHTML(c.title)}</span></div>` : ""}<div class="lx04-bento-quad">${tiles}</div>`,
+      extraCls: isShort ? "compact-row" : "",
+      html: `${!isShort && c.title ? `<div class="lx04-head"><span>${escapeHTML(c.title)}</span></div>` : ""}<div class="lx04-bento-quad ${isShort ? "strip" : ""}">${tiles}</div>`,
     };
   }
 
@@ -1496,6 +1618,26 @@ function renderCanvasCardInner(c, ctx) {
       Array.isArray(c.host_fields) && c.host_fields.length > 0
         ? c.host_fields
         : ["cpu", "mem", "gpu", "disk", "ip", "uptime"];
+    if (isShort) {
+      const inlineKVs = fields
+        .map((f) => previewHostKV(f, snap, os))
+        .filter(Boolean)
+        .slice(0, isWide ? 3 : 1)
+        .map(
+          (kv) =>
+            `<span class="lx04-ff-kv"><span class="lx04-ff-k" style="color:${kv.color}">${escapeHTML(kv.k)}</span><span class="lx04-ff-v mono">${escapeHTML(kv.v)}</span></span>`,
+        )
+        .join("");
+      return {
+        extraCls: "compact-row",
+        html: `
+          <div class="lx04-host-strip">
+            <span class="lx04-bento-host-name" style="font-size:13px">${escapeHTML(hostName || "ondee")}</span>
+            <div class="lx04-host-strip-kvs">${inlineKVs}</div>
+            ${batBadge || `<span class="lx04-meta-pill">${escapeHTML(osBadge)}</span>`}
+          </div>`,
+      };
+    }
     const kvRows = fields
       .map((f) => previewHostKV(f, snap, os))
       .filter(Boolean)
@@ -1530,13 +1672,15 @@ function renderCanvasCardInner(c, ctx) {
         extraCls: "compact-row",
         html: `
           <div class="lx04-vol-inline">
-            <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" style="width:28px;flex:0 0 28px" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 13)}</button>
-            <div class="lx04-vol-pill-track" style="flex:1;height:18px;margin:0"><div class="lx04-vol-pill-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div><span class="lx04-vol-pill-txt mono">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span></div>
+            <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" style="width:26px;flex:0 0 26px" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 12)}</button>
+            <div class="lx04-vol-pill-track" style="flex:1;height:16px;margin:0"><div class="lx04-vol-pill-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div><span class="lx04-vol-pill-txt mono">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span></div>
+            <button type="button" class="lx04-vol-btn" style="width:26px;flex:0 0 26px" data-vol-op="down" title="-5%">−</button>
+            <button type="button" class="lx04-vol-btn" style="width:26px;flex:0 0 26px" data-vol-op="up" title="+5%">+</button>
           </div>`,
       };
     }
     return {
-      extraCls: "",
+      extraCls: "lx04-vol-card",
       html: `
         <div class="lx04-head">
           <span>${escapeHTML(c.title || "VOLUME")}</span>
@@ -1544,7 +1688,6 @@ function renderCanvasCardInner(c, ctx) {
         </div>
         <div class="lx04-vol-pill-track">
           <div class="lx04-vol-pill-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div>
-          <span class="lx04-vol-pill-txt mono">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 12)} <span>${avail ? `${vol}%` : "N/A"}</span></span>
         </div>
         <div class="lx04-vol-btns">
           <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">− 5</button>
@@ -1555,7 +1698,7 @@ function renderCanvasCardInner(c, ctx) {
   }
 
   if (c.type === "action_grid" || c.type === "actions") {
-    const cap = actionGridCapacity(c.w, c.h, c.density || "auto");
+    const cap = actionGridCapacity(w12, h4, c.density || "auto", c.grid_cols, c.grid_rows);
     const resolved = (c.action_ids || [])
       .map((id) => resolveActionMeta(id, actions, systemActions))
       .filter(Boolean);
@@ -1636,6 +1779,34 @@ function renderCanvasCardInner(c, ctx) {
           </div>`,
       };
     }
+    if (isShort && w.kind === "sparkline") {
+      const colA = w.color || barColorFor(w);
+      const valHTML = w.a_label
+        ? `<span class="lx04-short-val mono" style="font-size:12px">${escapeHTML(w.a_label)}${escapeHTML(w.a_value)} ${escapeHTML(w.b_label)}${escapeHTML(w.b_value)}</span>`
+        : `<span class="lx04-short-val mono ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}<span class="lx04-unit">${escapeHTML(w.unit || "")}</span></span>`;
+      return {
+        extraCls: "compact-row",
+        html: `
+          <div class="lx04-spark-strip">
+            <div class="lx04-spark-strip-left">
+              <span class="lx04-head-lbl">${escapeHTML(w.label)}</span>
+              ${valHTML}
+            </div>
+            <div class="lx04-spark-strip-svg">${buildSparkSVG(w.series, colA, w.series_b, w.color_b)}</div>
+          </div>`,
+      };
+    }
+    if (isShort && w.kind === "stat_pair") {
+      return {
+        extraCls: "compact-row",
+        html: `
+          <div class="lx04-spark-strip">
+            <span class="lx04-head-lbl">${escapeHTML(w.label)}</span>
+            <span class="mono" style="font-size:11.5px;color:${w.color || "#38bdf8"}">${escapeHTML(w.a_label)} <b>${escapeHTML(w.a_value)}</b></span>
+            <span class="mono" style="font-size:11.5px;color:${w.color_b || "#f59e0b"}">${escapeHTML(w.b_label)} <b>${escapeHTML(w.b_value)}</b></span>
+          </div>`,
+      };
+    }
     return {
       extraCls: isNarrow ? "dense-card" : "",
       html: renderMetricWidgetInner(w, isWide),
@@ -1704,6 +1875,20 @@ function renderCanvasCardInner(c, ctx) {
   if (c.type === "pomodoro") {
     const focus = c.focus_min || 25;
     const col = accent || "#f43f5e";
+    if (isShort) {
+      return {
+        extraCls: "compact-row",
+        html: `
+          <div class="lx04-pomo-strip">
+            <span class="lx04-pomo-pill" style="color:${col}">FOCUS</span>
+            <span class="lx04-pomo-time mono">${String(focus).padStart(2, "0")}:00</span>
+            <div class="lx04-pomo-btns">
+              <span class="lx04-pomo-btn" style="border-color:${col}">▶</span>
+              <span class="lx04-pomo-btn">↺</span>
+            </div>
+          </div>`,
+      };
+    }
     return {
       extraCls: "",
       html: `
@@ -1831,6 +2016,8 @@ export function renderCanvasPreview(container, opts) {
   ).join("");
 
   const cardCtx = {
+    cols,
+    rows,
     hostName,
     os,
     actions,
@@ -1849,6 +2036,7 @@ export function renderCanvasPreview(container, opts) {
 
   const cardEls = sortedCards.map((c) => {
     const sel = c.id === selectedCardId ? "selected" : "";
+    const borderlessCls = c.borderless ? "borderless" : "";
     const accent = (c.color || "").trim();
     const posStyle = isPortrait
       ? `${c.w > cols / 2 ? "grid-column:span 2" : "grid-column:span 1"}`
@@ -1858,7 +2046,7 @@ export function renderCanvasPreview(container, opts) {
     const handlesHTML = isPortrait
       ? ""
       : `<span class="resize-handle handle-se" data-resize-card="${escapeHTML(c.id)}" data-resize-dir="se" title="Drag to resize"></span>`;
-    return `<div class="lx04-slot lx04-bento-card ${extraCls} ${sel}" data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${html}${handlesHTML}</div>`;
+    return `<div class="lx04-slot lx04-bento-card ${extraCls} ${borderlessCls} ${sel}" data-card-id="${escapeHTML(c.id)}" data-x="${c.x}" data-y="${c.y}" style="${style}">${html}${handlesHTML}</div>`;
   });
 
   // Subtle background 12x4 guide cells for drop targets in landscape modes.

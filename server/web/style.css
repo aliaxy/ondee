@@ -1072,7 +1072,9 @@ body {
   color: #f06565;
 }
 
-.lx04-bento-card.borderless {
+.lx04-bento-card.borderless,
+.lx04-bento-card.borderless.lx04-media-ambient,
+.lx04-bento-card.borderless.tile-card {
   background: transparent;
   border-color: transparent;
 }
@@ -2373,8 +2375,8 @@ body {
   border-radius: 6px;
   padding: 4px;
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-template-rows: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--wf-cols, 12), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--wf-rows, 4), minmax(0, 1fr));
   gap: 2px;
   position: relative;
 }
@@ -3493,12 +3495,24 @@ body {
 
 .lx04-vol-pill-track {
   position: relative;
-  height: 18px;
+  height: 12px;
   border-radius: 999px;
   background: #1a2232;
   border: 1px solid #26334a;
   overflow: hidden;
-  margin: 6px 0;
+  margin: 4px 0 6px;
+  flex-shrink: 0;
+}
+
+.lx04-vol-card {
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.lx04-vol-card .lx04-vol-btns {
+  margin-top: 0;
+  flex: 1;
+  min-height: 28px;
 }
 
 .lx04-vol-pill-fill {
@@ -3511,9 +3525,138 @@ body {
   inset: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 8px;
+  justify-content: center;
+  padding: 0 6px;
   font-size: 9.5px;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.92);
+  color: rgba(255, 255, 255, 0.94);
+}
+
+/* h=1 single-row compact strips across newly unlocked cards */
+.lx04-clock-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
+}
+
+.lx04-clock-strip-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  min-width: 0;
+}
+
+.lx04-wx-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
+  min-width: 0;
+}
+
+.lx04-wx-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lx04-wx-strip-hours {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  justify-content: space-around;
+  min-width: 0;
+}
+
+.lx04-wx-strip-h {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-size: 9px;
+  line-height: 1.05;
+  color: #8b9bb4;
+}
+
+.lx04-wx-strip-h b {
+  color: #edf2f9;
+  font-size: 10px;
+}
+
+.lx04-bento-quad.strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: 1fr;
+  gap: 4px;
+}
+
+.lx04-bento-quad.strip .lx04-quad-item.capsule {
+  padding: 3px 6px;
+}
+
+.lx04-host-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
+  min-width: 0;
+}
+
+.lx04-host-strip-kvs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.lx04-pomo-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
+}
+
+.lx04-pomo-strip .lx04-pomo-time {
+  font-size: 20px;
+  margin: 0;
+}
+
+.lx04-pomo-strip .lx04-pomo-btns {
+  margin: 0;
+  gap: 4px;
+}
+
+.lx04-pomo-strip .lx04-pomo-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+
+.lx04-spark-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
+}
+
+.lx04-spark-strip-left {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lx04-spark-strip-svg {
+  flex: 1;
+  height: 24px;
+  min-width: 48px;
 }

@@ -2,6 +2,7 @@ import { openActionPickerModal } from "./action-modal.js";
 import { api } from "./api.js";
 import {
   openCatalogModal,
+  openPageGridModal,
   openPresetModal,
   openRenamePageModal,
   openThresholdsModal,
@@ -112,21 +113,29 @@ function uniqueId(prefix, existingSet) {
   return `${prefix}-${n}`;
 }
 
-function buildOcc(cards, ignoreId = null) {
-  const occ = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+function pageCols(page) {
+  return Math.max(4, Math.min(16, Number(page?.cols) || COLS));
+}
+
+function pageRows(page) {
+  return Math.max(2, Math.min(8, Number(page?.rows) || ROWS));
+}
+
+function buildOcc(cards, cols = COLS, rows = ROWS, ignoreId = null) {
+  const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
   for (const c of cards || []) {
     if (c.id === ignoreId) continue;
     for (let r = c.y; r < c.y + c.h; r++) {
       for (let col = c.x; col < c.x + c.w; col++) {
-        if (r >= 0 && r < ROWS && col >= 0 && col < COLS) occ[r][col] = true;
+        if (r >= 0 && r < rows && col >= 0 && col < cols) occ[r][col] = true;
       }
     }
   }
   return occ;
 }
 
-function fitsOcc(occ, x, y, w, h) {
-  if (x < 0 || y < 0 || w < 1 || h < 1 || x + w > COLS || y + h > ROWS) return false;
+function fitsOcc(occ, x, y, w, h, cols = COLS, rows = ROWS) {
+  if (x < 0 || y < 0 || w < 1 || h < 1 || x + w > cols || y + h > rows) return false;
   for (let r = y; r < y + h; r++) {
     for (let col = x; col < x + w; col++) {
       if (occ[r][col]) return false;
@@ -135,29 +144,76 @@ function fitsOcc(occ, x, y, w, h) {
   return true;
 }
 
-function findFreeSlot(cards, prefW, prefH, minW, minH, preferCell = null) {
-  const occ = buildOcc(cards);
-  const attempts = [[prefW, prefH]];
-  if (minW !== prefW || minH !== prefH) attempts.push([minW, minH]);
+function findFreeSlot(
+  cards,
+  prefW,
+  prefH,
+  minW,
+  minH,
+  preferCell = null,
+  cols = COLS,
+  rows = ROWS,
+) {
+  const occ = buildOcc(cards, cols, rows);
+  const pw = Math.min(cols, Math.max(minW, prefW));
+  const ph = Math.min(rows, Math.max(minH, prefH));
+  const attempts = [[pw, ph]];
+  if (minW !== pw || minH !== ph) attempts.push([minW, minH]);
 
   if (preferCell) {
     for (const [w, h] of attempts) {
-      const cx = Math.max(0, Math.min(COLS - w, preferCell.x));
-      const cy = Math.max(0, Math.min(ROWS - h, preferCell.y));
-      if (fitsOcc(occ, cx, cy, w, h)) return { x: cx, y: cy, w, h };
+      const cx = Math.max(0, Math.min(cols - w, preferCell.x));
+      const cy = Math.max(0, Math.min(rows - h, preferCell.y));
+      if (fitsOcc(occ, cx, cy, w, h, cols, rows)) return { x: cx, y: cy, w, h };
     }
   }
   for (const [w, h] of attempts) {
-    for (let y = 0; y <= ROWS - h; y++) {
-      for (let x = 0; x <= COLS - w; x++) {
-        if (fitsOcc(occ, x, y, w, h)) return { x, y, w, h };
+    for (let y = 0; y <= rows - h; y++) {
+      for (let x = 0; x <= cols - w; x++) {
+        if (fitsOcc(occ, x, y, w, h, cols, rows)) return { x, y, w, h };
       }
     }
   }
   return null;
 }
 
-function applyDragSnap(cards, cardId, snap) {
+function rescalePageCards(page, nextCols, nextRows) {
+  const oldCols = pageCols(page);
+  const oldRows = pageRows(page);
+  if (oldCols === nextCols && oldRows === nextRows) return true;
+  const srcCards = [...(page.cards || [])].sort((a, b) => a.y - b.y || a.x - b.x);
+  const placed = [];
+
+  for (const orig of srcCards) {
+    const { minW, minH } = cardMinSize(orig.type, orig.style || "", nextCols, nextRows);
+    const scaledX = Math.round((orig.x * nextCols) / oldCols);
+    const scaledY = Math.round((orig.y * nextRows) / oldRows);
+    const scaledW = Math.max(minW, Math.min(nextCols, Math.round((orig.w * nextCols) / oldCols)));
+    const scaledH = Math.max(minH, Math.min(nextRows, Math.round((orig.h * nextRows) / oldRows)));
+    const slot = findFreeSlot(
+      placed,
+      scaledW,
+      scaledH,
+      minW,
+      minH,
+      { x: scaledX, y: scaledY },
+      nextCols,
+      nextRows,
+    );
+    if (!slot) return false;
+    placed.push({ ...orig, x: slot.x, y: slot.y, w: slot.w, h: slot.h });
+  }
+
+  page.cols = nextCols;
+  page.rows = nextRows;
+  page.cards = placed;
+  return true;
+}
+
+function applyDragSnap(page, cardId, snap) {
+  const cards = page?.cards || [];
+  const cols = pageCols(page);
+  const rows = pageRows(page);
   const card = cards.find((c) => c.id === cardId);
   if (!card || !snap) return false;
   if (snap.kind === "swap") {
@@ -170,10 +226,10 @@ function applyDragSnap(cards, cardId, snap) {
     return true;
   }
   if (snap.kind === "move") {
-    const clampedX = Math.max(0, Math.min(COLS - card.w, snap.x));
-    const clampedY = Math.max(0, Math.min(ROWS - card.h, snap.y));
-    const occ = buildOcc(cards, card.id);
-    if (fitsOcc(occ, clampedX, clampedY, card.w, card.h)) {
+    const clampedX = Math.max(0, Math.min(cols - card.w, snap.x));
+    const clampedY = Math.max(0, Math.min(rows - card.h, snap.y));
+    const occ = buildOcc(cards, cols, rows, card.id);
+    if (fitsOcc(occ, clampedX, clampedY, card.w, card.h, cols, rows)) {
       card.x = clampedX;
       card.y = clampedY;
       return true;
@@ -182,20 +238,23 @@ function applyDragSnap(cards, cardId, snap) {
   return false;
 }
 
-function tryResizeCard(cards, cardId, newW, newH) {
+function tryResizeCard(page, cardId, newW, newH) {
+  const cards = page?.cards || [];
+  const cols = pageCols(page);
+  const rows = pageRows(page);
   const card = cards.find((c) => c.id === cardId);
   if (!card) return false;
-  const { minW, minH } = cardMinSize(card.type, card.style);
-  if (newW < minW || newH < minH) return false;
-  const occ = buildOcc(cards, card.id);
+  const { minW, minH } = cardMinSize(card.type, card.style, cols, rows);
+  if (newW < minW || newH < minH || newW > cols || newH > rows) return false;
+  const occ = buildOcc(cards, cols, rows, card.id);
   const candidates = [
     [card.x, card.y],
-    [Math.max(0, COLS - newW), card.y],
-    [card.x, Math.max(0, ROWS - newH)],
-    [Math.max(0, COLS - newW), Math.max(0, ROWS - newH)],
+    [Math.max(0, cols - newW), card.y],
+    [card.x, Math.max(0, rows - newH)],
+    [Math.max(0, cols - newW), Math.max(0, rows - newH)],
   ];
   for (const [cx, cy] of candidates) {
-    if (fitsOcc(occ, cx, cy, newW, newH)) {
+    if (fitsOcc(occ, cx, cy, newW, newH, cols, rows)) {
       card.x = cx;
       card.y = cy;
       card.w = newW;
@@ -519,8 +578,12 @@ function resolveActionDisplay(id, actions, systemActions) {
 function addCardToPage(ctx, pageIdx, item, preferCell = null) {
   const { draft, pushItems, uiState, onMutate, toast } = ctx;
   const curPage = draft.pages[pageIdx];
-  const { minW, minH } = cardMinSize(item.type, item.style || "");
-  const slot = findFreeSlot(curPage.cards, item.w, item.h, minW, minH, preferCell);
+  const cols = pageCols(curPage);
+  const rows = pageRows(curPage);
+  const { minW, minH } = cardMinSize(item.type, item.style || "", cols, rows);
+  const prefW = Math.max(minW, Math.min(cols, Math.round((item.w * cols) / COLS)));
+  const prefH = Math.max(minH, Math.min(rows, Math.round((item.h * rows) / ROWS)));
+  const slot = findFreeSlot(curPage.cards, prefW, prefH, minW, minH, preferCell, cols, rows);
   if (!slot) {
     toast(t("canvas.noFreeSpace"), true);
     return;
@@ -581,6 +644,8 @@ function renderPreviewInto(root, ctx) {
       openCatalogModal({
         categories: CARD_CATALOG,
         initialCategory: uiState.catalogCat || "all",
+        pageCols: pageCols(page),
+        pageRows: pageRows(page),
         cardMinSize,
         onPick: (item, cat) => {
           uiState.catalogCat = cat;
@@ -593,7 +658,7 @@ function renderPreviewInto(root, ctx) {
       onMutate((d) => {
         const p = d.pages[pageIdx];
         if (!p) return;
-        const ok = applyDragSnap(p.cards, cardId, snap);
+        const ok = applyDragSnap(p, cardId, snap);
         if (!ok) toast(t("home.moveNoSpace"), true);
       });
     },
@@ -602,7 +667,7 @@ function renderPreviewInto(root, ctx) {
       onMutate((d) => {
         const p = d.pages[pageIdx];
         if (!p) return;
-        if (!tryResizeCard(p.cards, cardId, nextW, nextH)) {
+        if (!tryResizeCard(p, cardId, nextW, nextH)) {
           toast(t("home.spanNoSpace"), true);
         }
       });
@@ -647,7 +712,7 @@ export function renderCanvas(root, ctx) {
       (p, i) => `
       <div class="rail-page-item ${i === pageIdx ? "active" : ""}" draggable="true" data-rail-page="${i}">
         <div class="rail-thumb-wrap" data-select-page="${i}">
-          ${renderMiniWireframe(p.cards)}
+          ${renderMiniWireframe(p.cards, pageCols(p), pageRows(p))}
           <div class="rail-page-meta">
             <span class="rail-page-num mono">${i + 1}</span>
             <span class="rail-page-name">${esc(p.title || p.id)}</span>
@@ -658,6 +723,11 @@ export function renderCanvas(root, ctx) {
     )
     .join("");
 
+  const curCols = pageCols(page);
+  const curRows = pageRows(page);
+  const allBorderless =
+    (page.cards || []).length > 0 && (page.cards || []).every((c) => Boolean(c.borderless));
+
   const deviceBtnsHTML = DEVICE_MODES.map(
     (m) =>
       `<button type="button" class="seg-btn ${deviceMode === m ? "active" : ""}" data-dev-mode="${m}">${esc(t(`canvas.device.${m}`))}</button>`,
@@ -665,6 +735,7 @@ export function renderCanvas(root, ctx) {
 
   const inspectorHTML = buildInspectorHTML({
     card: selectedCard,
+    page,
     draft,
     snap,
     sysPresets,
@@ -699,6 +770,8 @@ export function renderCanvas(root, ctx) {
           <div class="btn-group">
             <div class="seg-control">${deviceBtnsHTML}</div>
             <button type="button" class="btn small primary" id="cv-open-catalog">+ ${esc(t("home.addCard"))}</button>
+            <button type="button" class="btn small mono" id="cv-open-grid" title="${esc(t("canvas.pageGrid"))}">⊞ ${curCols}×${curRows}</button>
+            <button type="button" class="btn small" id="cv-toggle-page-borderless" ${(page.cards || []).length === 0 ? "disabled" : ""}>${esc(allBorderless ? t("canvas.pageBorderlessOff") : t("canvas.pageBorderlessOn"))}</button>
             <button type="button" class="btn small" id="cv-open-thresholds" title="${esc(t("monitor.thresholds"))}">⚙ ${esc(t("monitor.thresholds"))}</button>
           </div>
           <div class="btn-group">
@@ -725,7 +798,7 @@ export function renderCanvas(root, ctx) {
   bindCanvasEvents(root, ctx, pageIdx, selectedCard);
 }
 
-function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview }) {
+function buildInspectorHTML({ card, page, draft, snap, sysPresets, pushItems, preview }) {
   if (!card) {
     return `
       <div class="card-head" style="margin-bottom:0">
@@ -734,7 +807,9 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
       <div class="hint">${esc(t("canvas.noCardSelected"))}</div>`;
   }
 
-  const { minW, minH } = cardMinSize(card.type, card.style || "");
+  const pCols = pageCols(page);
+  const pRows = pageRows(page);
+  const { minW, minH } = cardMinSize(card.type, card.style || "", pCols, pRows);
   const accentsHTML = `
     <div>
       <div class="kpi-label" style="margin-bottom:6px">${esc(t("monitor.color"))}</div>
@@ -758,10 +833,6 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
       <label class="switch-inline" style="justify-content:space-between">
         <span>${esc(t("home.showSeconds"))}</span>
         <input type="checkbox" id="cv-clock-sec" ${card.show_seconds ? "checked" : ""} />
-      </label>
-      <label class="switch-inline" style="justify-content:space-between">
-        <span>${esc(t("home.borderless"))}</span>
-        <input type="checkbox" id="cv-clock-borderless" ${card.borderless ? "checked" : ""} />
       </label>
       <label class="switch-inline" style="justify-content:space-between">
         <span>${esc(t("home.showWeather"))}</span>
@@ -871,7 +942,11 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
   } else if (card.type === "action_grid") {
     const curIds = card.action_ids || [];
     const density = card.density || "auto";
-    const cap = actionGridCapacity(card.w, card.h, density);
+    const w12 = Math.max(1, Math.min(12, Math.round((card.w * 12) / pCols)));
+    const h4 = Math.max(1, Math.min(4, Math.round((card.h * 4) / pRows)));
+    const gridCols = Number(card.grid_cols) || 0;
+    const gridRows = Number(card.grid_rows) || 0;
+    const cap = actionGridCapacity(w12, h4, density, gridCols, gridRows);
     const overflowCount = Math.max(0, curIds.length - cap.capacity);
 
     const boundListHTML =
@@ -890,13 +965,26 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
                 <div class="bound-act-row ${idx >= cap.capacity ? "overflow" : ""}" draggable="true" data-bound-idx="${idx}">
                   <div class="row-main" style="gap:7px">
                     <span class="bound-grip" aria-hidden="true">⋮⋮</span>
-                    <div class="app-thumb" style="width:22px;height:22px;border-radius:5px;background:#1e3a5f">${ico}</div>
+                    <div class="app-thumb ${isSys || !info.icon ? "sys" : ""}" style="width:22px;height:22px;border-radius:5px">${ico}</div>
                     <span class="bound-act-lbl">${esc(info.label)}</span>
                   </div>
                   <button type="button" class="bound-del-btn" data-remove-act="${idx}" title="Remove">×</button>
                 </div>`;
             })
             .join("");
+
+    const colOpts = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+      .map(
+        (n) =>
+          `<option value="${n}" ${gridCols === n ? "selected" : ""}>${n === 0 ? esc(t("canvas.actionGridAuto")) : n}</option>`,
+      )
+      .join("");
+    const rowOpts = [0, 1, 2, 3, 4, 5, 6]
+      .map(
+        (n) =>
+          `<option value="${n}" ${gridRows === n ? "selected" : ""}>${n === 0 ? esc(t("canvas.actionGridAuto")) : n}</option>`,
+      )
+      .join("");
 
     body = `
       <div class="row-between">
@@ -909,6 +997,16 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
             )
             .join("")}
         </div>
+      </div>
+      <div class="grid-2">
+        <label class="field">
+          <span>${esc(t("canvas.actionGridCols"))}</span>
+          <select id="cv-ag-cols">${colOpts}</select>
+        </label>
+        <label class="field">
+          <span>${esc(t("canvas.actionGridRows"))}</span>
+          <select id="cv-ag-rows">${rowOpts}</select>
+        </label>
       </div>
       <div class="row-between">
         <span class="badge ${overflowCount > 0 ? "warn" : "ok"} mono">${curIds.length} / ${cap.capacity} (${cap.cols}×${cap.rows})</span>
@@ -1179,12 +1277,16 @@ function buildInspectorHTML({ card, draft, snap, sysPresets, pushItems, preview 
       <div class="btn-group">
         <button type="button" class="btn small" id="cv-w-dec" ${card.w <= minW ? "disabled" : ""}>W−</button>
         <span class="mono" style="font-size:12px">${card.w}</span>
-        <button type="button" class="btn small" id="cv-w-inc" ${card.w >= COLS ? "disabled" : ""}>W+</button>
+        <button type="button" class="btn small" id="cv-w-inc" ${card.w >= pCols ? "disabled" : ""}>W+</button>
         <button type="button" class="btn small" id="cv-h-dec" ${card.h <= minH ? "disabled" : ""}>H−</button>
         <span class="mono" style="font-size:12px">${card.h}</span>
-        <button type="button" class="btn small" id="cv-h-inc" ${card.h >= ROWS ? "disabled" : ""}>H+</button>
+        <button type="button" class="btn small" id="cv-h-inc" ${card.h >= pRows ? "disabled" : ""}>H+</button>
       </div>
     </div>
+    <label class="switch-inline" style="justify-content:space-between">
+      <span>${esc(t("canvas.borderless"))}</span>
+      <input type="checkbox" id="cv-borderless" ${card.borderless ? "checked" : ""} />
+    </label>
     ${body}`;
 }
 
@@ -1327,14 +1429,46 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
   });
 
   root.querySelector("#cv-open-catalog")?.addEventListener("click", () => {
+    const p = draft.pages[pageIdx];
     openCatalogModal({
       categories: CARD_CATALOG,
       initialCategory: uiState.catalogCat || "all",
+      pageCols: pageCols(p),
+      pageRows: pageRows(p),
       cardMinSize,
       onPick: (item, cat) => {
         uiState.catalogCat = cat;
         addCardToPage(ctx, pageIdx, item, null);
       },
+    });
+  });
+
+  root.querySelector("#cv-open-grid")?.addEventListener("click", () => {
+    const p = draft.pages[pageIdx];
+    if (!p) return;
+    openPageGridModal({
+      cols: pageCols(p),
+      rows: pageRows(p),
+      onApply: (nextCols, nextRows) => {
+        let ok = true;
+        onMutate((d) => {
+          const target = d.pages[pageIdx];
+          if (!target) return;
+          ok = rescalePageCards(target, nextCols, nextRows);
+        });
+        if (!ok) toast(t("canvas.pageGridOverflow"), true);
+      },
+    });
+  });
+
+  root.querySelector("#cv-toggle-page-borderless")?.addEventListener("click", () => {
+    onMutate((d) => {
+      const target = d.pages[pageIdx];
+      if (!target || !Array.isArray(target.cards) || target.cards.length === 0) return;
+      const nextVal = !target.cards.every((c) => Boolean(c.borderless));
+      for (const c of target.cards) {
+        c.borderless = nextVal;
+      }
     });
   });
 
@@ -1372,7 +1506,7 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
       const p = d.pages[pageIdx];
       const c = p.cards.find((x) => x.id === selectedCard.id);
       if (!c) return;
-      if (!tryResizeCard(p.cards, c.id, c.w + dw, c.h + dh)) {
+      if (!tryResizeCard(p, c.id, c.w + dw, c.h + dh)) {
         toast(t("home.spanNoSpace"), true);
       }
     });
@@ -1381,6 +1515,12 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
   root.querySelector("#cv-w-inc")?.addEventListener("click", () => stepSize(1, 0));
   root.querySelector("#cv-h-dec")?.addEventListener("click", () => stepSize(0, -1));
   root.querySelector("#cv-h-inc")?.addEventListener("click", () => stepSize(0, 1));
+
+  root.querySelector("#cv-borderless")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      c.borderless = e.target.checked;
+    });
+  });
 
   root.querySelector("#cv-title")?.addEventListener("change", (e) => {
     updateCard((c) => {
@@ -1398,11 +1538,6 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
   root.querySelector("#cv-clock-sec")?.addEventListener("change", (e) => {
     updateCard((c) => {
       c.show_seconds = e.target.checked;
-    });
-  });
-  root.querySelector("#cv-clock-borderless")?.addEventListener("change", (e) => {
-    updateCard((c) => {
-      c.borderless = e.target.checked;
     });
   });
   root.querySelector("#cv-clock-weather")?.addEventListener("change", (e) => {
@@ -1488,6 +1623,20 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
       });
     });
   });
+  root.querySelector("#cv-ag-cols")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      const v = Number(e.target.value) || 0;
+      if (v > 0) c.grid_cols = Math.min(8, v);
+      else delete c.grid_cols;
+    });
+  });
+  root.querySelector("#cv-ag-rows")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      const v = Number(e.target.value) || 0;
+      if (v > 0) c.grid_rows = Math.min(6, v);
+      else delete c.grid_rows;
+    });
+  });
 
   let boundDragFrom = -1;
   root.querySelectorAll("[data-bound-idx]").forEach((row) => {
@@ -1530,7 +1679,15 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
       const p = d.pages[pageIdx];
       const c = p.cards.find((x) => x.id === selectedCard.id);
       if (!c) return;
-      const cap = actionGridCapacity(c.w, c.h, c.density || "auto").capacity;
+      const w12 = Math.max(1, Math.min(12, Math.round((c.w * 12) / pageCols(p))));
+      const h4 = Math.max(1, Math.min(4, Math.round((c.h * 4) / pageRows(p))));
+      const cap = actionGridCapacity(
+        w12,
+        h4,
+        c.density || "auto",
+        c.grid_cols,
+        c.grid_rows,
+      ).capacity;
       const overflow = (c.action_ids || []).slice(cap);
       if (overflow.length === 0) return;
       c.action_ids = c.action_ids.slice(0, cap);
@@ -1620,9 +1777,18 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
 
   root.querySelector("#cv-open-action-modal")?.addEventListener("click", () => {
     const isSingle = selectedCard.type === "action_tile";
+    const curP = draft.pages[pageIdx];
+    const w12 = Math.max(1, Math.min(12, Math.round((selectedCard.w * 12) / pageCols(curP))));
+    const h4 = Math.max(1, Math.min(4, Math.round((selectedCard.h * 4) / pageRows(curP))));
     const cap = isSingle
       ? 1
-      : actionGridCapacity(selectedCard.w, selectedCard.h, selectedCard.density || "auto").capacity;
+      : actionGridCapacity(
+          w12,
+          h4,
+          selectedCard.density || "auto",
+          selectedCard.grid_cols,
+          selectedCard.grid_rows,
+        ).capacity;
     openActionPickerModal({
       mode: isSingle ? "single" : "multi",
       selectedIds: isSingle
@@ -1676,9 +1842,9 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
       const meta = getMetricMeta(btn.dataset.cvMetric);
       updateCard((c, p) => {
         const nextStyle = meta.defaultStyle;
-        const { minW, minH } = cardMinSize("metric", nextStyle);
+        const { minW, minH } = cardMinSize("metric", nextStyle, pageCols(p), pageRows(p));
         if (c.w < minW || c.h < minH) {
-          if (!tryResizeCard(p.cards, c.id, Math.max(c.w, minW), Math.max(c.h, minH))) {
+          if (!tryResizeCard(p, c.id, Math.max(c.w, minW), Math.max(c.h, minH))) {
             toast(t("home.spanNoSpace"), true);
             return;
           }
@@ -1696,9 +1862,9 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     btn.addEventListener("click", () => {
       const nextStyle = btn.dataset.cvStyle;
       updateCard((c, p) => {
-        const { minW, minH } = cardMinSize("metric", nextStyle);
+        const { minW, minH } = cardMinSize("metric", nextStyle, pageCols(p), pageRows(p));
         if (c.w < minW || c.h < minH) {
-          if (!tryResizeCard(p.cards, c.id, Math.max(c.w, minW), Math.max(c.h, minH))) {
+          if (!tryResizeCard(p, c.id, Math.max(c.w, minW), Math.max(c.h, minH))) {
             toast(t("home.spanNoSpace"), true);
             return;
           }
