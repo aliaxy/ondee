@@ -223,6 +223,8 @@ class SparklineCardView(
 ) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val subView: TextView
+    private val headerMetaView: TextView
+    private var lastMetaPillColor: Int = 0
     private val singleRow: LinearLayout
     private val valueView: TextView
     private val unitView: TextView
@@ -268,13 +270,29 @@ class SparklineCardView(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
-        header.addView(
-            labelView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
-        )
+        headerMetaView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.BADGE_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8.5f else 9.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                val bh = OndeeTheme.dp(context, if (dense) 5f else 7f)
+                val bv = OndeeTheme.dp(context, 1.5f)
+                setPadding(bh, bv, bh, bv)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                visibility = GONE
+            }
+        header.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         header.addView(
             subView,
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = OndeeTheme.dp(context, 5f)
+            },
+        )
+        header.addView(
+            headerMetaView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 leftMargin = OndeeTheme.dp(context, 5f)
             },
         )
@@ -319,14 +337,11 @@ class SparklineCardView(
             }
         badgeView =
             TextView(context).apply {
-                setTextColor(OndeeTheme.BADGE_TEXT)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8.5f else 10f)
+                setTextColor(OndeeTheme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 11f else 14f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
-                background = OndeeTheme.pillBadgeDrawable(context)
-                val bh = OndeeTheme.dp(context, if (dense) 3.5f else 6f)
-                val bv = OndeeTheme.dp(context, 1.5f)
-                setPadding(bh, bv, bh, bv)
+                includeFontPadding = false
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 visibility = GONE
@@ -334,7 +349,7 @@ class SparklineCardView(
         sideSubView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8.5f else 10f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8.5f else 10.5f)
                 fontFeatureSettings = "tnum"
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -438,6 +453,7 @@ class SparklineCardView(
 
     private fun bindDual(widget: Widget) {
         singleRow.visibility = GONE
+        headerMetaView.visibility = GONE
         subView.setTextColor(OndeeTheme.TEXT_SECONDARY)
         subView.visibility = if (widget.sub.isEmpty()) GONE else VISIBLE
         if (subView.text.toString() != widget.sub) subView.text = widget.sub
@@ -467,19 +483,30 @@ class SparklineCardView(
         pairRow.visibility = GONE
         singleRow.visibility = VISIBLE
 
-        val headerRight = if (widget.meta.isNotEmpty()) widget.meta else widget.sub
-        subView.setTextColor(
-            if (widget.meta.isNotEmpty()) OndeeTheme.TEXT_DIM else OndeeTheme.TEXT_SECONDARY
-        )
-        subView.visibility = if (headerRight.isEmpty()) GONE else VISIBLE
-        if (subView.text.toString() != headerRight) subView.text = headerRight
+        val lineColor = OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
+        if (widget.meta.isNotEmpty()) {
+            subView.visibility = GONE
+            headerMetaView.visibility = VISIBLE
+            if (headerMetaView.text.toString() != widget.meta) headerMetaView.text = widget.meta
+            if (lastMetaPillColor != lineColor) {
+                lastMetaPillColor = lineColor
+                headerMetaView.background = OndeeTheme.tintedPillDrawable(context, lineColor)
+                headerMetaView.setTextColor(lineColor)
+            }
+        } else {
+            headerMetaView.visibility = GONE
+            val fallbackSub = if (widget.badge.isEmpty()) widget.sub else ""
+            subView.setTextColor(OndeeTheme.TEXT_SECONDARY)
+            subView.visibility = if (fallbackSub.isEmpty()) GONE else VISIBLE
+            if (subView.text.toString() != fallbackSub) subView.text = fallbackSub
+        }
 
         if (valueView.text.toString() != widget.value) valueView.text = widget.value
         if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
-        unitView.visibility = if (widget.unit.isEmpty()) GONE else VISIBLE
+        unitView.visibility = if (widget.unit.isEmpty() || !widget.available) GONE else VISIBLE
 
         val showBadge = widget.badge.isNotEmpty()
-        val showSideSub = widget.meta.isNotEmpty() && widget.sub.isNotEmpty()
+        val showSideSub = widget.sub.isNotEmpty() && (widget.meta.isNotEmpty() || showBadge)
         sideStack.visibility = if (showBadge || showSideSub) VISIBLE else GONE
         badgeView.visibility = if (showBadge) VISIBLE else GONE
         if (showBadge && badgeView.text.toString() != widget.badge) badgeView.text = widget.badge
@@ -496,8 +523,6 @@ class SparklineCardView(
         if (valueView.currentTextColor != valueColor) {
             valueView.setTextColor(valueColor)
         }
-        unitView.visibility = if (widget.unit.isEmpty() || !widget.available) GONE else VISIBLE
-        val lineColor = OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
         val lineColorB = OndeeTheme.parseColorOrDefault(widget.colorB, OndeeTheme.SEMANTIC_NET_DOWN)
         sparklineView.setData(
             seriesA = widget.series,
@@ -609,6 +634,7 @@ class RingCardView(
 ) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val metaView: TextView
+    private var lastMetaPillColor: Int = 0
     private val gaugeView: RingGaugeView
     private val valueView: TextView
     private val unitView: TextView
@@ -637,20 +663,21 @@ class RingCardView(
             }
         metaView =
             TextView(context).apply {
-                setTextColor(OndeeTheme.TEXT_DIM)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8.5f else 9.5f)
-                gravity = Gravity.END
+                setTextColor(OndeeTheme.BADGE_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8f else 9f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                val bh = OndeeTheme.dp(context, if (dense) 4.5f else 6f)
+                val bv = OndeeTheme.dp(context, 1.5f)
+                setPadding(bh, bv, bh, bv)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 visibility = GONE
             }
-        header.addView(
-            labelView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
-        )
+        header.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         header.addView(
             metaView,
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 leftMargin = OndeeTheme.dp(context, 4f)
             },
         )
@@ -725,9 +752,15 @@ class RingCardView(
 
     override fun bind(widget: Widget) {
         if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        val pillAccent = OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
         metaView.visibility = if (widget.meta.isEmpty()) GONE else VISIBLE
-        if (widget.meta.isNotEmpty() && metaView.text.toString() != widget.meta) {
-            metaView.text = widget.meta
+        if (widget.meta.isNotEmpty()) {
+            if (metaView.text.toString() != widget.meta) metaView.text = widget.meta
+            if (lastMetaPillColor != pillAccent) {
+                lastMetaPillColor = pillAccent
+                metaView.background = OndeeTheme.tintedPillDrawable(context, pillAccent)
+                metaView.setTextColor(pillAccent)
+            }
         }
         if (valueView.text.toString() != widget.value) valueView.text = widget.value
         if (unitView.text.toString() != widget.unit) unitView.text = widget.unit

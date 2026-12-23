@@ -221,6 +221,9 @@ object ProtocolCodec {
             }
             .toString()
 
+    fun encodeNoteToggle(cardId: String, lineIndex: Int): String =
+        JSONObject().put("card_id", cardId).put("line_index", lineIndex).toString()
+
     private fun decodeWidgets(arr: JSONArray?): List<Widget> {
         if (arr == null || arr.length() == 0) return emptyList()
         val widgets = ArrayList<Widget>(arr.length())
@@ -288,9 +291,11 @@ object ProtocolCodec {
             items = decodeActions(obj.optJSONArray("items")),
             density = obj.optString("density").trim().lowercase(),
             stats = decodeStatTiles(obj.optJSONArray("stats")),
+            kvItems = decodeKVItems(obj.optJSONArray("kv_items")),
             bars = decodeCapacityBars(obj.optJSONArray("bars")),
             weather = decodeWeatherInfo(obj.optJSONObject("weather")),
-            media = decodeMediaInfo(obj.optJSONObject("media")),
+            weatherMode = obj.optString("weather_mode").trim().lowercase(),
+            media = decodeMediaInfoExt(obj.optJSONObject("media")),
             pomodoro = decodePomodoroInfo(obj.optJSONObject("pomodoro")),
             photo = decodePhotoInfo(obj.optJSONObject("photo")),
             notifications = decodeNotifications(obj.optJSONArray("notifications")),
@@ -298,6 +303,7 @@ object ProtocolCodec {
             series = decodeIntSeries(obj.optJSONArray("series")),
             seriesB = decodeIntSeries(obj.optJSONArray("series_b")),
             showSeconds = obj.optBoolean("show_seconds", false),
+            showHostBar = obj.optBoolean("show_host_bar", false),
             muted = obj.optBoolean("muted", false),
             available =
                 if (obj.has("available") && !obj.isNull("available")) {
@@ -321,6 +327,7 @@ object ProtocolCodec {
             out.add(
                 CapacityBar(
                     label = lbl,
+                    tag = item.optString("tag").trim(),
                     value = v,
                     progress = if (prog.isFinite()) prog.toFloat().coerceIn(0f, 1f) else 0f,
                     level = MetricLevel.fromWire(item.optString("level")),
@@ -339,6 +346,10 @@ object ProtocolCodec {
         val hi = obj.optDouble("hi", temp).let { if (it.isFinite()) it else temp }
         val lo = obj.optDouble("lo", temp).let { if (it.isFinite()) it else temp }
         val feels = obj.optDouble("feels_like", temp).let { if (it.isFinite()) it else temp }
+        val wind = obj.optDouble("wind_speed", 0.0).let { if (it.isFinite()) it else 0.0 }
+        val uv = obj.optDouble("uv_index", 0.0).let { if (it.isFinite()) it else 0.0 }
+        val pm25 = obj.optDouble("pm25", 0.0).let { if (it.isFinite()) it else 0.0 }
+        val pm10 = obj.optDouble("pm10", 0.0).let { if (it.isFinite()) it else 0.0 }
         return WeatherInfo(
             temp = temp,
             unit = obj.optString("unit").trim().lowercase().ifEmpty { "c" },
@@ -350,6 +361,17 @@ object ProtocolCodec {
             feelsLike = feels,
             city = obj.optString("city").trim(),
             fetchedAt = obj.optLong("fetched_at", 0L),
+            humidity = obj.optInt("humidity", 0).coerceIn(0, 100),
+            windSpeed = wind.coerceAtLeast(0.0),
+            uvIndex = uv.coerceAtLeast(0.0),
+            sunrise = obj.optString("sunrise").trim(),
+            sunset = obj.optString("sunset").trim(),
+            aqi = obj.optInt("aqi", 0).coerceAtLeast(0),
+            aqiLabel = obj.optString("aqi_label").trim(),
+            pm25 = pm25.coerceAtLeast(0.0),
+            pm10 = pm10.coerceAtLeast(0.0),
+            hourly = decodeWeatherHours(obj.optJSONArray("hourly")),
+            daily = decodeWeatherDays(obj.optJSONArray("daily")),
         )
     }
 
@@ -381,10 +403,19 @@ object ProtocolCodec {
             val lbl = item.optString("label").trim()
             val v = item.optString("value").trim()
             if (lbl.isEmpty() || v.isEmpty()) continue
+            val prog: Float? =
+                if (item.has("progress") && !item.isNull("progress")) {
+                    val d = item.optDouble("progress", Double.NaN)
+                    if (d.isFinite()) d.toFloat().coerceIn(0f, 1f) else null
+                } else {
+                    null
+                }
             out.add(
                 StatTile(
                     label = lbl,
                     value = v,
+                    sub = item.optString("sub").trim(),
+                    progress = prog,
                     level = MetricLevel.fromWire(item.optString("level")),
                     color = item.optString("color").trim(),
                 )
@@ -421,18 +452,6 @@ object ProtocolCodec {
             )
         }
         return out
-    }
-
-    private fun decodeMediaInfo(obj: JSONObject?): MediaInfo? {
-        if (obj == null) return null
-        return MediaInfo(
-            playing = obj.optBoolean("playing", false),
-            positionMs = obj.optLong("position_ms", 0L).coerceAtLeast(0L),
-            durationMs = obj.optLong("duration_ms", 0L).coerceAtLeast(0L),
-            updatedAtMs = obj.optLong("updated_at_ms", 0L).coerceAtLeast(0L),
-            art = obj.optString("art").trim(),
-            canControl = obj.optBoolean("can_control", true),
-        )
     }
 
     private fun decodePomodoroInfo(obj: JSONObject?): PomodoroInfo? {

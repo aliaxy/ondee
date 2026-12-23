@@ -265,9 +265,18 @@ class MetricCardView(
     override fun bind(widget: Widget) {
         if (labelView.text.toString() != widget.label) labelView.text = widget.label
         val headerRight = if (widget.meta.isNotEmpty()) widget.meta else widget.sub
-        subView.setTextColor(
-            if (widget.meta.isNotEmpty()) OndeeTheme.TEXT_DIM else OndeeTheme.TEXT_SECONDARY
-        )
+        if (widget.meta.isNotEmpty()) {
+            val accent = OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.ACCENT_SKY)
+            subView.background = OndeeTheme.tintedPillDrawable(context, accent)
+            subView.setTextColor(accent)
+            val ph = OndeeTheme.dp(context, 5.5f)
+            val pv = OndeeTheme.dp(context, 1.5f)
+            subView.setPadding(ph, pv, ph, pv)
+        } else {
+            subView.background = null
+            subView.setTextColor(OndeeTheme.TEXT_SECONDARY)
+            subView.setPadding(0, 0, 0, 0)
+        }
         if (subView.text.toString() != headerRight) subView.text = headerRight
         if (valueView.text.toString() != widget.value) valueView.text = widget.value
         if (unitView.text.toString() != widget.unit) unitView.text = widget.unit
@@ -319,12 +328,14 @@ class StorageRamCardView(
     private data class BarRow(
         val container: LinearLayout,
         val label: TextView,
+        val tag: TextView,
         val value: TextView,
         val bar: MetricProgressBar,
     )
 
     private val labelView: TextView
     private val metaView: TextView
+    private var lastMetaPillColor: Int = 0
     private val memRows = ArrayList<BarRow>(2)
     private val diskRowContainer: LinearLayout
     private val diskCols = ArrayList<BarRow>(3)
@@ -354,29 +365,27 @@ class StorageRamCardView(
             }
         metaView =
             TextView(context).apply {
-                setTextColor(OndeeTheme.TEXT_DIM)
-                setTextSize(
-                    TypedValue.COMPLEX_UNIT_SP,
-                    if (dense) 9.5f else if (compact) 10.5f else 12f,
-                )
+                setTextColor(OndeeTheme.SEMANTIC_RAM)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 8.5f else 9.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
-                gravity = Gravity.END
+                val bh = OndeeTheme.dp(context, if (dense) 5f else 7f)
+                val bv = OndeeTheme.dp(context, 1.5f)
+                setPadding(bh, bv, bh, bv)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                visibility = GONE
             }
-        header.addView(
-            labelView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
-        )
+        header.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         header.addView(
             metaView,
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 leftMargin = OndeeTheme.dp(context, 6f)
             },
         )
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        val memWrap =
+        val bodyWrap =
             LinearLayout(context).apply {
                 orientation = VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -385,19 +394,13 @@ class StorageRamCardView(
             val row = buildBarRow(context, compact, dense, barHeightDp = if (dense) 4.5f else 5.5f)
             row.container.visibility = GONE
             memRows.add(row)
-            memWrap.addView(
+            bodyWrap.addView(
                 row.container,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    if (i > 0) topMargin = OndeeTheme.dp(context, if (dense) 4f else 6f)
+                    if (i > 0) topMargin = OndeeTheme.dp(context, if (dense) 5f else 8f)
                 },
             )
         }
-        addView(
-            memWrap,
-            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = OndeeTheme.dp(context, if (dense) 3f else 4f)
-            },
-        )
 
         diskRowContainer =
             LinearLayout(context).apply {
@@ -424,10 +427,16 @@ class StorageRamCardView(
                 },
             )
         }
-        addView(
+        bodyWrap.addView(
             diskRowContainer,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(context, if (dense) 3.5f else 5f)
+                topMargin = OndeeTheme.dp(context, if (dense) 5f else 8f)
+            },
+        )
+        addView(
+            bodyWrap,
+            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = OndeeTheme.dp(context, if (dense) 2f else 4f)
             },
         )
     }
@@ -460,6 +469,26 @@ class StorageRamCardView(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
+        val tag =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dense) 7.5f else 8.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                background =
+                    OndeeTheme.roundedCardDrawable(
+                        context,
+                        fillColor = OndeeTheme.BADGE_FILL,
+                        strokeColor = OndeeTheme.BORDER,
+                        radiusDp = 5f,
+                        strokeWidthDp = 0.6f,
+                    )
+                val th = OndeeTheme.dp(context, 4.5f)
+                val tv = OndeeTheme.dp(context, 1f)
+                setPadding(th, tv, th, tv)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                visibility = GONE
+            }
         val value =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
@@ -469,10 +498,16 @@ class StorageRamCardView(
                 gravity = Gravity.END
                 maxLines = 1
             }
-        top.addView(lbl, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(lbl, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        top.addView(
+            tag,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = OndeeTheme.dp(context, 4f)
+            },
+        )
         top.addView(
             value,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                 leftMargin = OndeeTheme.dp(context, if (dense && diskCol) 2f else 4f)
             },
         )
@@ -481,17 +516,23 @@ class StorageRamCardView(
         box.addView(
             bar,
             LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, barHeightDp)).apply {
-                topMargin = OndeeTheme.dp(context, 2.5f)
+                topMargin = OndeeTheme.dp(context, 3f)
             },
         )
-        return BarRow(box, lbl, value, bar)
+        return BarRow(box, lbl, tag, value, bar)
     }
 
     override fun bind(widget: Widget) {
         if (labelView.text.toString() != widget.label) labelView.text = widget.label
+        val pillAccent = OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.SEMANTIC_RAM)
         metaView.visibility = if (widget.meta.isEmpty()) GONE else VISIBLE
-        if (widget.meta.isNotEmpty() && metaView.text.toString() != widget.meta) {
-            metaView.text = widget.meta
+        if (widget.meta.isNotEmpty()) {
+            if (metaView.text.toString() != widget.meta) metaView.text = widget.meta
+            if (lastMetaPillColor != pillAccent) {
+                lastMetaPillColor = pillAccent
+                metaView.background = OndeeTheme.tintedPillDrawable(context, pillAccent)
+                metaView.setTextColor(pillAccent)
+            }
         }
 
         val memBars = widget.bars.filter { it.group != "disk" }
@@ -511,6 +552,10 @@ class StorageRamCardView(
             }
             row.container.visibility = VISIBLE
             if (row.label.text.toString() != data.label) row.label.text = data.label
+            row.tag.visibility = if (data.tag.isEmpty()) GONE else VISIBLE
+            if (data.tag.isNotEmpty() && row.tag.text.toString() != data.tag) {
+                row.tag.text = data.tag
+            }
             if (row.value.text.toString() != data.value) row.value.text = data.value
             val valColor =
                 when (data.level) {

@@ -124,7 +124,15 @@ data class VolumeControlResponse(
 data class StatTile(
     val label: String,
     val value: String,
+    val sub: String = "",
+    val progress: Float? = null,
     val level: MetricLevel = MetricLevel.OK,
+    val color: String = "",
+)
+
+data class KVItem(
+    val key: String,
+    val value: String,
     val color: String = "",
 )
 
@@ -148,11 +156,27 @@ data class LauncherGrid(
 
 data class CapacityBar(
     val label: String,
+    val tag: String = "",
     val value: String,
     val progress: Float,
     val level: MetricLevel = MetricLevel.OK,
     val color: String = "",
     val group: String = "mem",
+)
+
+data class WeatherHour(
+    val time: String,
+    val temp: Double,
+    val icon: String = "cloud",
+    val pop: Int = 0,
+)
+
+data class WeatherDay(
+    val date: String,
+    val hi: Double,
+    val lo: Double,
+    val icon: String = "cloud",
+    val pop: Int = 0,
 )
 
 data class WeatherInfo(
@@ -166,6 +190,17 @@ data class WeatherInfo(
     val feelsLike: Double = temp,
     val city: String = "",
     val fetchedAt: Long = 0L,
+    val humidity: Int = 0,
+    val windSpeed: Double = 0.0,
+    val uvIndex: Double = 0.0,
+    val sunrise: String = "",
+    val sunset: String = "",
+    val aqi: Int = 0,
+    val aqiLabel: String = "",
+    val pm25: Double = 0.0,
+    val pm10: Double = 0.0,
+    val hourly: List<WeatherHour> = emptyList(),
+    val daily: List<WeatherDay> = emptyList(),
 )
 
 data class MediaInfo(
@@ -247,8 +282,10 @@ data class Widget(
     val items: List<LayoutAction> = emptyList(),
     val density: String = "",
     val stats: List<StatTile> = emptyList(),
+    val kvItems: List<KVItem> = emptyList(),
     val bars: List<CapacityBar> = emptyList(),
     val weather: WeatherInfo? = null,
+    val weatherMode: String = "",
     val media: MediaInfo? = null,
     val pomodoro: PomodoroInfo? = null,
     val photo: PhotoInfo? = null,
@@ -257,6 +294,7 @@ data class Widget(
     val series: List<Int> = emptyList(),
     val seriesB: List<Int> = emptyList(),
     val showSeconds: Boolean = false,
+    val showHostBar: Boolean = false,
     val muted: Boolean = false,
     val available: Boolean = true,
 )

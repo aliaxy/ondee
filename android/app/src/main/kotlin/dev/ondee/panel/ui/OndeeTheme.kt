@@ -192,6 +192,15 @@ object OndeeTheme {
             strokeWidthDp = 0.8f,
         )
 
+    fun tintedPillDrawable(context: Context, accentColor: Int): GradientDrawable =
+        roundedCardDrawable(
+            context = context,
+            fillColor = blendColor(BADGE_FILL, accentColor, 0.14f),
+            strokeColor = blendColor(BADGE_STROKE, accentColor, 0.42f),
+            radiusDp = 999f,
+            strokeWidthDp = 0.8f,
+        )
+
     fun circleDrawable(color: Int): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.OVAL
