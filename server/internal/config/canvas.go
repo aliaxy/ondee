@@ -63,15 +63,45 @@ const (
 	ActionDensityComfortable = "comfortable"
 	ActionDensityCompact     = "compact"
 
-	PresetBlank        = "blank"
-	PresetHome         = "home"
-	PresetMonitor2x2   = "monitor_2x2"
-	PresetMonitor3x2   = "monitor_3x2"
-	PresetLauncher     = "launcher"
-	PresetMinimalClock = "minimal_clock"
+	PresetBlank          = "blank"
+	PresetHome           = "home"
+	PresetMonitor2x2     = "monitor_2x2"
+	PresetMonitor3x2     = "monitor_3x2"
+	PresetLauncher       = "launcher"
+	PresetMinimalClock   = "minimal_clock"
+	PresetFocusDesk      = "focus_desk"
+	PresetMorningBrief   = "morning_brief"
+	PresetCommandHub     = "command_hub"
+	PresetSystemOverview = "system_overview"
+	PresetGamingHUD      = "gaming_hud"
+	PresetDevOps         = "dev_ops"
+	PresetMediaDeck      = "media_deck"
+	PresetWeatherStation = "weather_station"
+	PresetPhotoFrame     = "photo_frame"
 
 	maxCanvasActionGridIDs = 24
 )
+
+// AllPresetIDs returns all 15 built-in page preset identifiers in display order.
+func AllPresetIDs() []string {
+	return []string{
+		PresetHome,
+		PresetFocusDesk,
+		PresetMorningBrief,
+		PresetCommandHub,
+		PresetMonitor2x2,
+		PresetMonitor3x2,
+		PresetSystemOverview,
+		PresetGamingHUD,
+		PresetDevOps,
+		PresetMediaDeck,
+		PresetWeatherStation,
+		PresetPhotoFrame,
+		PresetLauncher,
+		PresetMinimalClock,
+		PresetBlank,
+	}
+}
 
 // CanvasCard configures one positioned card on a 12x4 multi-page canvas.
 type CanvasCard struct {
@@ -477,7 +507,7 @@ func PagePreset(preset, id, title string, actions []Action) CanvasPage {
 			Cards: []CanvasCard{
 				{
 					ID: id + "-cpu", Type: CanvasCardMetric, X: 0, Y: 0, W: 6, H: 2,
-					Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "power"},
+					Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "power", "load"},
 				},
 				{
 					ID: id + "-gpu", Type: CanvasCardMetric, X: 6, Y: 0, W: 6, H: 2,
@@ -505,7 +535,7 @@ func PagePreset(preset, id, title string, actions []Action) CanvasPage {
 			Cards: []CanvasCard{
 				{
 					ID: id + "-cpu", Type: CanvasCardMetric, X: 0, Y: 0, W: 4, H: 2,
-					Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock"},
+					Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "load"},
 				},
 				{
 					ID: id + "-gpu", Type: CanvasCardMetric, X: 4, Y: 0, W: 4, H: 2,
@@ -570,6 +600,10 @@ func PagePreset(preset, id, title string, actions []Action) CanvasPage {
 				},
 			},
 		}
+	case PresetFocusDesk, PresetMorningBrief, PresetCommandHub,
+		PresetSystemOverview, PresetGamingHUD, PresetDevOps,
+		PresetMediaDeck, PresetWeatherStation, PresetPhotoFrame:
+		return buildV060PagePreset(preset, id, title, actions)
 	default: // PresetHome
 		if title == "" {
 			title = "Home"
@@ -621,6 +655,205 @@ func PagePreset(preset, id, title string, actions []Action) CanvasPage {
 						SystemActionIDPrefix + SystemTargetMediaPlayPause,
 					},
 				},
+			},
+		}
+	}
+}
+
+func presetQuickActionIDs(actions []Action, limit int, fallback []string) []string {
+	out := make([]string, 0, limit)
+	for i := range actions {
+		if len(out) >= limit {
+			break
+		}
+		if id := strings.TrimSpace(actions[i].ID); id != "" {
+			out = append(out, id)
+		}
+	}
+	for _, fb := range fallback {
+		if len(out) >= limit {
+			break
+		}
+		if !slices.Contains(out, fb) {
+			out = append(out, fb)
+		}
+	}
+	return out
+}
+
+func buildV060PagePreset(preset, id, title string, actions []Action) CanvasPage {
+	showArtOff := false
+	showArtOn := true
+	defaultSys := []string{
+		SystemActionIDPrefix + SystemTargetDisplayOff,
+		SystemActionIDPrefix + SystemTargetLockScreen,
+		SystemActionIDPrefix + SystemTargetScreenshot,
+	}
+	switch preset {
+	case PresetFocusDesk:
+		if title == "" {
+			title = "Focus Desk"
+		}
+		return CanvasPage{
+			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: id + "-clock", Type: CanvasCardClock, X: 0, Y: 0, W: 6, H: 1, ShowWeather: true, Borderless: true},
+				{ID: id + "-pomo", Type: CanvasCardPomodoro, X: 0, Y: 1, W: 6, H: 3, FocusMin: 25, BreakMin: 5, Borderless: true},
+				{
+					ID: id + "-note", Type: CanvasCardNote, X: 6, Y: 0, W: 6, H: 3,
+					Title: "TODAY", Body: "- [ ] Deep work block\n- [ ] Review tasks\n- [ ] Stretch & hydrate",
+					Align: NoteAlignLeft, FontSize: NoteFontMD, Borderless: true,
+				},
+				{ID: id + "-media", Type: CanvasCardMedia, X: 6, Y: 3, W: 6, H: 1, ShowArt: &showArtOff, Borderless: true},
+			},
+		}
+	case PresetMorningBrief:
+		if title == "" {
+			title = "Morning Brief"
+		}
+		return CanvasPage{
+			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: id + "-clock", Type: CanvasCardClock, X: 0, Y: 0, W: 6, H: 2, ShowWeather: true, Borderless: true},
+				{ID: id + "-forecast", Type: CanvasCardWeather, X: 0, Y: 2, W: 6, H: 1, WeatherMode: WeatherModeForecast, Borderless: true},
+				{ID: id + "-sunmoon", Type: CanvasCardWeather, X: 0, Y: 3, W: 6, H: 1, WeatherMode: WeatherModeSunMoon, Borderless: true},
+				{
+					ID: id + "-note", Type: CanvasCardNote, X: 6, Y: 0, W: 6, H: 2,
+					Title: "TODAY", Body: "- [ ] Check calendar\n- [ ] Top priority task\n- [ ] Clear inbox",
+					Align: NoteAlignLeft, FontSize: NoteFontMD, Borderless: true,
+				},
+				{ID: id + "-inbox", Type: CanvasCardNotificationCenter, X: 6, Y: 2, W: 6, H: 2, Title: "INBOX", MaxItems: 15, Borderless: true},
+			},
+		}
+	case PresetCommandHub:
+		if title == "" {
+			title = "Command Hub"
+		}
+		return CanvasPage{
+			ID: id, Title: title, Cols: 12, Rows: 6,
+			Cards: []CanvasCard{
+				{ID: id + "-clock", Type: CanvasCardClock, X: 0, Y: 0, W: 6, H: 3, ShowWeather: true, ShowHostBar: true, Borderless: true},
+				{ID: id + "-inbox", Type: CanvasCardNotificationCenter, X: 6, Y: 0, W: 6, H: 3, Title: "INBOX", MaxItems: 15, Borderless: true},
+				{ID: id + "-stats", Type: CanvasCardStatsQuad, X: 0, Y: 3, W: 12, H: 1, Metrics: []string{MetricCPU, MetricGPU, MetricRAM, MetricNet}, Borderless: true},
+				{ID: id + "-media", Type: CanvasCardMedia, X: 0, Y: 4, W: 6, H: 2, ShowArt: &showArtOn, Borderless: true},
+				{
+					ID: id + "-actions", Type: CanvasCardActionGrid, X: 6, Y: 4, W: 6, H: 2,
+					Density: ActionDensityAuto, GridCols: 3, GridRows: 1, Borderless: true,
+					ActionIDs: presetQuickActionIDs(actions, 3, defaultSys),
+				},
+			},
+		}
+	case PresetSystemOverview:
+		if title == "" {
+			title = "System Overview"
+		}
+		return CanvasPage{
+			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: id + "-stats", Type: CanvasCardStatsQuad, X: 0, Y: 0, W: 12, H: 1, Metrics: []string{MetricCPU, MetricGPU, MetricRAM, MetricNet}},
+				{
+					ID: id + "-host", Type: CanvasCardHost, X: 0, Y: 1, W: 6, H: 3,
+					HostFields: []string{"os", "cpu", "gpu", "mem", "disk", "ip", "uptime", "battery"},
+				},
+				{
+					ID: id + "-cpu", Type: CanvasCardMetric, X: 6, Y: 1, W: 6, H: 2,
+					Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "power", "load"},
+				},
+				{
+					ID: id + "-net", Type: CanvasCardMetric, X: 6, Y: 3, W: 6, H: 1,
+					Metric: MetricNet, Style: SlotStyleStatPair, Fields: []string{"ping"}, Unit: "bytes",
+				},
+			},
+		}
+	case PresetGamingHUD:
+		if title == "" {
+			title = "Gaming HUD"
+		}
+		return CanvasPage{
+			ID: id, Title: title, Cols: 12, Rows: 6,
+			Cards: []CanvasCard{
+				{
+					ID: id + "-gpu", Type: CanvasCardMetric, X: 0, Y: 0, W: 6, H: 3,
+					Metric: MetricGPU, Style: SlotStyleSparkline, Fields: []string{"temp", "vram", "power"},
+				},
+				{
+					ID: id + "-cpu", Type: CanvasCardMetric, X: 6, Y: 0, W: 6, H: 3,
+					Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "power", "load"},
+				},
+				{
+					ID: id + "-storage", Type: CanvasCardMetric, X: 0, Y: 3, W: 6, H: 3,
+					Metric: MetricStorageRAM, Style: SlotStyleStorageRAM, Fields: []string{"vram", "disks"},
+				},
+				{
+					ID: id + "-net", Type: CanvasCardMetric, X: 6, Y: 3, W: 6, H: 2,
+					Metric: MetricNet, Style: SlotStyleSparkline, Fields: []string{"ping"}, Unit: "bytes",
+				},
+				{ID: id + "-vol", Type: CanvasCardVolume, X: 6, Y: 5, W: 6, H: 1},
+			},
+		}
+	case PresetDevOps:
+		if title == "" {
+			title = "DevOps & CI"
+		}
+		return CanvasPage{
+			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: id + "-stats", Type: CanvasCardStatsQuad, X: 0, Y: 0, W: 12, H: 1, Metrics: []string{MetricCPU, MetricRAM, MetricDisk, MetricNet}},
+				{ID: id + "-alerts", Type: CanvasCardNotificationCenter, X: 0, Y: 1, W: 6, H: 3, Title: "CI / ALERTS", MaxItems: 20},
+				{
+					ID: id + "-note", Type: CanvasCardNote, X: 6, Y: 1, W: 6, H: 2,
+					Title: "CHECKLIST", Body: "- [ ] Run CI tests\n- [ ] Smoke test build\n- [ ] Release notes",
+					Align: NoteAlignLeft, FontSize: NoteFontSM,
+				},
+				{ID: id + "-push-ci", Type: CanvasCardPush, X: 6, Y: 3, W: 3, H: 1, PushID: "ci_status", Title: "CI"},
+				{ID: id + "-push-deploy", Type: CanvasCardPush, X: 9, Y: 3, W: 3, H: 1, PushID: "deploy_env", Title: "DEPLOY"},
+			},
+		}
+	case PresetMediaDeck:
+		if title == "" {
+			title = "Media Deck"
+		}
+		mediaSys := []string{
+			SystemActionIDPrefix + SystemTargetDisplayOff,
+			SystemActionIDPrefix + SystemTargetLockScreen,
+			SystemActionIDPrefix + SystemTargetMuteToggle,
+		}
+		return CanvasPage{
+			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: id + "-media", Type: CanvasCardMedia, X: 0, Y: 0, W: 6, H: 4, ShowArt: &showArtOn, Borderless: true},
+				{ID: id + "-vol", Type: CanvasCardVolume, X: 6, Y: 0, W: 6, H: 2, Borderless: true},
+				{
+					ID: id + "-actions", Type: CanvasCardActionGrid, X: 6, Y: 2, W: 6, H: 2,
+					Density: ActionDensityAuto, GridCols: 3, GridRows: 1, Borderless: true,
+					ActionIDs: presetQuickActionIDs(actions, 3, mediaSys),
+				},
+			},
+		}
+	case PresetWeatherStation:
+		if title == "" {
+			title = "Weather Station"
+		}
+		return CanvasPage{
+			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: id + "-wx-now", Type: CanvasCardWeather, X: 0, Y: 0, W: 6, H: 2, WeatherMode: WeatherModeOverview, Borderless: true},
+				{ID: id + "-wx-aqi", Type: CanvasCardWeather, X: 6, Y: 0, W: 6, H: 2, WeatherMode: WeatherModeAQI, Borderless: true},
+				{ID: id + "-wx-fc", Type: CanvasCardWeather, X: 0, Y: 2, W: 12, H: 1, WeatherMode: WeatherModeForecast, Borderless: true},
+				{ID: id + "-wx-sun", Type: CanvasCardWeather, X: 0, Y: 3, W: 6, H: 1, WeatherMode: WeatherModeSunMoon, Borderless: true},
+				{ID: id + "-clock", Type: CanvasCardClock, X: 6, Y: 3, W: 6, H: 1, ShowWeather: false, Borderless: true},
+			},
+		}
+	default: // PresetPhotoFrame
+		if title == "" {
+			title = "Photo Frame"
+		}
+		return CanvasPage{
+			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
+			Cards: []CanvasCard{
+				{ID: id + "-photo", Type: CanvasCardPhoto, X: 0, Y: 0, W: 7, H: 4, IntervalSec: 15, Fit: PhotoFitCover, Shuffle: true, Borderless: true},
+				{ID: id + "-clock", Type: CanvasCardClock, X: 7, Y: 0, W: 5, H: 2, ShowWeather: false, Borderless: true},
+				{ID: id + "-weather", Type: CanvasCardWeather, X: 7, Y: 2, W: 5, H: 2, WeatherMode: WeatherModeOverview, Borderless: true},
 			},
 		}
 	}

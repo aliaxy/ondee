@@ -553,3 +553,38 @@ func TestCanvasFlexGridBorderlessAndActionGridOverride(t *testing.T) {
 		t.Fatal("expected action_grid grid_cols=9 to fail validation")
 	}
 }
+
+func TestAllPagePresetsNormalizeAndValidate(t *testing.T) {
+	presets := AllPresetIDs()
+	if len(presets) != 15 {
+		t.Fatalf("expected 15 presets, got %d", len(presets))
+	}
+	zeroPollPresets := map[string]bool{
+		PresetBlank:          true,
+		PresetMinimalClock:   true,
+		PresetFocusDesk:      true,
+		PresetMorningBrief:   true,
+		PresetMediaDeck:      true,
+		PresetWeatherStation: true,
+		PresetPhotoFrame:     true,
+		PresetLauncher:       true,
+	}
+	sampleActions := []Action{
+		{ID: "term", Label: "Terminal", Kind: ActionKindApp, Target: "/bin/sh"},
+		{ID: "browser", Label: "Browser", Kind: ActionKindURL, Target: "https://example.com"},
+	}
+
+	for _, preset := range presets {
+		cfg := Default()
+		cfg.Actions = sampleActions
+		page := PagePreset(preset, "p-"+preset, "", sampleActions)
+		cfg.Pages = []CanvasPage{page}
+		cfg.Normalize()
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("preset %q failed validation: %v", preset, err)
+		}
+		if zeroPollPresets[preset] && cfg.Pages[0].NeedsTelemetry() {
+			t.Fatalf("preset %q must preserve 0%% hardware telemetry polling, got NeedsTelemetry=true", preset)
+		}
+	}
+}
