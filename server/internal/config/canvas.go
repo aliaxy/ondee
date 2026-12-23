@@ -682,7 +682,6 @@ func presetQuickActionIDs(actions []Action, limit int, fallback []string) []stri
 }
 
 func buildV060PagePreset(preset, id, title string, actions []Action) CanvasPage {
-	showArtOff := false
 	showArtOn := true
 	defaultSys := []string{
 		SystemActionIDPrefix + SystemTargetDisplayOff,
@@ -697,14 +696,12 @@ func buildV060PagePreset(preset, id, title string, actions []Action) CanvasPage 
 		return CanvasPage{
 			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
 			Cards: []CanvasCard{
-				{ID: id + "-clock", Type: CanvasCardClock, X: 0, Y: 0, W: 6, H: 1, ShowWeather: true, Borderless: true},
-				{ID: id + "-pomo", Type: CanvasCardPomodoro, X: 0, Y: 1, W: 6, H: 3, FocusMin: 25, BreakMin: 5, Borderless: true},
+				{ID: id + "-pomo", Type: CanvasCardPomodoro, X: 0, Y: 0, W: 6, H: 4, FocusMin: 25, BreakMin: 5, Borderless: true},
 				{
-					ID: id + "-note", Type: CanvasCardNote, X: 6, Y: 0, W: 6, H: 3,
-					Title: "TODAY", Body: "- [ ] Deep work block\n- [ ] Review tasks\n- [ ] Stretch & hydrate",
+					ID: id + "-note", Type: CanvasCardNote, X: 6, Y: 0, W: 6, H: 4,
+					Title: "TODAY", Body: "- [ ] Deep work block\n- [ ] Review key tasks\n- [ ] Stretch & hydrate",
 					Align: NoteAlignLeft, FontSize: NoteFontMD, Borderless: true,
 				},
-				{ID: id + "-media", Type: CanvasCardMedia, X: 6, Y: 3, W: 6, H: 1, ShowArt: &showArtOff, Borderless: true},
 			},
 		}
 	case PresetMorningBrief:
@@ -750,18 +747,17 @@ func buildV060PagePreset(preset, id, title string, actions []Action) CanvasPage 
 		return CanvasPage{
 			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
 			Cards: []CanvasCard{
-				{ID: id + "-stats", Type: CanvasCardStatsQuad, X: 0, Y: 0, W: 12, H: 1, Metrics: []string{MetricCPU, MetricGPU, MetricRAM, MetricNet}},
 				{
-					ID: id + "-host", Type: CanvasCardHost, X: 0, Y: 1, W: 6, H: 3,
-					HostFields: []string{"os", "cpu", "gpu", "mem", "disk", "ip", "uptime", "battery"},
+					ID: id + "-host", Type: CanvasCardHost, X: 0, Y: 0, W: 7, H: 4,
+					HostFields: []string{"os", "kernel", "cpu", "gpu", "mem", "disk", "ip", "uptime", "battery", "resolution"},
 				},
 				{
-					ID: id + "-cpu", Type: CanvasCardMetric, X: 6, Y: 1, W: 6, H: 2,
+					ID: id + "-cpu", Type: CanvasCardMetric, X: 7, Y: 0, W: 5, H: 2,
 					Metric: MetricCPU, Style: SlotStyleSparkline, Fields: []string{"temp", "clock", "power", "load"},
 				},
 				{
-					ID: id + "-net", Type: CanvasCardMetric, X: 6, Y: 3, W: 6, H: 1,
-					Metric: MetricNet, Style: SlotStyleStatPair, Fields: []string{"ping"}, Unit: "bytes",
+					ID: id + "-storage", Type: CanvasCardMetric, X: 7, Y: 2, W: 5, H: 2,
+					Metric: MetricStorageRAM, Style: SlotStyleStorageRAM, Fields: []string{"vram", "disks"},
 				},
 			},
 		}
@@ -839,9 +835,8 @@ func buildV060PagePreset(preset, id, title string, actions []Action) CanvasPage 
 			Cards: []CanvasCard{
 				{ID: id + "-wx-now", Type: CanvasCardWeather, X: 0, Y: 0, W: 6, H: 2, WeatherMode: WeatherModeOverview, Borderless: true},
 				{ID: id + "-wx-aqi", Type: CanvasCardWeather, X: 6, Y: 0, W: 6, H: 2, WeatherMode: WeatherModeAQI, Borderless: true},
-				{ID: id + "-wx-fc", Type: CanvasCardWeather, X: 0, Y: 2, W: 12, H: 1, WeatherMode: WeatherModeForecast, Borderless: true},
-				{ID: id + "-wx-sun", Type: CanvasCardWeather, X: 0, Y: 3, W: 6, H: 1, WeatherMode: WeatherModeSunMoon, Borderless: true},
-				{ID: id + "-clock", Type: CanvasCardClock, X: 6, Y: 3, W: 6, H: 1, ShowWeather: false, Borderless: true},
+				{ID: id + "-wx-fc", Type: CanvasCardWeather, X: 0, Y: 2, W: 7, H: 2, WeatherMode: WeatherModeForecast, Borderless: true},
+				{ID: id + "-wx-sun", Type: CanvasCardWeather, X: 7, Y: 2, W: 5, H: 2, WeatherMode: WeatherModeSunMoon, Borderless: true},
 			},
 		}
 	default: // PresetPhotoFrame
