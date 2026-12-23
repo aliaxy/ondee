@@ -337,10 +337,16 @@ Primary V1 targets:
         off-page, and a Notifications tab in the Web Console.
     - **Existing Card Redesign, UX Polish & Windows Bugfixes**:
       - Redesigned all core cards across Android and 1:1 Web Studio live previews: semantic tinted chip capsules &
-        2-line secondary metrics on CPU/GPU, 3-zone RAM card (90%/95% warn/crit thresholds), RAM/DISK Free & GPU-model
-        VRAM tags (removing uptime clutter), Fastfetch-style `host` card with 12 user-selectable zero-overhead fields,
-        airy left-aligned Clock + Weather hero with optional `show_host_bar` strip, rounded glass-capsule `stats_quad`
-        with bottom progress bars, and Control-Center `volume` with a custom pure-Canvas tap/drag slider.
+        2-line secondary metrics on CPU/GPU (with toggleable `load` field on macOS), 3-zone RAM card (90%/95% warn/crit
+        thresholds), RAM/DISK Free & GPU-model VRAM tags (removing uptime clutter), Fastfetch-style `host` card with 12
+        user-selectable zero-overhead fields, airy left-aligned Clock + Weather hero with optional `show_host_bar`
+        strip, rounded glass-capsule `stats_quad` with bottom progress bars (reflowing into a 1×4 horizontal strip at
+        `h=1`), and clean pure-button `volume` card (no duplicate `%`, zero swipe conflict).
+      - **Flexible Canvas Grids, Universal Borderless & `h=1` Compact Strips**: unlocked per-page custom canvas grids
+        (`4..16 × 2..8`, presets `12×4` / `12×6` / `8×4` / `6×3` / `16×6` with proportional card rescaling & dynamic
+        minimum sizes), explicit `grid_cols`/`grid_rows` overrides on `action_grid`, universal per-card `borderless`
+        toggle + one-click page-wide borderless switch (keeping inner control button borders intact), and `h=1`
+        single-row strip layouts for Weather (all 4 modes), Clock, Pomodoro, Host, StatsQuad, and Sparkline/StatPair.
       - Filtered already-paired `host_id`s from Android UDP discovery, fixed Web Studio preview topbar standby pill
         alignment, removed dark backdrop boxes behind Web Actions Library icons, and clarified `push` as Live Push Slot.
       - Fixed Windows app discovery missing software under `Program Files` (added registry `Uninstall` + `App Paths`

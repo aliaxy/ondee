@@ -249,19 +249,21 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
   }
   ```
 
-  `pages[]` is an additive field carrying unified `12×4` canvas pages (`template: "canvas"`, `cols: 12`, `rows: 4`),
-  where every widget carries `x`, `y`, `w`, `h` logical cell coordinates. `frame` also carries an optional
-  `unread_notifications` integer for the top-bar unread indicator when the user is viewing another page. Legacy templates
-  (`bento_4x2`, `grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`) remain supported for older
-  clients/servers, and older clients can ignore `pages[]` and fall back to the flat `widgets[]` list. External widgets
-  pushed via `/api/push/{id}` can be mounted directly onto any canvas `push` slot (deduplicated from trailing `push-N`
-  pages); unmounted pushed widgets are appended as trailing `canvas` (`12×4`, `6×2` slots) pages and included in
-  `widgets[]`.
+  `pages[]` is an additive field carrying unified canvas pages (`template: "canvas"`, default `cols: 12`, `rows: 4`,
+  customizable per page within `cols: 4..16`, `rows: 2..8`), where every widget carries `x`, `y`, `w`, `h` logical cell
+  coordinates and optional `borderless: true` (hiding the outer card frame while keeping inner button/control borders).
+  `frame` also carries an optional `unread_notifications` integer for the top-bar unread indicator when the user is
+  viewing another page. Legacy templates (`bento_4x2`, `grid_2x2`, `grid_3x2`, `hero_left_2`, `hero_left_3`, `wide_2x1`)
+  remain supported for older clients/servers, and older clients can ignore `pages[]` and fall back to the flat
+  `widgets[]` list. External widgets pushed via `/api/push/{id}` can be mounted directly onto any canvas `push` slot
+  (deduplicated from trailing `push-N` pages); unmounted pushed widgets are appended as trailing `canvas` (`12×4`,
+  `6×2` slots) pages and included in `widgets[]`.
 
 ## 6. Native UI Primitives (v1)
 
-On `canvas` (`12×4`) and legacy `bento_4x2` (`4×2`) pages, every widget carries grid placement fields: `x`, `y`, `w`,
-`h` (`0..cols-1`, `0..rows-1`).
+On `canvas` (`4..16 × 2..8`, default `12×4`) and legacy `bento_4x2` (`4×2`) pages, every widget carries grid placement
+fields `x`, `y`, `w`, `h` (`0..cols-1`, `0..rows-1`) and optional `borderless` (boolean, hides outer card background
+and stroke while preserving inner control/button borders).
 
 | `kind`                | Fields                                                                                                                                                                                             | Purpose                                                                                     |
 | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
@@ -272,8 +274,8 @@ On `canvas` (`12×4`) and legacy `bento_4x2` (`4×2`) pages, every widget carrie
 | `storage_ram`         | `label`, `meta?` (summary/swap), `bars[]` (`label`, `tag?`, `value`, `progress`, `level?`, `color?`, `group?`: `mem`/`disk`), `color?`                                                             | Composite RAM bar (+ Free tag) + optional VRAM bar (+ GPU model tag) + up to 3 disk bars    |
 | `stats_quad`          | `label?`, `stats[]` (`label`, `value`, `sub?`, `progress?`, `level?`, `color?`), `color?`                                                                                                          | Rounded glass-capsule 2×2 hardware summary (`CPU/GPU/RAM/NET`) with subtle progress bars    |
 | `host`                | `label`, `value` (hostname), `sub?` (OS), `a_label`/`a_value`, `b_label`/`b_value` (battery), `kv_items[]?` (`key`, `value`, `color?`), `color?`                                                   | Fastfetch-style PC identity & user-selected system info grid (up to 12 zero-overhead keys)  |
-| `volume`              | `label`, `value` (`0..100`), `unit` (`%`), `progress?` (`0..1`), `muted?`, `available?`, `color?`                                                                                                  | Control-Center volume card with interactive tap/drag rounded slider + Mute/`−`/`+`          |
-| `action_grid`         | `label?`, `density?` (`auto`/`comfortable`/`compact`), `items[]` (`id`, `label`, `icon?`, `color?`)                                                                                                | Scroll-free adaptive N×M touch button grid (from compact bar to 12×4 launcher)              |
+| `volume`              | `label`, `value` (`0..100`), `unit` (`%`), `progress?` (`0..1`), `muted?`, `available?`, `color?`                                                                                                  | Pure-button volume card with clean visual pill bar + Mute/`−`/`+` (never steals swipes)     |
+| `action_grid`         | `label?`, `density?` (`auto`/`comfortable`/`compact`), `grid_cols?` (`0..8`), `grid_rows?` (`0..6`), `items[]` (`id`, `label`, `icon?`, `color?`)                                                  | Scroll-free adaptive or explicit N×M touch button grid container                            |
 | `action_tile`         | `label?`, `color?`, `items[0]` (`id`, `label`, `icon?`, `color?`)                                                                                                                                  | Single quick-action button tile (compact horizontal 3×1 strip or centered tile)             |
 | `weather`             | `label?`, `weather_mode?` (`overview`/`forecast`/`aqi`/`sun_moon`), `weather` (`WeatherInfo` w/ `humidity`, `wind_speed`, `uv_index`, `sunrise`, `sunset`, `aqi`, `hourly[]`, `daily[]`), `color?` | 4-mode weather ecosystem: Current Overview, Hourly/Daily Forecast, Air Quality, Sun & Moon  |
 | `text`                | `label`, `body`, `level?`                                                                                                                                                                          | Status line, alert, or pushed note                                                          |
