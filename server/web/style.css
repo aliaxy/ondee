@@ -2386,6 +2386,18 @@ body {
   border-radius: 2px;
 }
 
+.mini-wf-card.labeled {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 7.5px;
+  font-weight: 700;
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.2px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 .mini-wf-empty {
   grid-column: 1 / -1;
   grid-row: 1 / -1;
@@ -2686,6 +2698,16 @@ body {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.preset-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 .preset-gallery-card {

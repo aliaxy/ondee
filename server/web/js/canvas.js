@@ -94,7 +94,23 @@ const CARD_CATALOG = [
   },
 ];
 
-const PAGE_PRESETS = ["blank", "home", "monitor_2x2", "monitor_3x2", "launcher", "minimal_clock"];
+const PAGE_PRESETS = [
+  "home",
+  "focus_desk",
+  "morning_brief",
+  "command_hub",
+  "monitor_2x2",
+  "monitor_3x2",
+  "system_overview",
+  "gaming_hud",
+  "dev_ops",
+  "media_deck",
+  "weather_station",
+  "photo_frame",
+  "launcher",
+  "minimal_clock",
+  "blank",
+];
 const DEVICE_MODES = ["lx04", "phone", "phone_portrait", "tablet"];
 
 let activeResizing = false;
@@ -289,7 +305,7 @@ function buildPresetPage(preset, existingPages, actions) {
           h: 2,
           metric: "cpu",
           style: "sparkline",
-          fields: ["temp", "clock", "power"],
+          fields: ["temp", "clock", "power", "load"],
         },
         {
           id: `${id}-gpu`,
@@ -344,7 +360,7 @@ function buildPresetPage(preset, existingPages, actions) {
           h: 2,
           metric: "cpu",
           style: "sparkline",
-          fields: ["temp", "clock"],
+          fields: ["temp", "clock", "load"],
         },
         {
           id: `${id}-gpu`,
@@ -445,6 +461,505 @@ function buildPresetPage(preset, existingPages, actions) {
           h: ROWS,
           borderless: true,
           show_weather: true,
+        },
+      ],
+    };
+  }
+  const pickQuickIds = (limit, fallback) => {
+    const out = [];
+    for (const a of actions || []) {
+      if (out.length >= limit) break;
+      if (a?.id && !out.includes(a.id)) out.push(a.id);
+    }
+    for (const fb of fallback) {
+      if (out.length >= limit) break;
+      if (!out.includes(fb)) out.push(fb);
+    }
+    return out;
+  };
+  if (preset === "focus_desk") {
+    return {
+      id,
+      title,
+      cols: COLS,
+      rows: ROWS,
+      cards: [
+        {
+          id: `${id}-clock`,
+          type: "clock",
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 1,
+          show_weather: true,
+          borderless: true,
+        },
+        {
+          id: `${id}-pomo`,
+          type: "pomodoro",
+          x: 0,
+          y: 1,
+          w: 6,
+          h: 3,
+          focus_min: 25,
+          break_min: 5,
+          borderless: true,
+        },
+        {
+          id: `${id}-note`,
+          type: "note",
+          x: 6,
+          y: 0,
+          w: 6,
+          h: 3,
+          title: "TODAY",
+          body: t("canvas.presetNote.focus"),
+          align: "left",
+          font_size: "md",
+          borderless: true,
+        },
+        {
+          id: `${id}-media`,
+          type: "media",
+          x: 6,
+          y: 3,
+          w: 6,
+          h: 1,
+          show_art: false,
+          borderless: true,
+        },
+      ],
+    };
+  }
+  if (preset === "morning_brief") {
+    return {
+      id,
+      title,
+      cols: COLS,
+      rows: ROWS,
+      cards: [
+        {
+          id: `${id}-clock`,
+          type: "clock",
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 2,
+          show_weather: true,
+          borderless: true,
+        },
+        {
+          id: `${id}-forecast`,
+          type: "weather",
+          x: 0,
+          y: 2,
+          w: 6,
+          h: 1,
+          weather_mode: "forecast",
+          borderless: true,
+        },
+        {
+          id: `${id}-sunmoon`,
+          type: "weather",
+          x: 0,
+          y: 3,
+          w: 6,
+          h: 1,
+          weather_mode: "sun_moon",
+          borderless: true,
+        },
+        {
+          id: `${id}-note`,
+          type: "note",
+          x: 6,
+          y: 0,
+          w: 6,
+          h: 2,
+          title: "TODAY",
+          body: t("canvas.presetNote.morning"),
+          align: "left",
+          font_size: "md",
+          borderless: true,
+        },
+        {
+          id: `${id}-inbox`,
+          type: "notification_center",
+          x: 6,
+          y: 2,
+          w: 6,
+          h: 2,
+          title: "INBOX",
+          max_items: 15,
+          borderless: true,
+        },
+      ],
+    };
+  }
+  if (preset === "command_hub") {
+    return {
+      id,
+      title,
+      cols: 12,
+      rows: 6,
+      cards: [
+        {
+          id: `${id}-clock`,
+          type: "clock",
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 3,
+          show_weather: true,
+          show_host_bar: true,
+          borderless: true,
+        },
+        {
+          id: `${id}-inbox`,
+          type: "notification_center",
+          x: 6,
+          y: 0,
+          w: 6,
+          h: 3,
+          title: "INBOX",
+          max_items: 15,
+          borderless: true,
+        },
+        {
+          id: `${id}-stats`,
+          type: "stats_quad",
+          x: 0,
+          y: 3,
+          w: 12,
+          h: 1,
+          metrics: ["cpu", "gpu", "ram", "net"],
+          borderless: true,
+        },
+        {
+          id: `${id}-media`,
+          type: "media",
+          x: 0,
+          y: 4,
+          w: 6,
+          h: 2,
+          show_art: true,
+          borderless: true,
+        },
+        {
+          id: `${id}-actions`,
+          type: "action_grid",
+          x: 6,
+          y: 4,
+          w: 6,
+          h: 2,
+          density: "auto",
+          grid_cols: 3,
+          grid_rows: 1,
+          borderless: true,
+          action_ids: pickQuickIds(3, ["sys:display_off", "sys:lock_screen", "sys:screenshot"]),
+        },
+      ],
+    };
+  }
+  if (preset === "system_overview") {
+    return {
+      id,
+      title,
+      cols: COLS,
+      rows: ROWS,
+      cards: [
+        {
+          id: `${id}-stats`,
+          type: "stats_quad",
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 1,
+          metrics: ["cpu", "gpu", "ram", "net"],
+        },
+        {
+          id: `${id}-host`,
+          type: "host",
+          x: 0,
+          y: 1,
+          w: 6,
+          h: 3,
+          host_fields: ["os", "cpu", "gpu", "mem", "disk", "ip", "uptime", "battery"],
+        },
+        {
+          id: `${id}-cpu`,
+          type: "metric",
+          x: 6,
+          y: 1,
+          w: 6,
+          h: 2,
+          metric: "cpu",
+          style: "sparkline",
+          fields: ["temp", "clock", "power", "load"],
+        },
+        {
+          id: `${id}-net`,
+          type: "metric",
+          x: 6,
+          y: 3,
+          w: 6,
+          h: 1,
+          metric: "net",
+          style: "stat_pair",
+          fields: ["ping"],
+          unit: "bytes",
+        },
+      ],
+    };
+  }
+  if (preset === "gaming_hud") {
+    return {
+      id,
+      title,
+      cols: 12,
+      rows: 6,
+      cards: [
+        {
+          id: `${id}-gpu`,
+          type: "metric",
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 3,
+          metric: "gpu",
+          style: "sparkline",
+          fields: ["temp", "vram", "power"],
+        },
+        {
+          id: `${id}-cpu`,
+          type: "metric",
+          x: 6,
+          y: 0,
+          w: 6,
+          h: 3,
+          metric: "cpu",
+          style: "sparkline",
+          fields: ["temp", "clock", "power", "load"],
+        },
+        {
+          id: `${id}-storage`,
+          type: "metric",
+          x: 0,
+          y: 3,
+          w: 6,
+          h: 3,
+          metric: "storage_ram",
+          style: "storage_ram",
+          fields: ["vram", "disks"],
+        },
+        {
+          id: `${id}-net`,
+          type: "metric",
+          x: 6,
+          y: 3,
+          w: 6,
+          h: 2,
+          metric: "net",
+          style: "sparkline",
+          fields: ["ping"],
+          unit: "bytes",
+        },
+        { id: `${id}-vol`, type: "volume", x: 6, y: 5, w: 6, h: 1 },
+      ],
+    };
+  }
+  if (preset === "dev_ops") {
+    return {
+      id,
+      title,
+      cols: COLS,
+      rows: ROWS,
+      cards: [
+        {
+          id: `${id}-stats`,
+          type: "stats_quad",
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 1,
+          metrics: ["cpu", "ram", "disk", "net"],
+        },
+        {
+          id: `${id}-alerts`,
+          type: "notification_center",
+          x: 0,
+          y: 1,
+          w: 6,
+          h: 3,
+          title: "CI / ALERTS",
+          max_items: 20,
+        },
+        {
+          id: `${id}-note`,
+          type: "note",
+          x: 6,
+          y: 1,
+          w: 6,
+          h: 2,
+          title: "CHECKLIST",
+          body: t("canvas.presetNote.devops"),
+          align: "left",
+          font_size: "sm",
+        },
+        {
+          id: `${id}-push-ci`,
+          type: "push",
+          x: 6,
+          y: 3,
+          w: 3,
+          h: 1,
+          push_id: "ci_status",
+          title: "CI",
+        },
+        {
+          id: `${id}-push-deploy`,
+          type: "push",
+          x: 9,
+          y: 3,
+          w: 3,
+          h: 1,
+          push_id: "deploy_env",
+          title: "DEPLOY",
+        },
+      ],
+    };
+  }
+  if (preset === "media_deck") {
+    return {
+      id,
+      title,
+      cols: COLS,
+      rows: ROWS,
+      cards: [
+        {
+          id: `${id}-media`,
+          type: "media",
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 4,
+          show_art: true,
+          borderless: true,
+        },
+        { id: `${id}-vol`, type: "volume", x: 6, y: 0, w: 6, h: 2, borderless: true },
+        {
+          id: `${id}-actions`,
+          type: "action_grid",
+          x: 6,
+          y: 2,
+          w: 6,
+          h: 2,
+          density: "auto",
+          grid_cols: 3,
+          grid_rows: 1,
+          borderless: true,
+          action_ids: pickQuickIds(3, ["sys:display_off", "sys:lock_screen", "sys:mute_toggle"]),
+        },
+      ],
+    };
+  }
+  if (preset === "weather_station") {
+    return {
+      id,
+      title,
+      cols: COLS,
+      rows: ROWS,
+      cards: [
+        {
+          id: `${id}-wx-now`,
+          type: "weather",
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 2,
+          weather_mode: "overview",
+          borderless: true,
+        },
+        {
+          id: `${id}-wx-aqi`,
+          type: "weather",
+          x: 6,
+          y: 0,
+          w: 6,
+          h: 2,
+          weather_mode: "aqi",
+          borderless: true,
+        },
+        {
+          id: `${id}-wx-fc`,
+          type: "weather",
+          x: 0,
+          y: 2,
+          w: 12,
+          h: 1,
+          weather_mode: "forecast",
+          borderless: true,
+        },
+        {
+          id: `${id}-wx-sun`,
+          type: "weather",
+          x: 0,
+          y: 3,
+          w: 6,
+          h: 1,
+          weather_mode: "sun_moon",
+          borderless: true,
+        },
+        {
+          id: `${id}-clock`,
+          type: "clock",
+          x: 6,
+          y: 3,
+          w: 6,
+          h: 1,
+          show_weather: false,
+          borderless: true,
+        },
+      ],
+    };
+  }
+  if (preset === "photo_frame") {
+    return {
+      id,
+      title,
+      cols: COLS,
+      rows: ROWS,
+      cards: [
+        {
+          id: `${id}-photo`,
+          type: "photo",
+          x: 0,
+          y: 0,
+          w: 7,
+          h: 4,
+          interval_sec: 15,
+          fit: "cover",
+          shuffle: true,
+          borderless: true,
+        },
+        {
+          id: `${id}-clock`,
+          type: "clock",
+          x: 7,
+          y: 0,
+          w: 5,
+          h: 2,
+          show_weather: false,
+          borderless: true,
+        },
+        {
+          id: `${id}-weather`,
+          type: "weather",
+          x: 7,
+          y: 2,
+          w: 5,
+          h: 2,
+          weather_mode: "overview",
+          borderless: true,
         },
       ],
     };

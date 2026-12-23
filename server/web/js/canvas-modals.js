@@ -29,75 +29,303 @@ function createModalShell(id) {
   return { backdrop, close };
 }
 
-const PRESET_THUMBS = {
-  blank: [],
-  home: [
-    [0, 0, 6, 2],
-    [6, 0, 6, 2],
-    [0, 2, 6, 2],
-    [6, 2, 6, 2],
-  ],
-  monitor_2x2: [
-    [0, 0, 6, 2],
-    [6, 0, 6, 2],
-    [0, 2, 6, 2],
-    [6, 2, 6, 2],
-  ],
-  monitor_3x2: [
-    [0, 0, 4, 2],
-    [4, 0, 4, 2],
-    [8, 0, 4, 2],
-    [0, 2, 4, 2],
-    [4, 2, 4, 2],
-    [8, 2, 4, 2],
-  ],
-  launcher: [[0, 0, 12, 4]],
-  minimal_clock: [[0, 0, 12, 4]],
+const WF_TONE = {
+  clock: ["#38bdf8", "rgba(56,189,248,0.22)"],
+  cpu: ["#34d399", "rgba(52,211,153,0.22)"],
+  gpu: ["#a3e635", "rgba(163,230,53,0.22)"],
+  ram: ["#a78bfa", "rgba(167,139,250,0.22)"],
+  net: ["#f59e0b", "rgba(245,158,11,0.22)"],
+  disk: ["#94a3b8", "rgba(148,163,184,0.22)"],
+  wx: ["#22d3ee", "rgba(34,211,238,0.22)"],
+  pomo: ["#fb7185", "rgba(251,113,133,0.24)"],
+  note: ["#e2e8f0", "rgba(226,232,240,0.16)"],
+  media: ["#f472b6", "rgba(244,114,182,0.22)"],
+  vol: ["#60a5fa", "rgba(96,165,250,0.22)"],
+  act: ["#818cf8", "rgba(129,140,248,0.22)"],
+  inbox: ["#fbbf24", "rgba(251,191,36,0.22)"],
+  photo: ["#fb923c", "rgba(251,146,60,0.22)"],
+  host: ["#2dd4bf", "rgba(45,212,191,0.22)"],
+  push: ["#c084fc", "rgba(192,132,252,0.22)"],
+};
+
+const PRESET_SPECS = {
+  home: {
+    cat: "desk",
+    cols: 12,
+    rows: 4,
+    rects: [
+      [0, 0, 6, 2, "CLOCK", "clock"],
+      [6, 0, 6, 2, "VOL", "vol"],
+      [0, 2, 6, 2, "QUAD", "cpu"],
+      [6, 2, 6, 2, "ACT", "act"],
+    ],
+  },
+  focus_desk: {
+    cat: "desk",
+    cols: 12,
+    rows: 4,
+    borderless: true,
+    zeroPoll: true,
+    rects: [
+      [0, 0, 6, 1, "CLOCK", "clock"],
+      [0, 1, 6, 3, "POMO", "pomo"],
+      [6, 0, 6, 3, "NOTE", "note"],
+      [6, 3, 6, 1, "MEDIA", "media"],
+    ],
+  },
+  morning_brief: {
+    cat: "desk",
+    cols: 12,
+    rows: 4,
+    borderless: true,
+    zeroPoll: true,
+    rects: [
+      [0, 0, 6, 2, "CLOCK", "clock"],
+      [0, 2, 6, 1, "FC", "wx"],
+      [0, 3, 6, 1, "SUN", "inbox"],
+      [6, 0, 6, 2, "NOTE", "note"],
+      [6, 2, 6, 2, "INBOX", "inbox"],
+    ],
+  },
+  command_hub: {
+    cat: "desk",
+    cols: 12,
+    rows: 6,
+    borderless: true,
+    rects: [
+      [0, 0, 6, 3, "CLOCK", "clock"],
+      [6, 0, 6, 3, "INBOX", "inbox"],
+      [0, 3, 12, 1, "QUAD", "cpu"],
+      [0, 4, 6, 2, "MEDIA", "media"],
+      [6, 4, 6, 2, "ACT", "act"],
+    ],
+  },
+  monitor_2x2: {
+    cat: "hardware",
+    cols: 12,
+    rows: 4,
+    rects: [
+      [0, 0, 6, 2, "CPU", "cpu"],
+      [6, 0, 6, 2, "GPU", "gpu"],
+      [0, 2, 6, 2, "RAM", "ram"],
+      [6, 2, 6, 2, "NET", "net"],
+    ],
+  },
+  monitor_3x2: {
+    cat: "hardware",
+    cols: 12,
+    rows: 4,
+    rects: [
+      [0, 0, 4, 2, "CPU", "cpu"],
+      [4, 0, 4, 2, "GPU", "gpu"],
+      [8, 0, 4, 2, "RAM", "ram"],
+      [0, 2, 4, 2, "DISK", "ram"],
+      [4, 2, 4, 2, "NET", "net"],
+      [8, 2, 4, 2, "IO", "disk"],
+    ],
+  },
+  system_overview: {
+    cat: "hardware",
+    cols: 12,
+    rows: 4,
+    rects: [
+      [0, 0, 12, 1, "QUAD 1×4", "cpu"],
+      [0, 1, 6, 3, "HOST", "host"],
+      [6, 1, 6, 2, "CPU", "cpu"],
+      [6, 3, 6, 1, "NET", "net"],
+    ],
+  },
+  gaming_hud: {
+    cat: "hardware",
+    cols: 12,
+    rows: 6,
+    rects: [
+      [0, 0, 6, 3, "GPU", "gpu"],
+      [6, 0, 6, 3, "CPU", "cpu"],
+      [0, 3, 6, 3, "RAM", "ram"],
+      [6, 3, 6, 2, "NET", "net"],
+      [6, 5, 6, 1, "VOL", "vol"],
+    ],
+  },
+  dev_ops: {
+    cat: "hardware",
+    cols: 12,
+    rows: 4,
+    rects: [
+      [0, 0, 12, 1, "QUAD 1×4", "cpu"],
+      [0, 1, 6, 3, "CI", "inbox"],
+      [6, 1, 6, 2, "NOTE", "note"],
+      [6, 3, 3, 1, "P1", "push"],
+      [9, 3, 3, 1, "P2", "push"],
+    ],
+  },
+  media_deck: {
+    cat: "showcase",
+    cols: 12,
+    rows: 4,
+    borderless: true,
+    zeroPoll: true,
+    rects: [
+      [0, 0, 6, 4, "MEDIA", "media"],
+      [6, 0, 6, 2, "VOL", "vol"],
+      [6, 2, 6, 2, "ACT", "act"],
+    ],
+  },
+  weather_station: {
+    cat: "showcase",
+    cols: 12,
+    rows: 4,
+    borderless: true,
+    zeroPoll: true,
+    rects: [
+      [0, 0, 6, 2, "NOW", "wx"],
+      [6, 0, 6, 2, "AQI", "cpu"],
+      [0, 2, 12, 1, "FORECAST", "wx"],
+      [0, 3, 6, 1, "SUN", "inbox"],
+      [6, 3, 6, 1, "CLK", "clock"],
+    ],
+  },
+  photo_frame: {
+    cat: "showcase",
+    cols: 12,
+    rows: 4,
+    borderless: true,
+    zeroPoll: true,
+    rects: [
+      [0, 0, 7, 4, "PHOTO", "photo"],
+      [7, 0, 5, 2, "CLK", "clock"],
+      [7, 2, 5, 2, "WX", "wx"],
+    ],
+  },
+  launcher: {
+    cat: "basic",
+    cols: 12,
+    rows: 4,
+    zeroPoll: true,
+    rects: [
+      [0, 0, 3, 2, "", "act"],
+      [3, 0, 3, 2, "", "act"],
+      [6, 0, 3, 2, "", "act"],
+      [9, 0, 3, 2, "", "act"],
+      [0, 2, 3, 2, "", "act"],
+      [3, 2, 3, 2, "", "act"],
+      [6, 2, 3, 2, "", "act"],
+      [9, 2, 3, 2, "", "act"],
+    ],
+  },
+  minimal_clock: {
+    cat: "basic",
+    cols: 12,
+    rows: 4,
+    borderless: true,
+    zeroPoll: true,
+    rects: [[0, 0, 12, 4, "CLOCK", "clock"]],
+  },
+  blank: {
+    cat: "basic",
+    cols: 12,
+    rows: 4,
+    zeroPoll: true,
+    rects: [],
+  },
 };
 
 export function renderMiniWireframe(cards, cols = 12, rows = 4) {
   const c = cols || 12;
   const r = rows || 4;
   const rects = (cards || [])
-    .map(
-      (card) =>
-        `<span class="mini-wf-card" style="grid-column:${card.x + 1} / span ${card.w};grid-row:${card.y + 1} / span ${card.h}"></span>`,
-    )
+    .map((card) => {
+      const tone = card.tone ? WF_TONE[card.tone] : null;
+      const colorStyle = tone
+        ? `;background:${tone[1]};border-color:${tone[0]}66;color:${tone[0]}`
+        : "";
+      const lbl = card.label ? `<span>${esc(card.label)}</span>` : "";
+      return `<span class="mini-wf-card ${lbl ? "labeled" : ""}" style="grid-column:${card.x + 1} / span ${card.w};grid-row:${card.y + 1} / span ${card.h}${colorStyle}">${lbl}</span>`;
+    })
     .join("");
   return `<div class="mini-wf" style="--wf-cols:${c};--wf-rows:${r}">${rects || `<span class="mini-wf-empty">${c}×${r}</span>`}</div>`;
 }
 
 export function openPresetModal({ presets, onSelect }) {
   const { backdrop, close } = createModalShell("ondee-preset-modal");
-  const cardsHTML = presets
-    .map((pk) => {
-      const rects = (PRESET_THUMBS[pk] || []).map(([x, y, w, h]) => ({ x, y, w, h }));
-      return `
-        <button type="button" class="preset-gallery-card" data-pick-preset="${pk}">
-          ${renderMiniWireframe(rects)}
-          <div class="home-pick-title">${esc(t(`canvas.preset.${pk}`))}</div>
-          <div class="home-pick-desc">${esc(t(`canvas.presetDesc.${pk}`))}</div>
-        </button>`;
-    })
-    .join("");
+  const cats = ["all", "desk", "hardware", "showcase", "basic"];
+  let activeCat = "all";
 
-  backdrop.innerHTML = `
-    <div class="modal-card modal-wide stack" role="dialog" aria-modal="true">
-      <div class="card-head" style="margin-bottom:0">
-        <h2>${esc(t("canvas.choosePreset"))}</h2>
-        <button type="button" class="btn small ghost" id="pm-close">${esc(t("common.close"))}</button>
-      </div>
-      <div class="preset-gallery-grid">${cardsHTML}</div>
-    </div>`;
+  const render = () => {
+    const visible =
+      activeCat === "all"
+        ? presets
+        : presets.filter((pk) => (PRESET_SPECS[pk]?.cat || "basic") === activeCat);
+    const tabsHTML = cats
+      .map((cat) => {
+        const count =
+          cat === "all"
+            ? presets.length
+            : presets.filter((pk) => (PRESET_SPECS[pk]?.cat || "basic") === cat).length;
+        return `<button type="button" class="seg-btn ${cat === activeCat ? "active" : ""}" data-pm-cat="${cat}">${esc(t(`canvas.presetCat.${cat}`))} <span class="mono" style="opacity:.7">(${count})</span></button>`;
+      })
+      .join("");
 
-  backdrop.querySelector("#pm-close")?.addEventListener("click", close);
-  backdrop.querySelectorAll("[data-pick-preset]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const preset = btn.dataset.pickPreset;
-      close();
-      onSelect(preset);
+    const cardsHTML = visible
+      .map((pk) => {
+        const spec = PRESET_SPECS[pk] || { cols: 12, rows: 4, rects: [] };
+        const rects = spec.rects.map(([x, y, w, h, label, tone]) => ({
+          x,
+          y,
+          w,
+          h,
+          label,
+          tone,
+        }));
+        const badges = [
+          `<span class="badge small mono">${spec.cols}×${spec.rows}</span>`,
+          spec.zeroPoll
+            ? `<span class="badge small ok">${esc(t("canvas.presetBadge.zeroPoll"))}</span>`
+            : "",
+          spec.borderless
+            ? `<span class="badge small">${esc(t("canvas.presetBadge.borderless"))}</span>`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("");
+        return `
+          <button type="button" class="preset-gallery-card" data-pick-preset="${pk}">
+            ${renderMiniWireframe(rects, spec.cols, spec.rows)}
+            <div class="row-between" style="width:100%;gap:4px">
+              <span class="home-pick-title">${esc(t(`canvas.preset.${pk}`))}</span>
+              <span class="preset-badges">${badges}</span>
+            </div>
+            <div class="home-pick-desc">${esc(t(`canvas.presetDesc.${pk}`))}</div>
+          </button>`;
+      })
+      .join("");
+
+    backdrop.innerHTML = `
+      <div class="modal-card modal-wide stack" role="dialog" aria-modal="true" style="max-width:780px">
+        <div class="card-head" style="margin-bottom:0">
+          <h2>${esc(t("canvas.choosePreset"))}</h2>
+          <button type="button" class="btn small ghost" id="pm-close">${esc(t("common.close"))}</button>
+        </div>
+        <div class="seg-control" style="flex-wrap:wrap">${tabsHTML}</div>
+        <div class="preset-gallery-grid">${cardsHTML}</div>
+      </div>`;
+
+    backdrop.querySelector("#pm-close")?.addEventListener("click", close);
+    backdrop.querySelectorAll("[data-pm-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeCat = btn.dataset.pmCat;
+        render();
+      });
     });
-  });
+    backdrop.querySelectorAll("[data-pick-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.dataset.pickPreset;
+        close();
+        onSelect(preset);
+      });
+    });
+  };
+  render();
 }
 
 function renderCatalogThumb(item) {
