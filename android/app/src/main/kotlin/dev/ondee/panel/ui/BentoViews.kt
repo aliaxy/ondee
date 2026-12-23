@@ -865,8 +865,8 @@ class HostCardView(
 }
 
 /**
- * Lightweight CoreAudio system volume card with live progress bar and touch-friendly "- / Mute / +"
- * buttons (zero horizontal drag conflict with HorizontalPagerView).
+ * Control-Center style system volume card with interactive thick pill slider (tap-to-set + in-track
+ * drag without hijacking outside page swipes) and tactile "- / Mute / +" buttons.
  */
 class VolumeCardView(
     context: Context,
@@ -876,7 +876,7 @@ class VolumeCardView(
 ) : LinearLayout(context), WidgetBindable {
     private val labelView: TextView
     private val statusView: TextView
-    private val progressBar: MetricProgressBar
+    private val slider: VolumeSliderView
     private val minusBtn: TextView
     private val plusBtn: TextView
     private val muteIcon: ImageView
@@ -889,14 +889,14 @@ class VolumeCardView(
         orientation = VERTICAL
         background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
         val padH = OndeeTheme.dp(context, if (compact) 10f else 12f)
-        val padV = OndeeTheme.dp(context, if (short) 4f else if (compact) 7f else 9f)
+        val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 7f else 9f)
         setPadding(padH, padV, padH, padV)
 
         labelView =
             TextView(context).apply {
                 text = "VOLUME"
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10.5f else 12f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 maxLines = 1
             }
@@ -905,58 +905,37 @@ class VolumeCardView(
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (short) 11.5f else if (compact) 12.5f else 14f,
+                    if (short) 11.5f else if (compact) 21f else 25f,
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
-                gravity = if (short) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.END
+                includeFontPadding = false
+                gravity = Gravity.END
                 maxLines = 1
             }
-        progressBar = MetricProgressBar(context)
-
-        val btnRow =
-            LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+        slider =
+            VolumeSliderView(context) { lvl ->
+                onVolumeOp("set:$lvl")
             }
+
         val gap = OndeeTheme.dp(context, 6f)
-        minusBtn = createTextButton(context, "−") { onVolumeOp("down") }
+        minusBtn = createTextButton(context, "− 5") { onVolumeOp("down") }
         muteIcon =
             ImageView(context).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
         muteBtn = createFrameButton(context, muteIcon) { onVolumeOp("mute_toggle") }
-        plusBtn = createTextButton(context, "+") { onVolumeOp("up") }
-
-        btnRow.addView(minusBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        btnRow.addView(
-            muteBtn,
-            LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = gap },
-        )
-        btnRow.addView(
-            plusBtn,
-            LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = gap },
-        )
+        plusBtn = createTextButton(context, "+ 5") { onVolumeOp("up") }
 
         if (short) {
-            val topRow =
-                LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-            statusView.minWidth = OndeeTheme.dp(context, 34f)
-            topRow.addView(
-                statusView,
-                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = gap
-                },
-            )
-            topRow.addView(btnRow, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-            addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val muteSz = OndeeTheme.dp(context, 30f)
+            addView(muteBtn, LayoutParams(muteSz, muteSz))
             addView(
-                progressBar,
-                LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 3f)).apply {
-                    topMargin = OndeeTheme.dp(context, 3f)
+                slider,
+                LayoutParams(0, OndeeTheme.dp(context, 22f), 1f).apply {
+                    leftMargin = OndeeTheme.dp(context, 8f)
                 },
             )
         } else {
@@ -972,15 +951,29 @@ class VolumeCardView(
             )
             addView(head, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(
-                progressBar,
+                slider,
                 LayoutParams(
                         LayoutParams.MATCH_PARENT,
-                        OndeeTheme.dp(context, if (compact) 6f else 7f),
+                        OndeeTheme.dp(context, if (compact) 22f else 25f),
                     )
                     .apply {
                         topMargin = OndeeTheme.dp(context, 6f)
                         bottomMargin = OndeeTheme.dp(context, 8f)
                     },
+            )
+            val btnRow =
+                LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            btnRow.addView(minusBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            btnRow.addView(
+                muteBtn,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = gap },
+            )
+            btnRow.addView(
+                plusBtn,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = gap },
             )
             addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
@@ -1008,8 +1001,9 @@ class VolumeCardView(
         return TextView(context).apply {
             text = symbol
             setTextColor(OndeeTheme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 18f else 21f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 13.5f else 15.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
             gravity = Gravity.CENTER
             background = normalBg
             isClickable = true
@@ -1039,7 +1033,7 @@ class VolumeCardView(
         iconView: ImageView,
         onClick: () -> Unit,
     ): FrameLayout {
-        val iconPx = OndeeTheme.dp(context, if (compact) 18f else 22f)
+        val iconPx = OndeeTheme.dp(context, if (compact) 16f else 20f)
         val pressedBg =
             OndeeTheme.glassTileDrawable(
                 context,
@@ -1087,13 +1081,16 @@ class VolumeCardView(
         minusBtn.isEnabled = available
         muteBtn.isEnabled = available
         plusBtn.isEnabled = available
+        slider.isEnabled = available
         minusBtn.alpha = btnAlpha
         muteBtn.alpha = btnAlpha
         plusBtn.alpha = btnAlpha
+        slider.alpha = btnAlpha
         if (!available) {
-            statusView.text = context.getString(R.string.volume_unavailable)
+            val na = context.getString(R.string.volume_unavailable)
+            statusView.text = na
             statusView.setTextColor(OndeeTheme.TEXT_DIM)
-            progressBar.setProgress(0f, OndeeTheme.TEXT_DIM)
+            slider.setVolumeState(0, OndeeTheme.TEXT_DIM, na)
             muteIcon.setImageDrawable(SystemIconDrawable("mute_toggle", OndeeTheme.TEXT_DIM))
             return
         }
@@ -1101,7 +1098,7 @@ class VolumeCardView(
         if (statusView.text.toString() != statusText) statusView.text = statusText
         statusView.setTextColor(if (muted) OndeeTheme.LEVEL_WARN else OndeeTheme.TEXT_PRIMARY)
         val barColor = if (muted) OndeeTheme.LEVEL_WARN else accentColor
-        progressBar.setProgress(clamped / 100f, barColor)
+        slider.setVolumeState(clamped, barColor, statusText)
         muteIcon.setImageDrawable(
             SystemIconDrawable(
                 if (muted) "mute_toggle" else "volume_up",

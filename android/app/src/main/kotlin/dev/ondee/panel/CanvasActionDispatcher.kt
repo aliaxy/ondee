@@ -74,9 +74,16 @@ internal class CanvasActionDispatcher(
     override fun onVolumeOp(op: String) {
         ScreenWakeHelper.triggerHapticTick(context)
         val target = host.activeHost() ?: return
+        val isSet = op.startsWith("set:")
+        val setLevel = if (isSet) op.removePrefix("set:").toIntOrNull() else null
         executor.execute {
             try {
-                val resp = apiClient.controlVolume(target, op)
+                val resp =
+                    if (setLevel != null) {
+                        apiClient.controlVolume(target, op = "set", level = setLevel)
+                    } else {
+                        apiClient.controlVolume(target, op)
+                    }
                 mainHandler.post {
                     if (resp.ok) {
                         host.applyVolumeState(resp.volume, resp.muted, resp.available)

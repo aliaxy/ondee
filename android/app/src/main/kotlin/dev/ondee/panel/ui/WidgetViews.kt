@@ -977,13 +977,20 @@ class MetricsPageView(
             WidgetKind.STATS_QUAD -> StatsQuadCardView(context, tight)
             WidgetKind.HOST -> HostCardView(context, tight)
             WidgetKind.CLOCK -> ClockCardView(context, tight, narrow = false)
-            WidgetKind.WEATHER -> WeatherCardView(context, tight, wide = hero || !dense)
+            WidgetKind.WEATHER -> CanvasWeatherCardView(context, tight, wide = hero || !dense)
             WidgetKind.VOLUME -> VolumeCardView(context, tight, onVolumeOp = {})
             WidgetKind.TEXT -> TextCardView(context, tight)
             WidgetKind.ACTION_GRID -> ActionGridCardView(context, tight, onActionClick)
             WidgetKind.ACTION_TILE ->
                 CanvasActionTileCardView(context, tight, false, onActionClick) { _, cb -> cb(null) }
-            WidgetKind.MEDIA -> CanvasMediaCardView(context, tight, false, {}) { _, cb -> cb(null) }
+            WidgetKind.MEDIA ->
+                CanvasMediaCardView(
+                    context = context,
+                    compact = tight,
+                    short = false,
+                    onMediaOp = {},
+                    onRequestArt = { _, cb -> cb(null) },
+                )
             WidgetKind.POMODORO -> CanvasPomodoroCardView(context, tight, dense) {}
             WidgetKind.NOTE -> CanvasNoteCardView(context, tight, short = false)
             WidgetKind.PHOTO -> CanvasPhotoCardView(context, tight) { _, cb -> cb(null) }

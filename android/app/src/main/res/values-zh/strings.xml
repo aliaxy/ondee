@@ -40,4 +40,7 @@
     <string name="notify_empty">暂无通知</string>
     <string name="weather_feels">体感 %1$d°</string>
     <string name="weather_unconfigured">请在桌面控制台设置城市</string>
+    <string name="weather_sun_moon">日月与月相</string>
+    <string name="weather_humidity">湿度</string>
+    <string name="weather_uv">紫外线</string>
 </resources>

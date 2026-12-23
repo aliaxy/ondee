@@ -168,7 +168,7 @@ class CanvasPageView(
                     tall = tall,
                     hero = widthFrac >= 0.75f && tall,
                 )
-            WidgetKind.WEATHER -> WeatherCardView(context, compact, wide = wide)
+            WidgetKind.WEATHER -> CanvasWeatherCardView(context, compact, wide = wide)
             WidgetKind.STORAGE_RAM -> StorageRamCardView(context, compact, narrow)
             WidgetKind.STATS_QUAD -> StatsQuadCardView(context, compact, narrow = w12 <= 4)
             WidgetKind.HOST -> HostCardView(context, compact, narrow = w12 <= 4)
@@ -199,6 +199,7 @@ class CanvasPageView(
                     short = short,
                     onMediaOp = callbacks::onMediaOp,
                     onRequestArt = callbacks::onRequestMediaArt,
+                    tall = tall,
                 )
             WidgetKind.POMODORO ->
                 CanvasPomodoroCardView(

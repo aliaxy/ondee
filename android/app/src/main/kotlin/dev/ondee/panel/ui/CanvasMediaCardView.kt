@@ -2,7 +2,9 @@ package dev.ondee.panel.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -14,12 +16,12 @@ import android.widget.TextView
 import dev.ondee.panel.R
 import dev.ondee.panel.protocol.MediaInfo
 import dev.ondee.panel.protocol.Widget
+import java.util.Locale
 
 /**
- * Pure-View Now Playing card supporting both compact 1-row strips (h == 1, min 4x1) and full
- * cover + progress + control layouts (h >= 2). Interpolates playback progress locally between
- * low-frequency host snapshots and keeps 3 working media buttons even when no track metadata is
- * reported.
+ * PhoneBox-inspired Now Playing card with zero-blur dominant-color ambient gradient tint, player
+ * source pill, formatted mm:ss progress timestamps, elevated circular play/pause button, and
+ * adaptive layouts across 6x4 (tall), 6x2 (standard), and h==1 (compact strip).
  */
 class CanvasMediaCardView(
     context: Context,
@@ -27,15 +29,21 @@ class CanvasMediaCardView(
     private val short: Boolean,
     private val onMediaOp: (String) -> Unit,
     private val onRequestArt: (String, (Bitmap?) -> Unit) -> Unit,
+    private val tall: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val artBox: FrameLayout
     private val artImage: ImageView
     private val artPlaceholder: ImageView
+    private val sourceView: TextView
     private val titleView: TextView
     private val artistView: TextView
     private val progressBar: MetricProgressBar
-    private val playDrawable = MediaIconDrawable("play", OndeeTheme.TEXT_PRIMARY)
+    private val elapsedView: TextView
+    private val durationView: TextView
+    private val timeRow: LinearLayout
+    private val playDrawable = MediaIconDrawable("play", 0xFF0B0E14.toInt())
     private var accentColor = OndeeTheme.ACCENT_SKY
+    private var ambientTint: Int? = null
     private var lastArtHash: String? = null
     private var lastMedia: MediaInfo? = null
     private var lastAvailable = false
@@ -46,20 +54,20 @@ class CanvasMediaCardView(
     init {
         orientation = if (short) HORIZONTAL else VERTICAL
         if (short) gravity = Gravity.CENTER_VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (compact) 9f else 12f)
-        val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 7f else 10f)
+        applyAmbientBackground(null)
+        val padH = OndeeTheme.dp(context, if (compact) 10f else 13f)
+        val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 8f else 11f)
         setPadding(padH, padV, padH, padV)
 
-        val artSize = OndeeTheme.dp(context, if (compact) 40f else 48f)
+        val artSize = OndeeTheme.dp(context, if (tall) 78f else if (compact) 48f else 56f)
         artBox =
             FrameLayout(context).apply {
                 background =
                     OndeeTheme.roundedCardDrawable(
                         context = context,
                         fillColor = OndeeTheme.SURFACE_ELEVATED,
-                        strokeColor = OndeeTheme.BORDER,
-                        radiusDp = 7f,
+                        strokeColor = OndeeTheme.BORDER_ACTIVE,
+                        radiusDp = if (tall) 10f else 8f,
                     )
                 clipToOutline = true
             }
@@ -72,7 +80,7 @@ class CanvasMediaCardView(
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 visibility = GONE
             }
-        val phIcon = OndeeTheme.dp(context, 18f)
+        val phIcon = OndeeTheme.dp(context, if (tall) 28f else 20f)
         artBox.addView(artPlaceholder, FrameLayout.LayoutParams(phIcon, phIcon, Gravity.CENTER))
         artBox.addView(
             artImage,
@@ -82,16 +90,26 @@ class CanvasMediaCardView(
             ),
         )
 
+        sourceView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.SEMANTIC_CPU)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 8.5f else 9.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                if (tall) gravity = Gravity.CENTER_HORIZONTAL
+            }
         titleView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (short) 11.5f else if (compact) 13f else 14.5f,
+                    if (short) 11.5f else if (tall) 15.5f else if (compact) 14f else 15.5f,
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                if (tall) gravity = Gravity.CENTER_HORIZONTAL
             }
         artistView =
             TextView(context).apply {
@@ -99,11 +117,24 @@ class CanvasMediaCardView(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10.5f else 12f)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                if (tall) gravity = Gravity.CENTER_HORIZONTAL
             }
         progressBar = MetricProgressBar(context)
+        elapsedView = makeTimeText(context, Gravity.START)
+        durationView = makeTimeText(context, Gravity.END)
+        timeRow =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                visibility = GONE
+                addView(elapsedView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                addView(durationView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            }
 
         val btnRow = buildControlsRow(context)
+        mountLayout(artSize, btnRow)
+    }
 
+    private fun mountLayout(artSize: Int, btnRow: LinearLayout) {
         if (short) {
             val infoCol =
                 LinearLayout(context).apply {
@@ -127,6 +158,36 @@ class CanvasMediaCardView(
                     leftMargin = OndeeTheme.dp(context, 7f)
                 },
             )
+            return
+        }
+
+        if (tall) {
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(
+                artBox,
+                LayoutParams(artSize, artSize).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = OndeeTheme.dp(context, 4f)
+                },
+            )
+            addView(
+                sourceView,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = OndeeTheme.dp(context, 8f)
+                },
+            )
+            addView(
+                titleView,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = OndeeTheme.dp(context, 2f)
+                },
+            )
+            addView(
+                artistView,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = OndeeTheme.dp(context, 2f)
+                },
+            )
         } else {
             val topRow =
                 LinearLayout(context).apply {
@@ -139,79 +200,139 @@ class CanvasMediaCardView(
                     gravity = Gravity.CENTER_VERTICAL
                 }
             metaCol.addView(
-                titleView,
+                sourceView,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+            )
+            metaCol.addView(
+                titleView,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = OndeeTheme.dp(context, 1f)
+                },
             )
             metaCol.addView(
                 artistView,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = OndeeTheme.dp(context, 2f)
+                    topMargin = OndeeTheme.dp(context, 1f)
                 },
             )
             topRow.addView(artBox, LayoutParams(artSize, artSize))
             topRow.addView(
                 metaCol,
                 LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                    leftMargin = OndeeTheme.dp(context, 8f)
+                    leftMargin = OndeeTheme.dp(context, 9f)
                 },
             )
             addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            addView(
-                progressBar,
-                LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 4.5f)).apply {
-                    topMargin = OndeeTheme.dp(context, 7f)
-                    bottomMargin = OndeeTheme.dp(context, 7f)
-                },
-            )
-            addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
+
+        addView(
+            progressBar,
+            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 4f)).apply {
+                topMargin = OndeeTheme.dp(context, if (tall) 10f else 6f)
+            },
+        )
+        addView(
+            timeRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, 2f)
+            },
+        )
+        addView(
+            btnRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = OndeeTheme.dp(context, 4f)
+            },
+        )
     }
+
+    private fun makeTimeText(context: Context, grav: Int): TextView =
+        TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_DIM)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+            fontFeatureSettings = "tnum"
+            gravity = grav
+            maxLines = 1
+        }
 
     private fun buildControlsRow(context: Context): LinearLayout {
         val row =
             LinearLayout(context).apply {
                 orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                gravity = Gravity.CENTER
             }
-        val gap = OndeeTheme.dp(context, if (short) 4f else 6f)
-        val iconPx = OndeeTheme.dp(context, if (short) 14f else 17f)
+        val sideSize = OndeeTheme.dp(context, if (short) 28f else if (tall) 38f else 32f)
+        val playSize = OndeeTheme.dp(context, if (short) 30f else if (tall) 46f else 38f)
+        val gap = OndeeTheme.dp(context, if (short) 5f else if (tall) 18f else 14f)
+        val sideIcon = OndeeTheme.dp(context, if (short) 13f else 15f)
+        val playIcon = OndeeTheme.dp(context, if (short) 14f else 17f)
+
         val prevBtn =
-            createControlBtn(context, MediaIconDrawable("prev", OndeeTheme.TEXT_PRIMARY), iconPx) {
+            createCircleBtn(
+                context,
+                MediaIconDrawable("prev", OndeeTheme.TEXT_PRIMARY),
+                sideIcon,
+                hero = false,
+            ) {
                 onMediaOp("prev")
             }
         val playBtn =
-            createControlBtn(context, playDrawable, iconPx) {
+            createCircleBtn(context, playDrawable, playIcon, hero = true) {
                 onMediaOp("play_pause")
             }
         val nextBtn =
-            createControlBtn(context, MediaIconDrawable("next", OndeeTheme.TEXT_PRIMARY), iconPx) {
+            createCircleBtn(
+                context,
+                MediaIconDrawable("next", OndeeTheme.TEXT_PRIMARY),
+                sideIcon,
+                hero = false,
+            ) {
                 onMediaOp("next")
             }
-        row.addView(prevBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+
+        row.addView(prevBtn, LayoutParams(sideSize, sideSize))
         row.addView(
             playBtn,
-            LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = gap },
+            LayoutParams(playSize, playSize).apply {
+                leftMargin = gap
+                rightMargin = gap
+            },
         )
-        row.addView(
-            nextBtn,
-            LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = gap },
-        )
+        row.addView(nextBtn, LayoutParams(sideSize, sideSize))
         return row
     }
 
-    private fun createControlBtn(
+    private fun createCircleBtn(
         context: Context,
         drawable: MediaIconDrawable,
         iconPx: Int,
+        hero: Boolean,
         onClick: () -> Unit,
     ): FrameLayout {
-        val normalBg = OndeeTheme.glassTileDrawable(context, null, pressed = false, radiusDp = 7f)
+        val normalBg =
+            if (hero) {
+                OndeeTheme.roundedCardDrawable(
+                    context,
+                    fillColor = OndeeTheme.TEXT_PRIMARY,
+                    strokeColor = OndeeTheme.TEXT_PRIMARY,
+                    radiusDp = 999f,
+                    strokeWidthDp = 0f,
+                )
+            } else {
+                OndeeTheme.roundedCardDrawable(
+                    context,
+                    fillColor = OndeeTheme.SURFACE_ELEVATED,
+                    strokeColor = OndeeTheme.BORDER_ACTIVE,
+                    radiusDp = 999f,
+                    strokeWidthDp = 0.8f,
+                )
+            }
         val pressedBg =
-            OndeeTheme.glassTileDrawable(
+            OndeeTheme.roundedCardDrawable(
                 context,
-                OndeeTheme.ACCENT_SKY,
-                pressed = true,
-                radiusDp = 7f,
+                fillColor = if (hero) OndeeTheme.ACCENT_MOON else OndeeTheme.SURFACE_PRESSED,
+                strokeColor = OndeeTheme.ACCENT_SKY,
+                radiusDp = 999f,
+                strokeWidthDp = 1f,
             )
         val iv = ImageView(context).apply { setImageDrawable(drawable) }
         return FrameLayout(context).apply {
@@ -223,8 +344,8 @@ class CanvasMediaCardView(
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         v.background = pressedBg
-                        v.scaleX = 0.95f
-                        v.scaleY = 0.95f
+                        v.scaleX = 0.93f
+                        v.scaleY = 0.93f
                     }
                     MotionEvent.ACTION_UP,
                     MotionEvent.ACTION_CANCEL -> {
@@ -245,28 +366,26 @@ class CanvasMediaCardView(
         lastAvailable = widget.available && widget.value.isNotEmpty()
 
         if (lastAvailable && media != null) {
+            val appName = widget.meta.ifEmpty { "MEDIA" }.uppercase(Locale.US)
+            val stateStr = if (media.playing) "● $appName · PLAYING" else "$appName · PAUSED"
+            sourceView.text = stateStr
+            sourceView.setTextColor(
+                if (media.playing) OndeeTheme.SEMANTIC_CPU else OndeeTheme.TEXT_SECONDARY
+            )
             titleView.text = widget.value
             titleView.setTextColor(OndeeTheme.TEXT_PRIMARY)
-            val subText =
-                when {
-                    widget.sub.isNotEmpty() && widget.meta.isNotEmpty() ->
-                        "${widget.sub} · ${widget.meta}"
-                    widget.sub.isNotEmpty() -> widget.sub
-                    else -> widget.meta
-                }
-            artistView.text = subText
-            artistView.visibility = if (subText.isEmpty()) GONE else VISIBLE
-            playDrawable.setIcon(
-                if (media.playing) "pause" else "play",
-                if (media.playing) accentColor else OndeeTheme.TEXT_PRIMARY,
-            )
+            artistView.text = widget.sub
+            artistView.visibility = if (widget.sub.isEmpty()) GONE else VISIBLE
+            playDrawable.setIcon(if (media.playing) "pause" else "play", 0xFF0B0E14.toInt())
             updateArt(media.art)
         } else {
+            sourceView.text = "MEDIA"
+            sourceView.setTextColor(OndeeTheme.TEXT_DIM)
             titleView.text = widget.label.ifEmpty { context.getString(R.string.media_idle) }
             titleView.setTextColor(OndeeTheme.TEXT_SECONDARY)
             artistView.text = context.getString(R.string.media_controls_ready)
             artistView.visibility = VISIBLE
-            playDrawable.setIcon("play", OndeeTheme.TEXT_PRIMARY)
+            playDrawable.setIcon("play", 0xFF0B0E14.toInt())
             updateArt("")
         }
         tickProgress(System.currentTimeMillis())
@@ -274,14 +393,23 @@ class CanvasMediaCardView(
 
     fun tickProgress(nowMs: Long) {
         val m = lastMedia
+        val barCol = ambientTint ?: accentColor
         if (!lastAvailable || m == null || m.durationMs <= 0L) {
-            progressBar.setProgress(0f, accentColor)
+            progressBar.setProgress(0f, barCol)
+            timeRow.visibility = GONE
             return
         }
         val elapsed =
             if (m.playing && m.updatedAtMs > 0L) (nowMs - m.updatedAtMs).coerceAtLeast(0L) else 0L
         val pos = (m.positionMs + elapsed).coerceIn(0L, m.durationMs)
-        progressBar.setProgress(pos.toFloat() / m.durationMs.toFloat(), accentColor)
+        progressBar.setProgress(pos.toFloat() / m.durationMs.toFloat(), barCol)
+        if (!short) {
+            timeRow.visibility = VISIBLE
+            val elTxt = formatDurationMs(pos)
+            val duTxt = formatDurationMs(m.durationMs)
+            if (elapsedView.text.toString() != elTxt) elapsedView.text = elTxt
+            if (durationView.text.toString() != duTxt) durationView.text = duTxt
+        }
     }
 
     private fun updateArt(hash: String) {
@@ -292,6 +420,8 @@ class CanvasMediaCardView(
             artImage.setImageDrawable(null)
             artImage.visibility = GONE
             artPlaceholder.visibility = VISIBLE
+            ambientTint = null
+            applyAmbientBackground(null)
             return
         }
         artImage.visibility = GONE
@@ -301,7 +431,70 @@ class CanvasMediaCardView(
                 artImage.setImageBitmap(bmp)
                 artImage.visibility = VISIBLE
                 artPlaceholder.visibility = GONE
+                val tint = sampleDominantColor(bmp)
+                ambientTint = tint
+                applyAmbientBackground(tint)
+                tickProgress(System.currentTimeMillis())
             }
         }
+    }
+
+    private fun applyAmbientBackground(tint: Int?) {
+        val topColor =
+            if (tint != null) {
+                OndeeTheme.blendColor(OndeeTheme.SURFACE, tint, 0.28f)
+            } else {
+                0xFF192236.toInt()
+            }
+        val borderColor =
+            if (tint != null) {
+                OndeeTheme.blendColor(OndeeTheme.BORDER, tint, 0.35f)
+            } else {
+                OndeeTheme.BORDER
+            }
+        background =
+            GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(topColor, OndeeTheme.SURFACE),
+                )
+                .apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = OndeeTheme.dpF(context, if (compact) 9f else 11f)
+                    setStroke(OndeeTheme.dp(context, 1f).coerceAtLeast(1), borderColor)
+                }
+    }
+
+    private fun sampleDominantColor(bmp: Bitmap): Int {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return accentColor
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var count = 0L
+        for (gy in 1..5) {
+            val y = (h * gy / 6).coerceIn(0, h - 1)
+            for (gx in 1..5) {
+                val x = (w * gx / 6).coerceIn(0, w - 1)
+                val px = bmp.getPixel(x, y)
+                val r = Color.red(px)
+                val g = Color.green(px)
+                val b = Color.blue(px)
+                val luma = (r * 3 + g * 6 + b) / 10
+                if (luma in 30..225) {
+                    rSum += r
+                    gSum += g
+                    bSum += b
+                    count++
+                }
+            }
+        }
+        if (count == 0L) return accentColor
+        return Color.rgb((rSum / count).toInt(), (gSum / count).toInt(), (bSum / count).toInt())
+    }
+
+    private fun formatDurationMs(ms: Long): String {
+        val sec = (ms / 1000L).coerceAtLeast(0L)
+        return String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
     }
 }
