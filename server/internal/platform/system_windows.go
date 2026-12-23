@@ -36,6 +36,14 @@ const (
 	hrFalseSuccess    = 0x00000001
 	hrRPCChangedMode  = 0x80010106
 	maxVolumeStepIter = 128
+
+	oleCCStdCall = 4
+	oleVTI4      = 3  // VT_I4 (HRESULT)
+	oleVTR4      = 4  // VT_R4 (float32)
+	oleVTUI4     = 19 // VT_UI4 (32-bit pointer)
+	oleVTUI8     = 21 // VT_UI8 (64-bit pointer)
+
+	vtableSetMasterVolumeLevelScalar = 7
 )
 
 var (
@@ -43,6 +51,8 @@ var (
 	procCoInitEx      = modOle32Sys.NewProc("CoInitializeEx")
 	procCoUninit      = modOle32Sys.NewProc("CoUninitialize")
 	procCoCreateInst  = modOle32Sys.NewProc("CoCreateInstance")
+	modOleAut32Sys    = windows.NewLazySystemDLL("oleaut32.dll")
+	procDispCallFunc  = modOleAut32Sys.NewProc("DispCallFunc")
 	modUser32Sys      = windows.NewLazySystemDLL("user32.dll")
 	procLockWorkStn   = modUser32Sys.NewProc("LockWorkStation")
 	procPostMessageW  = modUser32Sys.NewProc("PostMessageW")
@@ -68,6 +78,18 @@ type winInput struct {
 }
 
 var _ [40]byte = [unsafe.Sizeof(winInput{})]byte{}
+
+// oleVariant matches the Win32/Win64 VARIANT layout (16 bytes on 386, 24 bytes on amd64/arm64).
+type oleVariant struct {
+	vt         uint16
+	wReserved1 uint16
+	wReserved2 uint16
+	wReserved3 uint16
+	valLo      uintptr
+	valHi      uintptr
+}
+
+var _ [8 + 2*unsafe.Sizeof(uintptr(0))]byte = [unsafe.Sizeof(oleVariant{})]byte{}
 
 type windowsSystemController struct {
 	logger *slog.Logger
@@ -114,7 +136,7 @@ func (s *windowsSystemController) AdjustVolume(ctx context.Context, delta int) (
 			return err
 		}
 		target := clampInt(cur.Volume+delta, 0, 100)
-		if err := stepEndpointToPercent(vol, target); err != nil {
+		if err := setEndpointPercent(vol, target); err != nil {
 			return err
 		}
 		if cur.Muted && delta > 0 {
@@ -136,7 +158,7 @@ func (s *windowsSystemController) SetVolume(ctx context.Context, level int) (Aud
 	target := clampInt(level, 0, 100)
 	var state AudioState
 	err := withEndpointVolume(func(vol uintptr) error {
-		if err := stepEndpointToPercent(vol, target); err != nil {
+		if err := setEndpointPercent(vol, target); err != nil {
 			return err
 		}
 		var err error
@@ -324,9 +346,63 @@ func setEndpointMute(volPtr uintptr, muted bool) error {
 	return nil
 }
 
+// setEndpointPercent sets the exact 0..100% master volume scalar via oleaut32!DispCallFunc
+// calling IAudioEndpointVolume::SetMasterVolumeLevelScalar (vtable 7). DispCallFunc takes
+// integer/pointer-only arguments through syscall.SyscallN and natively marshals VT_R4 into XMM1
+// on Win64, avoiding the 2%-quantized (+6/-4) rounding of VolumeStepUp/VolumeStepDown.
+// Falls back to stepEndpointToPercent if DispCallFunc is unavailable.
+func setEndpointPercent(volPtr uintptr, targetPct int) error {
+	if err := setEndpointScalarDisp(volPtr, targetPct); err == nil {
+		return nil
+	}
+	return stepEndpointToPercent(volPtr, targetPct)
+}
+
+func setEndpointScalarDisp(volPtr uintptr, targetPct int) error {
+	scalar := float32(clampInt(targetPct, 0, 100)) / 100.0
+	ptrVT := uint16(oleVTUI8)
+	if unsafe.Sizeof(uintptr(0)) == 4 {
+		ptrVT = oleVTUI4
+	}
+	argLevel := oleVariant{
+		vt:    oleVTR4,
+		valLo: uintptr(math.Float32bits(scalar)),
+	}
+	argCtx := oleVariant{
+		vt:    ptrVT,
+		valLo: 0,
+	}
+	vts := [2]uint16{oleVTR4, ptrVT}
+	argPtrs := [2]*oleVariant{&argLevel, &argCtx}
+	var result oleVariant
+
+	oVft := uintptr(vtableSetMasterVolumeLevelScalar) * unsafe.Sizeof(uintptr(0))
+	hr, _, _ := procDispCallFunc.Call(
+		volPtr,
+		oVft,
+		oleCCStdCall,
+		oleVTI4,
+		uintptr(len(vts)),
+		uintptr(unsafe.Pointer(&vts[0])),
+		uintptr(unsafe.Pointer(&argPtrs[0])),
+		uintptr(unsafe.Pointer(&result)),
+	)
+	runtime.KeepAlive(&argLevel)
+	runtime.KeepAlive(&argCtx)
+	runtime.KeepAlive(&vts)
+	runtime.KeepAlive(&argPtrs)
+	runtime.KeepAlive(&result)
+	if hrFailed(hr) {
+		return fmt.Errorf("DispCallFunc(SetMasterVolumeLevelScalar) failed: 0x%x", hrCode(hr))
+	}
+	if hrFailed(result.valLo) {
+		return fmt.Errorf("SetMasterVolumeLevelScalar failed: 0x%x", hrCode(result.valLo))
+	}
+	return nil
+}
+
 // stepEndpointToPercent adjusts master volume using integer-only IAudioEndpointVolume
-// GetVolumeStepInfo (vtable 16), VolumeStepUp (17), and VolumeStepDown (18) to avoid
-// Win64 XMM float register calling-convention issues under syscall.SyscallN.
+// GetVolumeStepInfo (vtable 16), VolumeStepUp (17), and VolumeStepDown (18) as a fallback.
 func stepEndpointToPercent(volPtr uintptr, targetPct int) error {
 	var curStep, stepCount uint32
 	hr, _, _ := syscall.SyscallN(
