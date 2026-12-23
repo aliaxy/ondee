@@ -2231,7 +2231,7 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
         }
       }
       if (!chosen) {
-        const tw = c.w >= 2 ? 2 : c.w;
+        const tw = Math.min(c.w, 2);
         const th = 1;
         chosen = { tw, th, fitCols: Math.max(1, Math.floor(c.w / tw)), fitRows: c.h };
       }

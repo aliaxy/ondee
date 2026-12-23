@@ -342,18 +342,22 @@ Primary V1 targets:
         user-selectable zero-overhead fields, airy left-aligned Clock + Weather hero with optional `show_host_bar`
         strip, rounded glass-capsule `stats_quad` with bottom progress bars (reflowing into a 1×4 horizontal strip at
         `h=1`), and clean pure-button `volume` card (no duplicate `%`, zero swipe conflict).
-      - **Flexible Canvas Grids, Universal Borderless & `h=1` Compact Strips**: unlocked per-page custom canvas grids
-        (`4..16 × 2..8`, presets `12×4` / `12×6` / `8×4` / `6×3` / `16×6` with proportional card rescaling & dynamic
-        minimum sizes), explicit `grid_cols`/`grid_rows` overrides on `action_grid`, universal per-card `borderless`
-        toggle + one-click page-wide borderless switch (keeping inner control button borders intact), and `h=1`
-        single-row strip layouts for Weather (all 4 modes), Clock, Pomodoro, Host, StatsQuad, and Sparkline/StatPair.
+      - **Flexible Canvas Grids, 15 Presets, Universal Borderless & Adaptive Sizing**: unlocked per-page custom canvas
+        grids (`4..16 × 2..8`, presets `12×4` / `12×6` / `8×4` / `6×3` / `16×6` with proportional card rescaling &
+        dynamic minimum sizes), explicit `grid_cols`/`grid_rows` overrides on `action_grid`, universal per-card
+        `borderless` toggle + one-click page-wide switch (hiding outer 1px stroke while preserving rounded card surface
+        and inner button borders), `h=1` single-row strip layouts, tall/hero adaptive typography (including full
+        12-field Host without dead space and smart narrow-card text compacting), and 15 categorized scene presets with
+        semantic color-coded thumbnails in the Web Studio preset gallery.
       - Filtered already-paired `host_id`s from Android UDP discovery, fixed Web Studio preview topbar standby pill
         alignment, removed dark backdrop boxes behind Web Actions Library icons, and clarified `push` as Live Push Slot.
       - Fixed Windows app discovery missing software under `Program Files` (added registry `Uninstall` + `App Paths`
         scanning alongside Start Menu `.lnk`), stripped surrounding quotes on manual `.exe` paths, automatically
-        extracted icons on save/reload, added clean monogram/kind-icon fallback on Android (`CanvasActionTileCardView` /
-        `CanvasActionGridCardView`), and added "On Canvas / Not Placed" status + one-click "Place on Canvas" in the Web
-        Actions Library. Built `versionCode=6` Release APK well within the `< 500 KB` budget.
+        extracted icons on save/reload, fixed Windows master volume 2%-quantized `+6/-4` rounding via `oleaut32`
+        `DispCallFunc` (`SetMasterVolumeLevelScalar`), added clean monogram/kind-icon fallback on Android
+        (`CanvasActionTileCardView` / `CanvasActionGridCardView`), and added "On Canvas / Not Placed" status + one-click
+        "Place on Canvas" in the Web Actions Library. Built `versionCode=6` v2-signed Release APK at `153.8 KB`
+        (`157,498 B` < `500 KB` budget).
 11. **v0.7.0 / Backlog**: `hotkey` macro actions, custom launcher icon uploads, synced `media` lyrics, unprivileged
     native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), extra panel color themes, and Linux
     server adapter.

@@ -94,11 +94,11 @@ devenv tasks run server:build:windows
 
 ## 当前状态
 
-**`v0.4.0` 已就绪（`v0.1.0`–`v0.3.0` 已在小米 LX04 + Windows & macOS 双主机实机验收；`v0.4.0` Release APK 约 `110 KB`）。**
+**`v0.6.0` 已就绪（`versionCode=6`，v2 签名 Release APK `153.8 KB` / `157,498 B`；小米 LX04 + macOS & Windows 双端实机验收，稳态 PSS `~24.8 MB`、`WebViews: 0`）。**
 
-- **可自由混排 Home（`4×2` Bento）与升级版监控页**：支持所见即所得 `4×2` 首页编排（无边框时钟 + 天气 Hero、四合一硬件概览、纯 CoreAudio 音量卡、主机信息、快捷动作栏与 7 项跨平台内置系统控制、独立天气卡、挂载 Push 槽位）；监控页支持 CPU/GPU 硬件型号、温功耗胶囊徽章、折线图三线参考网格、语义配色、`NET` 丢包率以及复合内存存储卡 `storage_ram`（运行时间 + RAM + VRAM + 多盘符进度条）。
-- **生态能力与 7 页网页控制台（`127.0.0.1:9090`）**：可选免 Key Open-Meteo 天气源（关闭或空闲时 `0` goroutine）、基于 SSE 的实时 Push 管理页（`#/push`），以及零依赖原生 PowerShell / Shell 推送示例脚本（`scripts/examples/`）。
-- **多样式待机与夜间计划**：3 套纯 Canvas 全屏待机时钟（极简 / 复古翻页 / 天气信息流）、在线一键手动切待机（上报 `clock` 让服务端自动归零 `0.0%` CPU）、按主机同步的夜间压暗/自动息屏计划（含 3 分钟触控临时唤醒与窗口结束自动亮屏）、15 秒多主机自动故障转移及 `HostWakeService` 唤醒服务。
+- **丰富卡片生态与 4 卡天气**：分类可视化卡片库，新增封面氛围渐变 **正在播放（`media`）**（Windows 纯 Go WinRT SMTC + macOS `CGO_ENABLED=0` 适配、`96×96` 封面缓存、按页零轮询）、纯本地零流量 **番茄钟（`pomodoro`）**（副屏点击直调时长）、支持副屏勾选写回的 **快捷便签（`note`）**、低内存 **相册轮播（`photo`）**（`<= 400px` JPEG，至多 1 张解码 `Bitmap`）、**4 视图天气**（概览 / 小时预报 / 免 Key AQI / 纯 Canvas 日出月相）、12 字段 Fastfetch **主机概览（`host`）** 与持久化 **通知中心（`notification_center` + `POST /api/notify`）**。
+- **自由网格画布、15 套场景预设与 5 页控制台（`127.0.0.1:9090`）**：每页支持自定义画布网格（`4..16 × 2..8`）与动作网格自定义行列、全卡片无边框开关（去 1px 描边保留圆角底板与内部按钮边框）及一键整页切换、`h=1` 单行紧凑横条与大卡/全屏自适应字号、15 套按场景分组的语义色块预设模板、Windows 1% 精确音量控制（`DispCallFunc`）与增强版 `Program Files`/注册表应用扫描及自动图标提取。
+- **按页零轮询、多样式待机与夜间计划**：`client.state` 携带 `page_id` 确保纯时钟/番茄/相册/天气页服务端保持 `0.0%` 硬件轮询；3 套纯 Canvas 全屏待机时钟、按主机同步的夜间压暗/息屏计划、15 秒多主机自动故障转移与离线自恢复。
 
 完整规格与 LX04 实测对比见 [docs/SPEC.md](docs/SPEC.md)、[protocol/PROTOCOL.md](protocol/PROTOCOL.md) 与 [docs/LX04.md](docs/LX04.md)。
 

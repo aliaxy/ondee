@@ -106,17 +106,20 @@ Standard toolchains work directly:
 
 ## Status
 
-**`v0.6.0` implemented (`versionCode=6` Release APK `~134 KB`; `v0.5.0` real-device LX04 baseline `24.8 MB` PSS, `WebViews: 0`).**
+**`v0.6.0` ready (`versionCode=6` v2-signed Release APK `153.8 KB` / `157,498 B`; LX04 real-device PSS `~24.8 MB`, `WebViews: 0`).**
 
-- **Card Ecosystem & Visual Catalog**: reorganized 4-category Web Studio card catalog with miniature visual thumbnails
-  and size badges; adds **Now Playing (`media`)** (Windows WinRT SMTC + macOS `CGO_ENABLED=0` adapter with `96×96` art
-  and per-page zero-poll), pure-local **Pomodoro (`pomodoro`)**, **Quick Note (`note`)**, memory-safe **Photo Slideshow
-  (`photo`)** (`<= 400px` JPEG, max 1 decoded `RGB_565` `Bitmap`), and persistent **Notification Center
+- **Card Ecosystem, 4-Card Weather & Visual Catalog**: reorganized 4-category Web Studio card catalog with miniature
+  visual thumbnails and dynamic size badges; adds ambient-tinted **Now Playing (`media`)** (Windows WinRT SMTC + macOS
+  `CGO_ENABLED=0` adapter with `96×96` art and per-page zero-poll), pure-local **Pomodoro (`pomodoro`)** with on-device
+  duration picker, interactive Markdown checklist **Quick Note (`note`)** (`POST /api/v1/notes/toggle`), memory-safe
+  **Photo Slideshow (`photo`)** (`<= 400px` JPEG, max 1 decoded `RGB_565` `Bitmap`), 4-mode **Weather** (Overview /
+  Forecast / keyless AQI / pure-Canvas Sun & Moon), Fastfetch 12-field **Host**, and persistent **Notification Center
   (`notification_center`)** with `POST /api/notify` + top-bar unread pill.
-- **Unified `12×4` Multi-Page Canvas & 5-Page Web Console (`127.0.0.1:9090`)**: 3-column Canvas Studio with live
-  magnetic drag-snap/swap, SE corner drag-resize, per-NIC `NET` selector, refined LX04 4" typography across all existing
-  cards (preserving all hardware details), expanded Windows `Program Files`/Registry app scanning with automatic `.exe`
-  icon extraction & monogram tile fallback, and Actions & Push + Notifications workspace.
+- **Flexible Multi-Page Canvas, 15 Presets & 5-Page Web Console (`127.0.0.1:9090`)**: per-page custom canvas grids
+  (`4..16 × 2..8`), explicit `action_grid` cols/rows, universal per-card & page-wide borderless surface mode, `h=1`
+  single-row strips, tall/hero adaptive card typography, 15 categorized scene presets with semantic color-coded
+  thumbnails, exact 1% Windows master volume (`DispCallFunc`), expanded Windows `Program Files`/Registry app scanning
+  with automatic `.exe` icon extraction & monogram fallback.
 - **Per-Page Zero-Poll, Multi-Style Standby & Night Schedule**: per-page `client.state` (`page_id`) keeps server CPU at
   `0.0%` on idle/non-metric pages; on-demand active-page materialization keeps LX04 strictly under `< 30 MB` PSS; plus
   3 pure-Canvas standby styles (`minimal`, `flip`, `info`), one-tap manual standby, and synced night `dim`/`sleep`
