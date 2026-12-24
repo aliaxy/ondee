@@ -157,6 +157,7 @@ export function renderLauncher(root, ctx) {
   const { draft, dirty, status, uiState, onMutate, onSave, onRevert, toast, rerender } = ctx;
   const actions = draft.actions || [];
   const placedIds = collectPlacedActionIds(draft.pages);
+  const missingIds = new Set(status?.missing_action_ids || []);
 
   if (uiState.selectedActionIdx != null && uiState.selectedActionIdx >= actions.length) {
     uiState.selectedActionIdx = -1;
@@ -180,6 +181,7 @@ export function renderLauncher(root, ctx) {
                 ? `<img src="/api/console/icons/${encodeURIComponent(effIcon)}.png" alt="" />`
                 : esc((a.label || "?").slice(0, 2).toUpperCase());
             const isPlaced = placedIds.has(a.id);
+            const isMissing = missingIds.has(a.id);
             const active =
               idx === selIdx
                 ? 'style="border-color:var(--accent-2);background:var(--accent-soft)"'
@@ -193,6 +195,7 @@ export function renderLauncher(root, ctx) {
                       <span>${esc(a.label)}</span>
                       <span class="badge small">${esc(t(`launcher.kind.${a.kind || "app"}`))}</span>
                       <span class="badge small ${isPlaced ? "ok" : "warn"}">${esc(t(isPlaced ? "launcher.onCanvas" : "launcher.notPlaced"))}</span>
+                      ${isMissing ? `<span class="badge small warn" title="${esc(t("bundle.warnMissing"))}">${esc(t("launcher.missingTarget"))}</span>` : ""}
                     </div>
                     <div class="row-sub mono">${esc(a.target)}</div>
                   </div>

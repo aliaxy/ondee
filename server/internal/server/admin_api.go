@@ -69,6 +69,9 @@ func (a *App) adminHandler() http.Handler {
 		mux.HandleFunc("POST "+prefix+"/notifications/clear", a.handleConsoleNotificationsClear)
 		mux.HandleFunc("GET "+prefix+"/weather/search", a.handleConsoleWeatherSearch)
 		mux.HandleFunc("POST "+prefix+"/weather/refresh", a.handleConsoleWeatherRefresh)
+		mux.HandleFunc("GET "+prefix+"/export", a.handleConsoleExport)
+		mux.HandleFunc("POST "+prefix+"/import/preview", a.handleConsoleImportPreview)
+		mux.HandleFunc("POST "+prefix+"/import/apply", a.handleConsoleImportApply)
 	}
 
 	// Zero-build embedded Web Console UI.
@@ -193,6 +196,72 @@ func (a *App) handleAdminMediaLyricsGet(w http.ResponseWriter, r *http.Request) 
 	a.serveMediaLyrics(w, r.PathValue("file"))
 }
 
+func (a *App) handleConsoleExport(w http.ResponseWriter, r *http.Request) {
+	cfg := a.getConfig()
+	mode := strings.TrimSpace(r.URL.Query().Get("mode"))
+	if mode == "" {
+		mode = config.BundleModeFull
+	}
+	pageID := strings.TrimSpace(r.URL.Query().Get("page_id"))
+	bundle, err := config.BuildExportBundle(&cfg, mode, pageID, runtime.GOOS)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	filename := "ondee-backup.json"
+	if mode == config.BundleModePage {
+		filename = "ondee-page.json"
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	writeJSON(w, http.StatusOK, bundle)
+}
+
+func (a *App) handleConsoleImportPreview(w http.ResponseWriter, r *http.Request) {
+	var bundle config.ExportBundle
+	if err := decodeJSON(w, r, &bundle); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cfg := a.getConfig()
+	_, preview, err := config.AnalyzeImportBundle(&cfg, &bundle, runtime.GOOS, nil)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (a *App) handleConsoleImportApply(w http.ResponseWriter, r *http.Request) {
+	var bundle config.ExportBundle
+	if err := decodeJSON(w, r, &bundle); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cfg := a.getConfig()
+	next, preview, err := config.AnalyzeImportBundle(&cfg, &bundle, runtime.GOOS, nil)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if preview.WillBackup {
+		if bakErr := config.BackupConfigFile(a.configDir); bakErr != nil {
+			writeJSONError(w, http.StatusInternalServerError, bakErr.Error())
+			return
+		}
+	}
+	//nolint:contextcheck // hub collector lifetime outlives this HTTP config import request
+	saved, err := a.updateConfigFromAdmin(&next)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"config":  saved,
+		"preview": preview,
+	})
+}
+
 func (a *App) handleAdminPhotoCheck(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Dir string `json:"dir"`
@@ -252,6 +321,7 @@ func (a *App) handleAdminStatus(w http.ResponseWriter, _ *http.Request) {
 		"autostart_enabled":      autoEnabled,
 		"migrated_from_legacy":   cfg.MigratedFromLegacy,
 		"system_actions":         config.SystemActionPresets(),
+		"missing_action_ids":     config.FindMissingActionIDs(cfg.Actions, nil),
 	})
 }
 

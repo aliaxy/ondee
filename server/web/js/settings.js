@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { t } from "./i18n.js";
+import { downloadExportBundle, openImportModal } from "./import-modal.js";
 import { NIGHT_THEME_IDS, normalizeThemeId, THEMES } from "./themes.js";
 
 function esc(s) {
@@ -23,6 +24,7 @@ export function renderSettings(root, ctx) {
     onThemeChange,
     onPanelThemeChange,
     onLangChange,
+    onRefresh,
     toast,
     rerender,
   } = ctx;
@@ -134,6 +136,19 @@ export function renderSettings(root, ctx) {
               </div>`
             : ""
         }
+      </section>
+
+      <section class="card stack" style="gap:10px">
+        <div class="card-head" style="margin-bottom:0">
+          <div>
+            <h2>${esc(t("bundle.sectionTitle"))}</h2>
+            <p class="hint">${esc(t("bundle.sectionHint"))}</p>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn small" id="st-export-full">${esc(t("bundle.exportFull"))}</button>
+            <button type="button" class="btn small primary" id="st-import-bundle">${esc(t("bundle.importBtn"))}</button>
+          </div>
+        </div>
       </section>`;
   } else if (tab === "weather") {
     const wx = draft.weather || {
@@ -407,6 +422,15 @@ export function renderSettings(root, ctx) {
   });
   root.querySelector("#st-panel-theme")?.addEventListener("change", (e) => {
     onPanelThemeChange?.(e.target.value);
+  });
+  root.querySelector("#st-export-full")?.addEventListener("click", () => {
+    downloadExportBundle({ mode: "full", toast });
+  });
+  root.querySelector("#st-import-bundle")?.addEventListener("click", () => {
+    openImportModal({
+      toast,
+      onImported: () => onRefresh?.(),
+    });
   });
 
   root.querySelector("#st-save")?.addEventListener("click", () => {

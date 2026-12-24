@@ -448,6 +448,7 @@ function renderActivePage() {
         uiState: state.uiState,
         currentLang: getLang(),
         currentTheme: state.themePref,
+        onRefresh: () => refreshServerState(false),
         toast,
         rerender: renderActivePage,
         onLangChange: (lang) => {

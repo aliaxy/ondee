@@ -204,7 +204,7 @@ func (s *StateStore) saveLocked() error {
 		return fmt.Errorf("marshal %s: %w", StateFileName, err)
 	}
 	data = append(data, '\n')
-	return writeFileAtomic(s.dir, StateFileName, data, 0o600)
+	return writeFileAtomic(s.dir, StateFileName, data)
 }
 
 func hashToken(raw string) string {

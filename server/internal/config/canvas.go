@@ -1157,10 +1157,10 @@ func cloneCanvasPages(src []CanvasPage) []CanvasPage {
 	out := make([]CanvasPage, len(src))
 	for i := range src {
 		p := src[i]
-		if src[i].Cards != nil {
-			p.Cards = make([]CanvasCard, len(src[i].Cards))
-			for j := range src[i].Cards {
-				card := src[i].Cards[j]
+		if cards := src[i].Cards; cards != nil {
+			p.Cards = make([]CanvasCard, len(cards))
+			for j := range cards {
+				card := cards[j]
 				card.Fields = slices.Clone(card.Fields)
 				card.Metrics = slices.Clone(card.Metrics)
 				card.ActionIDs = slices.Clone(card.ActionIDs)

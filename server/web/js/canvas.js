@@ -9,6 +9,7 @@ import {
   renderMiniWireframe,
 } from "./canvas-modals.js";
 import { getLang, t } from "./i18n.js";
+import { downloadExportBundle, openImportModal } from "./import-modal.js";
 import {
   actionGridCapacity,
   CARD_ACCENTS,
@@ -1250,6 +1251,10 @@ export function renderCanvas(root, ctx) {
         <button type="button" class="btn small primary rail-add-btn" id="cv-open-preset" ${pages.length >= MAX_PAGES ? "disabled" : ""}>
           ${esc(t("monitor.addPage"))}
         </button>
+        <div class="btn-group" style="margin-top:6px;display:grid;grid-template-columns:1fr 1fr;gap:5px">
+          <button type="button" class="btn small" id="cv-export-page" title="${esc(t("bundle.exportPage"))}">${esc(t("bundle.exportShort"))}</button>
+          <button type="button" class="btn small" id="cv-import-page" title="${esc(t("bundle.importTitle"))}">${esc(t("bundle.importShort"))}</button>
+        </div>
       </aside>
 
       <section class="studio-center card">
@@ -1908,6 +1913,19 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
           uiState.selectedCardId = nextPage.cards[0]?.id || null;
         });
       },
+    });
+  });
+
+  root.querySelector("#cv-export-page")?.addEventListener("click", () => {
+    const curPage = draft.pages?.[pageIdx];
+    if (!curPage) return;
+    downloadExportBundle({ mode: "page", pageId: curPage.id, toast });
+  });
+
+  root.querySelector("#cv-import-page")?.addEventListener("click", () => {
+    openImportModal({
+      toast,
+      onImported: () => ctx.onRefresh?.(),
     });
   });
 

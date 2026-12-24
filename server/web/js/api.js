@@ -86,4 +86,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  exportBundle: (mode = "full", pageId = "") => {
+    const qs = new URLSearchParams({ mode });
+    if (pageId) qs.set("page_id", pageId);
+    return requestJSON(`/api/console/export?${qs.toString()}`);
+  },
+  previewImport: (bundle) =>
+    requestJSON("/api/console/import/preview", {
+      method: "POST",
+      body: JSON.stringify(bundle),
+    }),
+  applyImport: (bundle) =>
+    requestJSON("/api/console/import/apply", {
+      method: "POST",
+      body: JSON.stringify(bundle),
+    }),
 };

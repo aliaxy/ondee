@@ -694,7 +694,7 @@ func SaveAtomic(dir string, cfg *Config) error {
 		return fmt.Errorf("create config dir: %w", err)
 	}
 	if existing, err := readFileInDir(dir, ConfigFileName); err == nil && !yamlHasTopLevelKey(existing, "pages") {
-		if bakErr := writeFileAtomic(dir, ConfigBackupFileName, existing, 0o600); bakErr != nil {
+		if bakErr := writeFileAtomic(dir, ConfigBackupFileName, existing); bakErr != nil {
 			return fmt.Errorf("backup legacy %s: %w", ConfigFileName, bakErr)
 		}
 	}
@@ -707,7 +707,7 @@ func SaveAtomic(dir string, cfg *Config) error {
 		return fmt.Errorf("marshal %s: %w", ConfigFileName, err)
 	}
 	header := "# ondee server configuration (hot-reloaded on save)\n"
-	return writeFileAtomic(dir, ConfigFileName, append([]byte(header), data...), 0o600)
+	return writeFileAtomic(dir, ConfigFileName, append([]byte(header), data...))
 }
 
 func (c *Config) hasLegacyLayout() bool {
@@ -1063,7 +1063,7 @@ func readFileInDir(dir, name string) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-func writeFileAtomic(dir, name string, data []byte, perm os.FileMode) error {
+func writeFileAtomic(dir, name string, data []byte) error {
 	tmp, err := os.CreateTemp(dir, "."+name+".*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temp %s: %w", name, err)
@@ -1075,7 +1075,7 @@ func writeFileAtomic(dir, name string, data []byte, perm os.FileMode) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := tmp.Chmod(perm); err != nil {
+	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("chmod temp %s: %w", name, err)
 	}
