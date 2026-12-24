@@ -310,7 +310,7 @@ Primary V1 targets:
      for per-page `0.0%` idle CPU); upgraded Android `BentoPageView` to generic `CanvasPageView` with on-demand
      active-page materialization (`versionCode=5`, `118.0 KB` v2-signed Release APK, `24.8 MB` multi-page PSS on LX04,
      `WebViews: 0`).
-10. **v0.6.0 — Card Ecosystem Enrichment, Notification Center, Visual Polish & Bugfixes** *(Implemented)*:
+10. **v0.6.0 — Card Ecosystem Enrichment, Notification Center, Visual Polish & Bugfixes** *(Released)*:
     - **Card Catalog Reorganization & Visual Previews**: reorganized the Web Studio catalog into **All** + 4 usage
       categories (**Hardware Monitor**, **Desk & Productivity**, **Media & Controls**, **Feeds & Push**), each card
       displaying a miniature visual preview thumbnail plus default & minimum size badges.
@@ -356,8 +356,35 @@ Primary V1 targets:
         extracted icons on save/reload, fixed Windows master volume 2%-quantized `+6/-4` rounding via `oleaut32`
         `DispCallFunc` (`SetMasterVolumeLevelScalar`), added clean monogram/kind-icon fallback on Android
         (`CanvasActionTileCardView` / `CanvasActionGridCardView`), and added "On Canvas / Not Placed" status + one-click
-        "Place on Canvas" in the Web Actions Library. Built `versionCode=6` v2-signed Release APK at `153.8 KB`
-        (`157,498 B` < `500 KB` budget).
-11. **v0.7.0 / Backlog**: `hotkey` macro actions, custom launcher icon uploads, synced `media` lyrics, unprivileged
-    native ICMP Ping (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), extra panel color themes, and Linux
-    server adapter.
+        "Place on Canvas" in the Web Actions Library. Released at `85943d6` with all 5 CI checks green and `versionCode=6`
+        v2-signed Release APK at `153.8 KB` (`157,498 B` < `500 KB` budget), verified on macOS, Windows, and LX04.
+11. **v0.7.0 — "Ondée · Liquid Glass" Visual System, Hotkey Macros, Synced Lyrics & Ecosystem Polish** *(Planned)*:
+    - **"Ondée · Liquid Glass" Dual-Platform Theme System**: unified visual language anchored in `ondée`'s quiet,
+      restrained imagery of rain-kissed window glass, dawn light, moonlight, and deskside calm—implemented with real
+      zero-build CSS Liquid Glass (`backdrop-filter`, soft atmospheric rain-sky gradients, 1px top specular highlight
+      strokes, floating pill chrome) on the Web Console, and **zero-blur vector specular glass** (static cached
+      gradient canvas backdrop, translucent glass card surfaces, and `LayerDrawable` top-lit/bottom-shaded 1px
+      refractive borders with `0` real-time blur and `0` extra bitmap heap) on Android / LX04. Ships 5 sky-and-rain
+      presets (**Moonlight Rain** default dark, **Dawn Mist** bright light, **After Rain** crisp pale sky, **Ink Rain**
+      AMOLED pure black, **Dusk Rain** warm low-glare dark), synced by default between Web Console and Android panel
+      (with an option to decouple), 1:1 mirrored in Web Studio Live Preview, and optionally linked to Night Schedule
+      (daytime light preset automatically switching to a dark preset at night).
+    - **Hotkey Macro Actions (`kind: "hotkey"`)**: supports both single key chords and sequential 2–5 step macros with
+      optional per-step delay (ms); Web Console provides interactive key-chord recording plus manual step editing;
+      executes with zero external runtime dependencies via Win32 `user32.dll` `SendInput` on Windows and `CGO_ENABLED=0`
+      native automation on macOS (with Accessibility permission guidance in Settings & Diagnostics).
+    - **Synced `media` Lyrics**: keyless online LRC lookup (LRCLIB) backed by a bounded local disk cache, fetched only
+      on track change when an active client is viewing a lyrics-enabled `media` card (`0` background polling, optional
+      disable switch). Reuses the `media` card with a per-card `show_lyrics` toggle (2–3 highlighted lines on medium
+      cards; left controls + right 3–5 line synced pane on wide/tall cards); Android interpolates active lines locally
+      with discrete highlight updates (`< 3%` CPU, no continuous scroll animation).
+    - **Canvas & Layout Import/Export**: both single-page template export/import and full-canvas backup export/import
+      as sanitized JSON (strictly excluding tokens, certificates, and device IDs); cross-OS imports highlight missing
+      host-local app actions with a non-blocking warning badge instead of failing, and full overwrites create an
+      automatic `.bak` backup first.
+    - **On-Demand Update Checks & Desktop Packaging Polish**: checks GitHub Releases only when the Web Console is opened
+      or manually refreshed (locally cached, zero background polling), showing an update banner plus an Android APK
+      version-lag indicator; wraps macOS releases into a standard menu-bar `ondee.app` bundle (`LSUIElement=true`, no
+      Dock icon, double-click ready) and adds quick "Open Config / Logs Folder" controls in Settings & Diagnostics.
+12. **v0.8.0 / Backlog**: custom launcher icon uploads (`64×64` cached PNG), unprivileged native ICMP Ping
+    (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), and Linux server adapter.
