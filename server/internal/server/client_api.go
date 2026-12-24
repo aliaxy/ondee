@@ -101,12 +101,14 @@ func (a *App) handleActionExec(w http.ResponseWriter, r *http.Request, _ *config
 		found  bool
 		kind   string
 		target string
+		steps  []config.HotkeyStep
 	)
 	for i := range cfg.Actions {
 		if cfg.Actions[i].ID == req.ActionID {
 			found = true
 			kind = cfg.Actions[i].Kind
 			target = cfg.Actions[i].Target
+			steps = cfg.Actions[i].Steps
 			break
 		}
 	}
@@ -117,8 +119,18 @@ func (a *App) handleActionExec(w http.ResponseWriter, r *http.Request, _ *config
 			target = sysTarget
 		}
 	}
-	if !found || target == "" {
+	if !found || (kind != config.ActionKindHotkey && target == "") {
 		writeJSON(w, http.StatusNotFound, protocol.ActionExecResponse{OK: false, Error: "unknown action_id"})
+		return
+	}
+
+	if kind == config.ActionKindHotkey {
+		normSteps, _ := config.NormalizeHotkeySteps(steps, target)
+		if err := platform.ExecuteHotkeySteps(r.Context(), normSteps); err != nil {
+			writeJSON(w, http.StatusInternalServerError, protocol.ActionExecResponse{OK: false, Error: err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, protocol.ActionExecResponse{OK: true, Mode: string(platform.LaunchModeExecuted)})
 		return
 	}
 

@@ -4389,3 +4389,66 @@ body {
 .lx04-screen[data-panel-theme="bruine"] .lx04-single-tile-ico {
   color: var(--p-accent);
 }
+
+/* Hotkey Macro Interactive Recorder */
+.hk-editor {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.hk-step-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hk-step-idx {
+  width: 18px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.hk-keys-input {
+  flex: 1;
+  min-width: 110px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.hk-rec-btn.recording {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.hk-delay-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.hk-delay-input {
+  width: 58px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 11.5px;
+}
+
+.hk-pretty-line {
+  margin-left: 24px;
+  font-size: 11px;
+  color: var(--accent);
+  font-weight: 600;
+}

@@ -1,4 +1,10 @@
 import { api } from "./api.js";
+import {
+  bindHotkeyEditor,
+  ensureHotkeySteps,
+  renderHotkeyEditorHTML,
+  summarizeHotkeySteps,
+} from "./hotkey-editor.js";
 import { getLang, t } from "./i18n.js";
 import { renderSystemIconSVG } from "./preview.js";
 
@@ -42,6 +48,7 @@ function kindIconToken(kind) {
   if (kind === "url") return "sys:kind_url";
   if (kind === "folder") return "sys:kind_folder";
   if (kind === "command") return "sys:kind_command";
+  if (kind === "hotkey") return "sys:kind_hotkey";
   return "";
 }
 
@@ -204,16 +211,22 @@ export function renderLauncher(root, ctx) {
   if (selectedAction) {
     const curKind = selectedAction.kind || "app";
     const targetInputHTML =
-      curKind === "system"
-        ? `<select id="lc-edit-target">
-            ${sysPresets
-              .map(
-                (p) =>
-                  `<option value="${esc(p.target)}" ${selectedAction.target === p.target ? "selected" : ""}>${esc(getLang() === "zh" ? p.label_zh : p.label)} (${esc(p.target)})</option>`,
-              )
-              .join("")}
-          </select>`
-        : `<input type="text" id="lc-edit-target" value="${esc(selectedAction.target)}" placeholder="${esc(placeholderForKind(curKind, status?.os))}" />`;
+      curKind === "hotkey"
+        ? renderHotkeyEditorHTML(
+            ensureHotkeySteps(selectedAction.steps, selectedAction.target),
+            status?.os,
+            "lc-edit",
+          )
+        : curKind === "system"
+          ? `<label class="field"><span>${esc(t("launcher.form.target"))}</span><select id="lc-edit-target">
+              ${sysPresets
+                .map(
+                  (p) =>
+                    `<option value="${esc(p.target)}" ${selectedAction.target === p.target ? "selected" : ""}>${esc(getLang() === "zh" ? p.label_zh : p.label)} (${esc(p.target)})</option>`,
+                )
+                .join("")}
+            </select></label>`
+          : `<label class="field"><span>${esc(t("launcher.form.target"))}</span><input type="text" id="lc-edit-target" value="${esc(selectedAction.target)}" placeholder="${esc(placeholderForKind(curKind, status?.os))}" /></label>`;
     inspectorHTML = `
       <div class="card-head" style="margin-bottom:0">
         <h2>${esc(t("launcher.inspectorEdit"))}</h2>
@@ -223,7 +236,7 @@ export function renderLauncher(root, ctx) {
         <label class="field">
           <span>${esc(t("launcher.form.kind"))}</span>
           <select id="lc-edit-kind">
-            ${["app", "url", "folder", "command", "system"]
+            ${["app", "url", "folder", "command", "hotkey", "system"]
               .map(
                 (k) =>
                   `<option value="${k}" ${curKind === k ? "selected" : ""}>${esc(t(`launcher.kind.${k}`))}</option>`,
@@ -236,10 +249,7 @@ export function renderLauncher(root, ctx) {
           <input type="text" id="lc-edit-label" value="${esc(selectedAction.label)}" maxlength="32" />
         </label>
       </div>
-      <label class="field">
-        <span>${esc(t("launcher.form.target"))}</span>
-        ${targetInputHTML}
-      </label>
+      ${targetInputHTML}
       <div class="row-between" style="margin-top:4px">
         <div class="btn-group">
           <button type="button" class="btn small primary" id="lc-edit-apply">${esc(t("launcher.form.apply"))}</button>
@@ -320,7 +330,7 @@ export function renderLauncher(root, ctx) {
             <label class="field">
               <span>${esc(t("launcher.form.kind"))}</span>
               <select id="lc-new-kind">
-                ${["app", "url", "folder", "command"]
+                ${["app", "url", "folder", "command", "hotkey"]
                   .map(
                     (k) =>
                       `<option value="${k}" ${form.kind === k ? "selected" : ""}>${esc(t(`launcher.kind.${k}`))}</option>`,
@@ -333,10 +343,18 @@ export function renderLauncher(root, ctx) {
               <input type="text" id="lc-new-label" value="${esc(form.label)}" maxlength="32" />
             </label>
           </div>
-          <label class="field">
-            <span>${esc(t("launcher.form.target"))}</span>
-            <input type="text" id="lc-new-target" value="${esc(form.target)}" placeholder="${esc(placeholderForKind(form.kind, status?.os))}" />
-          </label>
+          ${
+            form.kind === "hotkey"
+              ? renderHotkeyEditorHTML(
+                  ensureHotkeySteps(form.steps, form.target),
+                  status?.os,
+                  "lc-new",
+                )
+              : `<label class="field">
+                  <span>${esc(t("launcher.form.target"))}</span>
+                  <input type="text" id="lc-new-target" value="${esc(form.target)}" placeholder="${esc(placeholderForKind(form.kind, status?.os))}" />
+                </label>`
+          }
           <div class="btn-group">
             <button type="button" class="btn small primary" id="lc-new-submit">${esc(t("common.add"))}</button>
             <button type="button" class="btn small" id="lc-new-test">${esc(t("common.test"))}</button>
@@ -440,7 +458,7 @@ export function renderLauncher(root, ctx) {
       const a = actions[Number(btn.dataset.rowTest)];
       if (!a) return;
       try {
-        const res = await api.testAction(a.kind || "app", a.target);
+        const res = await api.testAction(a.kind || "app", a.target, a.steps);
         toast(t("launcher.testOk", { mode: res.mode || "ok" }));
       } catch (err) {
         toast(err.message, true);
@@ -458,7 +476,14 @@ export function renderLauncher(root, ctx) {
     onMutate((d) => {
       if (!d.actions[selIdx]) return;
       d.actions[selIdx].kind = nextKind;
-      if (nextKind === "system" && !sysPresets.some((p) => p.target === d.actions[selIdx].target)) {
+      if (nextKind === "hotkey") {
+        d.actions[selIdx].steps = ensureHotkeySteps(d.actions[selIdx].steps);
+        d.actions[selIdx].target = summarizeHotkeySteps(d.actions[selIdx].steps);
+        d.actions[selIdx].icon = "sys:kind_hotkey";
+      } else if (
+        nextKind === "system" &&
+        !sysPresets.some((p) => p.target === d.actions[selIdx].target)
+      ) {
         const first = sysPresets[0];
         if (first) {
           d.actions[selIdx].target = first.target;
@@ -467,9 +492,44 @@ export function renderLauncher(root, ctx) {
       }
     });
   });
+  let editHotkeySteps = selectedAction
+    ? ensureHotkeySteps(selectedAction.steps, selectedAction.target)
+    : [];
+  if (selectedAction && (selectedAction.kind || "app") === "hotkey") {
+    bindHotkeyEditor(root, {
+      prefix: "lc-edit",
+      steps: editHotkeySteps,
+      onChange: (nextSteps, shouldRerender) => {
+        editHotkeySteps = nextSteps;
+        selectedAction.steps = nextSteps;
+        selectedAction.target = summarizeHotkeySteps(nextSteps);
+        if (shouldRerender) rerender();
+      },
+    });
+  }
   root.querySelector("#lc-edit-apply")?.addEventListener("click", () => {
     const kind = root.querySelector("#lc-edit-kind")?.value || "app";
     const label = root.querySelector("#lc-edit-label")?.value.trim();
+    if (kind === "hotkey") {
+      const cleaned = editHotkeySteps.filter((s) => String(s.keys || "").trim());
+      if (!label || cleaned.length === 0) {
+        toast(t("hotkey.requiredErr"), true);
+        return;
+      }
+      onMutate((d) => {
+        if (d.actions[selIdx]) {
+          d.actions[selIdx] = {
+            ...d.actions[selIdx],
+            kind: "hotkey",
+            label,
+            target: summarizeHotkeySteps(cleaned),
+            steps: cleaned,
+            icon: "sys:kind_hotkey",
+          };
+        }
+      });
+      return;
+    }
     const target = root.querySelector("#lc-edit-target")?.value.trim();
     if (!label || !target) {
       toast("Label & target required", true);
@@ -480,15 +540,23 @@ export function renderLauncher(root, ctx) {
     const nextIcon = kind === "system" ? `sys:${target}` : targetChanged ? "" : selectedAction.icon;
     onMutate((d) => {
       if (d.actions[selIdx]) {
-        d.actions[selIdx] = { ...d.actions[selIdx], kind, label, target, icon: nextIcon };
+        d.actions[selIdx] = {
+          ...d.actions[selIdx],
+          kind,
+          label,
+          target,
+          steps: undefined,
+          icon: nextIcon,
+        };
       }
     });
   });
   root.querySelector("#lc-edit-test")?.addEventListener("click", async () => {
     const kind = root.querySelector("#lc-edit-kind")?.value || selectedAction?.kind || "app";
     const target = root.querySelector("#lc-edit-target")?.value.trim() || selectedAction?.target;
+    const steps = kind === "hotkey" ? editHotkeySteps : undefined;
     try {
-      const res = await api.testAction(kind, target);
+      const res = await api.testAction(kind, target, steps);
       toast(t("launcher.testOk", { mode: res.mode || "ok" }));
     } catch (err) {
       toast(err.message, true);
@@ -576,10 +644,18 @@ export function renderLauncher(root, ctx) {
   });
 
   if (!uiState.customForm) {
-    uiState.customForm = { kind: "url", label: "", target: "" };
+    uiState.customForm = {
+      kind: "url",
+      label: "",
+      target: "",
+      steps: [{ keys: "", delay_ms: 80 }],
+    };
   }
   root.querySelector("#lc-new-kind")?.addEventListener("change", (e) => {
     uiState.customForm.kind = e.target.value;
+    if (uiState.customForm.kind === "hotkey") {
+      uiState.customForm.steps = ensureHotkeySteps(uiState.customForm.steps);
+    }
     rerender();
   });
   root.querySelector("#lc-new-label")?.addEventListener("input", (e) => {
@@ -588,9 +664,47 @@ export function renderLauncher(root, ctx) {
   root.querySelector("#lc-new-target")?.addEventListener("input", (e) => {
     uiState.customForm.target = e.target.value;
   });
+  if (uiState.customForm.kind === "hotkey" && !selectedAction && addTab === "custom") {
+    bindHotkeyEditor(root, {
+      prefix: "lc-new",
+      steps: ensureHotkeySteps(uiState.customForm.steps),
+      onChange: (nextSteps, shouldRerender) => {
+        uiState.customForm.steps = nextSteps;
+        uiState.customForm.target = summarizeHotkeySteps(nextSteps);
+        if (shouldRerender) rerender();
+      },
+    });
+  }
   root.querySelector("#lc-new-submit")?.addEventListener("click", () => {
     const { kind } = uiState.customForm;
     const label = (uiState.customForm.label || "").trim();
+    if (kind === "hotkey") {
+      const cleaned = ensureHotkeySteps(uiState.customForm.steps).filter((s) =>
+        String(s.keys || "").trim(),
+      );
+      if (!label || cleaned.length === 0) {
+        toast(t("hotkey.requiredErr"), true);
+        return;
+      }
+      onMutate((d) => {
+        d.actions.push({
+          id: slugId(label, d.actions),
+          kind: "hotkey",
+          label,
+          target: summarizeHotkeySteps(cleaned),
+          steps: cleaned,
+          icon: "sys:kind_hotkey",
+        });
+      });
+      uiState.customForm = {
+        kind: "hotkey",
+        label: "",
+        target: "",
+        steps: [{ keys: "", delay_ms: 80 }],
+      };
+      rerender();
+      return;
+    }
     const target = (uiState.customForm.target || "").trim();
     if (!label || !target) {
       toast("Label & target required", true);
@@ -599,12 +713,13 @@ export function renderLauncher(root, ctx) {
     onMutate((d) => {
       d.actions.push({ id: slugId(label, d.actions), kind, label, target, icon: "" });
     });
-    uiState.customForm = { kind, label: "", target: "" };
+    uiState.customForm = { kind, label: "", target: "", steps: [{ keys: "", delay_ms: 80 }] };
     rerender();
   });
   root.querySelector("#lc-new-test")?.addEventListener("click", async () => {
     try {
-      const res = await api.testAction(uiState.customForm.kind, uiState.customForm.target);
+      const steps = uiState.customForm.kind === "hotkey" ? uiState.customForm.steps : undefined;
+      const res = await api.testAction(uiState.customForm.kind, uiState.customForm.target, steps);
       toast(t("launcher.testOk", { mode: res.mode || "ok" }));
     } catch (err) {
       toast(err.message, true);

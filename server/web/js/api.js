@@ -30,10 +30,10 @@ export const api = {
   rejectPairing: (id) =>
     requestJSON(`/api/console/pairing/${encodeURIComponent(id)}/reject`, { method: "POST" }),
   scanApps: () => requestJSON("/api/console/apps/scan"),
-  testAction: (kind, target) =>
+  testAction: (kind, target, steps = undefined) =>
     requestJSON("/api/console/actions/test", {
       method: "POST",
-      body: JSON.stringify({ kind, target }),
+      body: JSON.stringify(steps ? { kind, target, steps } : { kind, target }),
     }),
   controlVolume: (payload) =>
     requestJSON("/api/console/volume", {

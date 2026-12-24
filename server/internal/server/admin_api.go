@@ -366,10 +366,24 @@ func (a *App) handleAdminAppsScan(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleAdminActionTest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Kind   string `json:"kind"`
-		Target string `json:"target"`
+		Kind   string              `json:"kind"`
+		Target string              `json:"target"`
+		Steps  []config.HotkeyStep `json:"steps,omitempty"`
 	}
-	if err := decodeJSON(w, r, &body); err != nil || strings.TrimSpace(body.Target) == "" {
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Kind == config.ActionKindHotkey {
+		normSteps, _ := config.NormalizeHotkeySteps(body.Steps, body.Target)
+		if err := platform.ExecuteHotkeySteps(r.Context(), normSteps); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": platform.LaunchModeExecuted})
+		return
+	}
+	if strings.TrimSpace(body.Target) == "" {
 		writeJSONError(w, http.StatusBadRequest, "missing target")
 		return
 	}
@@ -491,20 +505,24 @@ func (a *App) handleConsoleDiagnostics(w http.ResponseWriter, _ *http.Request) {
 	for i := range lanAddrs {
 		lanIPs[i] = lanAddrs[i].IP
 	}
+	axSupported, axGranted, axDetail := platform.HotkeyAccessibilityStatus()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":                a.version,
-		"go_version":             runtime.Version(),
-		"os":                     runtime.GOOS,
-		"arch":                   runtime.GOARCH,
-		"config_dir":             a.configDir,
-		"log_path":               filepath.Join(a.configDir, instance.DefaultLogFileName),
-		"lhm_url":                cfg.Windows.LHMURL,
-		"uptime_sec":             int64(time.Since(a.startedAt).Seconds()),
-		"lan_ips":                lanIPs,
-		"lan_addrs":              lanAddrs,
-		"connected_clients":      total,
-		"active_metrics_clients": active,
-		"sources":                sources,
+		"version":                 a.version,
+		"go_version":              runtime.Version(),
+		"os":                      runtime.GOOS,
+		"arch":                    runtime.GOARCH,
+		"config_dir":              a.configDir,
+		"log_path":                filepath.Join(a.configDir, instance.DefaultLogFileName),
+		"lhm_url":                 cfg.Windows.LHMURL,
+		"uptime_sec":              int64(time.Since(a.startedAt).Seconds()),
+		"lan_ips":                 lanIPs,
+		"lan_addrs":               lanAddrs,
+		"connected_clients":       total,
+		"active_metrics_clients":  active,
+		"accessibility_supported": axSupported,
+		"accessibility_granted":   axGranted,
+		"accessibility_detail":    axDetail,
+		"sources":                 sources,
 	})
 }
 

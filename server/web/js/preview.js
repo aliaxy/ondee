@@ -778,6 +778,8 @@ export function renderSystemIconSVG(iconOrTarget, size = 18) {
       return `<svg ${common}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
     case "kind_command":
       return `<svg ${common}><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`;
+    case "kind_hotkey":
+      return `<svg ${common}><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9.5h1M10.5 9.5h1M14.5 9.5h1M17.5 9.5h0.5M6.5 13h1M10.5 13h1M14.5 13h1M8 16h8"/></svg>`;
     default:
       return `<svg ${common}><circle cx="12" cy="12" r="8"/></svg>`;
   }

@@ -321,6 +321,16 @@ export function renderSettings(root, ctx) {
         </div>
 
         <div class="field" style="margin-top:6px">
+          <span>${esc(t("settings.hotkeyPerm"))}</span>
+          <div class="list-row" style="padding:8px 12px">
+            <div class="row-main">
+              <span class="badge ${diag?.accessibility_granted ? "ok" : "warn"}">${esc(t(diag?.accessibility_granted ? "settings.hotkeyGranted" : "settings.hotkeyMissing"))}</span>
+              <span class="hint" style="margin:0">${esc(diag?.accessibility_detail || "—")}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="field" style="margin-top:6px">
           <span>${esc(t("settings.lhmLabel"))}</span>
           <div class="btn-group" style="width:100%">
             <input type="text" id="st-lhm-url" value="${esc(lhmVal)}" placeholder="http://127.0.0.1:8085/data.json" style="flex:1;min-width:220px" />

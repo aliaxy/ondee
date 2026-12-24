@@ -1,4 +1,10 @@
 import { api } from "./api.js";
+import {
+  bindHotkeyEditor,
+  ensureHotkeySteps,
+  renderHotkeyEditorHTML,
+  summarizeHotkeySteps,
+} from "./hotkey-editor.js";
 import { getLang, t } from "./i18n.js";
 import { renderSystemIconSVG } from "./preview.js";
 
@@ -59,7 +65,7 @@ export function openActionPickerModal({
   let query = "";
   let scanQuery = "";
   let bound = [...selectedIds];
-  const form = { kind: "url", label: "", target: "" };
+  const form = { kind: "url", label: "", target: "", steps: [{ keys: "", delay_ms: 80 }] };
 
   const backdrop = document.createElement("div");
   backdrop.id = "ondee-action-modal";
@@ -197,7 +203,7 @@ export function openActionPickerModal({
           <label class="field">
             <span>${esc(t("launcher.form.kind"))}</span>
             <select id="am-kind">
-              ${["app", "url", "folder", "command"]
+              ${["app", "url", "folder", "command", "hotkey"]
                 .map(
                   (k) =>
                     `<option value="${k}" ${form.kind === k ? "selected" : ""}>${esc(t(`launcher.kind.${k}`))}</option>`,
@@ -210,10 +216,14 @@ export function openActionPickerModal({
             <input type="text" id="am-label" value="${esc(form.label)}" maxlength="32" />
           </label>
         </div>
-        <label class="field">
-          <span>${esc(t("launcher.form.target"))}</span>
-          <input type="text" id="am-target" value="${esc(form.target)}" placeholder="${esc(placeholderForKind(form.kind, status?.os))}" />
-        </label>
+        ${
+          form.kind === "hotkey"
+            ? renderHotkeyEditorHTML(ensureHotkeySteps(form.steps, form.target), status?.os, "am")
+            : `<label class="field">
+                <span>${esc(t("launcher.form.target"))}</span>
+                <input type="text" id="am-target" value="${esc(form.target)}" placeholder="${esc(placeholderForKind(form.kind, status?.os))}" />
+              </label>`
+        }
         <div class="btn-group">
           <button type="button" class="btn small primary" id="am-create-bind">${esc(t("canvas.addAndBind"))}</button>
           <button type="button" class="btn small" id="am-test">${esc(t("common.test"))}</button>
@@ -323,6 +333,7 @@ export function openActionPickerModal({
 
     backdrop.querySelector("#am-kind")?.addEventListener("change", (e) => {
       form.kind = e.target.value;
+      if (form.kind === "hotkey") form.steps = ensureHotkeySteps(form.steps);
       render();
     });
     backdrop.querySelector("#am-label")?.addEventListener("input", (e) => {
@@ -331,9 +342,21 @@ export function openActionPickerModal({
     backdrop.querySelector("#am-target")?.addEventListener("input", (e) => {
       form.target = e.target.value;
     });
+    if (tab === "custom" && form.kind === "hotkey") {
+      bindHotkeyEditor(backdrop, {
+        prefix: "am",
+        steps: ensureHotkeySteps(form.steps),
+        onChange: (nextSteps, shouldRerender) => {
+          form.steps = nextSteps;
+          form.target = summarizeHotkeySteps(nextSteps);
+          if (shouldRerender) render();
+        },
+      });
+    }
     backdrop.querySelector("#am-test")?.addEventListener("click", async () => {
       try {
-        const res = await api.testAction(form.kind, form.target);
+        const steps = form.kind === "hotkey" ? form.steps : undefined;
+        const res = await api.testAction(form.kind, form.target, steps);
         toast(t("launcher.testOk", { mode: res.mode || "ok" }));
       } catch (err) {
         toast(err.message, true);
@@ -341,6 +364,25 @@ export function openActionPickerModal({
     });
     backdrop.querySelector("#am-create-bind")?.addEventListener("click", () => {
       const label = form.label.trim();
+      if (form.kind === "hotkey") {
+        const cleaned = ensureHotkeySteps(form.steps).filter((s) => String(s.keys || "").trim());
+        if (!label || cleaned.length === 0) {
+          toast(t("hotkey.requiredErr"), true);
+          return;
+        }
+        const newAction = {
+          id: slugId(label, draftActions),
+          kind: "hotkey",
+          label,
+          target: summarizeHotkeySteps(cleaned),
+          steps: cleaned,
+          icon: "sys:kind_hotkey",
+        };
+        bound.push(newAction.id);
+        onCreateAndBind({ actionId: newAction.id, newAction });
+        close();
+        return;
+      }
       const target = form.target.trim();
       if (!label || !target) {
         toast("Label & target required", true);

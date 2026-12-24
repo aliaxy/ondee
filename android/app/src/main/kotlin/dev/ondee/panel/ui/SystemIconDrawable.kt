@@ -128,6 +128,15 @@ class SystemIconDrawable(
                 canvas.drawPath(path, paint)
                 canvas.drawLine(px(12f), py(17.5f), px(19.5f), py(17.5f), paint)
             }
+            "kind_hotkey" -> {
+                rect.set(px(3f), py(6f), px(21f), py(18f))
+                canvas.drawRoundRect(rect, 2.2f * u, 2.2f * u, paint)
+                canvas.drawPoint(px(7f), py(10f), paint)
+                canvas.drawPoint(px(10.5f), py(10f), paint)
+                canvas.drawPoint(px(14f), py(10f), paint)
+                canvas.drawPoint(px(17f), py(10f), paint)
+                canvas.drawLine(px(8f), py(14.5f), px(16f), py(14.5f), paint)
+            }
             else -> {
                 canvas.drawCircle(px(12f), py(12f), 7.5f * u, paint)
             }
