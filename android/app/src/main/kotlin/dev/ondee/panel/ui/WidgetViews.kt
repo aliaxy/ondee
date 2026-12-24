@@ -1018,8 +1018,7 @@ class MetricsPageView(
             WidgetKind.MEDIA ->
                 CanvasMediaCardView(
                     context = context,
-                    compact = tight,
-                    short = false,
+                    layout = MediaCardLayout(compact = tight, short = false),
                     onMediaOp = {},
                     onRequestArt = { _, cb -> cb(null) },
                 )

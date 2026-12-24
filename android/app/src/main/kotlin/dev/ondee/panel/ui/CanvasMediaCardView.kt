@@ -14,23 +14,36 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.ondee.panel.R
+import dev.ondee.panel.protocol.LyricsPayload
 import dev.ondee.panel.protocol.MediaInfo
 import dev.ondee.panel.protocol.Widget
 import java.util.Locale
 
+data class MediaCardLayout(
+    val compact: Boolean,
+    val short: Boolean,
+    val tall: Boolean = false,
+    val wide: Boolean = false,
+)
+
 /**
- * PhoneBox-inspired Now Playing card with zero-blur dominant-color ambient gradient tint, player
- * source pill, formatted mm:ss progress timestamps, elevated circular play/pause button, and
- * adaptive layouts across 6x4 (tall), 6x2 (standard), and h==1 (compact strip).
+ * Now Playing card with zero-blur dominant-color ambient gradient tint, player source pill,
+ * formatted mm:ss progress timestamps, elevated circular play/pause button, optional synced LRC
+ * lyrics pane (discrete line highlight updates, zero continuous scroll animation), and adaptive
+ * layouts across wide split, tall, standard, and h==1 compact strip.
  */
 class CanvasMediaCardView(
     context: Context,
-    private val compact: Boolean,
-    private val short: Boolean,
+    private val layout: MediaCardLayout,
     private val onMediaOp: (String) -> Unit,
     private val onRequestArt: (String, (Bitmap?) -> Unit) -> Unit,
-    private val tall: Boolean = false,
+    private val onRequestLyrics: (String, (LyricsPayload?) -> Unit) -> Unit = { _, cb -> cb(null) },
 ) : LinearLayout(context), WidgetBindable {
+    private val compact: Boolean = layout.compact
+    private val short: Boolean = layout.short
+    private val tall: Boolean = layout.tall
+    private val wide: Boolean = layout.wide
+
     private val artBox: FrameLayout
     private val artImage: ImageView
     private val artPlaceholder: ImageView
@@ -41,11 +54,13 @@ class CanvasMediaCardView(
     private val elapsedView: TextView
     private val durationView: TextView
     private val timeRow: LinearLayout
+    private val lyricsView: MediaLyricsView
     private val playDrawable = MediaIconDrawable("play", 0xFF0B0E14.toInt())
     private var accentColor = OndeeTheme.ACCENT_SKY
     private var ambientTint: Int? = null
     private var isBorderless: Boolean = false
     private var lastArtHash: String? = null
+    private var lastLyricsHash: String? = null
     private var lastMedia: MediaInfo? = null
     private var lastAvailable = false
 
@@ -53,8 +68,8 @@ class CanvasMediaCardView(
         get() = lastAvailable && lastMedia?.playing == true && (lastMedia?.durationMs ?: 0L) > 0L
 
     init {
-        orientation = if (short) HORIZONTAL else VERTICAL
-        if (short) gravity = Gravity.CENTER_VERTICAL
+        orientation = if (short || wide) HORIZONTAL else VERTICAL
+        if (short || wide) gravity = Gravity.CENTER_VERTICAL
         applyAmbientBackground(null)
         val padH = OndeeTheme.dp(context, if (compact) 10f else 13f)
         val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 8f else 11f)
@@ -131,6 +146,14 @@ class CanvasMediaCardView(
                 addView(durationView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             }
 
+        lyricsView =
+            MediaLyricsView(
+                    context = context,
+                    lineSlots = if (wide && tall) 5 else 3,
+                    compact = compact,
+                )
+                .apply { visibility = GONE }
+
         val btnRow = buildControlsRow(context)
         mountLayout(artSize, btnRow)
     }
@@ -162,28 +185,53 @@ class CanvasMediaCardView(
             return
         }
 
-        if (tall) {
-            gravity = Gravity.CENTER_HORIZONTAL
+        if (wide) {
+            val leftCol =
+                LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            mountStandardVerticalInto(leftCol, artSize, btnRow)
+            addView(leftCol, LayoutParams(0, LayoutParams.MATCH_PARENT, 1.05f))
             addView(
+                lyricsView,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 0.95f).apply {
+                    leftMargin = OndeeTheme.dp(context, 10f)
+                },
+            )
+            return
+        }
+
+        mountStandardVerticalInto(this, artSize, btnRow)
+    }
+
+    private fun mountStandardVerticalInto(
+        container: LinearLayout,
+        artSize: Int,
+        btnRow: LinearLayout,
+    ) {
+        if (tall && !wide) {
+            container.gravity = Gravity.CENTER_HORIZONTAL
+            container.addView(
                 artBox,
                 LayoutParams(artSize, artSize).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                     topMargin = OndeeTheme.dp(context, 4f)
                 },
             )
-            addView(
+            container.addView(
                 sourceView,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     topMargin = OndeeTheme.dp(context, 8f)
                 },
             )
-            addView(
+            container.addView(
                 titleView,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     topMargin = OndeeTheme.dp(context, 2f)
                 },
             )
-            addView(
+            container.addView(
                 artistView,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     topMargin = OndeeTheme.dp(context, 2f)
@@ -223,22 +271,33 @@ class CanvasMediaCardView(
                     leftMargin = OndeeTheme.dp(context, 9f)
                 },
             )
-            addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            container.addView(
+                topRow,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+            )
         }
 
-        addView(
+        container.addView(
             progressBar,
             LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 4f)).apply {
-                topMargin = OndeeTheme.dp(context, if (tall) 10f else 6f)
+                topMargin = OndeeTheme.dp(context, if (tall && !wide) 10f else 6f)
             },
         )
-        addView(
+        container.addView(
             timeRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = OndeeTheme.dp(context, 2f)
             },
         )
-        addView(
+        if (!wide) {
+            container.addView(
+                lyricsView,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = OndeeTheme.dp(context, 4f)
+                },
+            )
+        }
+        container.addView(
             btnRow,
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
                 topMargin = OndeeTheme.dp(context, 4f)
@@ -383,6 +442,7 @@ class CanvasMediaCardView(
             artistView.visibility = if (widget.sub.isEmpty()) GONE else VISIBLE
             playDrawable.setIcon(if (media.playing) "pause" else "play", 0xFF0B0E14.toInt())
             updateArt(media.art)
+            updateLyrics(if (media.showLyrics) media.lyricsHash else "")
         } else {
             sourceView.text = "MEDIA"
             sourceView.setTextColor(OndeeTheme.TEXT_DIM)
@@ -392,6 +452,7 @@ class CanvasMediaCardView(
             artistView.visibility = VISIBLE
             playDrawable.setIcon("play", 0xFF0B0E14.toInt())
             updateArt("")
+            updateLyrics("")
         }
         tickProgress(System.currentTimeMillis())
     }
@@ -402,6 +463,7 @@ class CanvasMediaCardView(
         if (!lastAvailable || m == null || m.durationMs <= 0L) {
             progressBar.setProgress(0f, barCol)
             timeRow.visibility = GONE
+            lyricsView.visibility = GONE
             return
         }
         val elapsed =
@@ -414,6 +476,32 @@ class CanvasMediaCardView(
             val duTxt = formatDurationMs(m.durationMs)
             if (elapsedView.text.toString() != elTxt) elapsedView.text = elTxt
             if (durationView.text.toString() != duTxt) durationView.text = duTxt
+            if (m.showLyrics && m.lyricsHash.isNotEmpty()) {
+                lyricsView.updatePosition(pos, accentColor)
+            } else {
+                lyricsView.visibility = GONE
+            }
+        }
+    }
+
+    private fun updateLyrics(hash: String) {
+        if (short) return
+        if (hash == lastLyricsHash) return
+        lastLyricsHash = hash
+        if (hash.isEmpty()) {
+            lyricsView.setLines(emptyList())
+            return
+        }
+        lyricsView.setLines(emptyList())
+        onRequestLyrics(hash) { payload ->
+            if (lastLyricsHash == hash) {
+                if (payload != null && payload.synced && payload.lines.isNotEmpty()) {
+                    lyricsView.setLines(payload.lines)
+                    tickProgress(System.currentTimeMillis())
+                } else {
+                    lyricsView.setLines(emptyList())
+                }
+            }
         }
     }
 

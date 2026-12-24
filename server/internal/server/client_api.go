@@ -26,6 +26,7 @@ func (a *App) clientHandler() http.Handler {
 	mux.HandleFunc("POST /api/v1/system/volume", a.requireBearer(a.handleClientVolumeControl))
 	mux.HandleFunc("POST /api/v1/media/control", a.requireBearer(a.handleClientMediaControl))
 	mux.HandleFunc("GET /api/v1/media/art/{file}", a.requireBearer(a.handleClientMediaArtGet))
+	mux.HandleFunc("GET /api/v1/media/lyrics/{file}", a.requireBearer(a.handleClientMediaLyricsGet))
 	mux.HandleFunc("POST /api/v1/notifications/read", a.requireBearer(a.handleClientNotificationsRead))
 	mux.HandleFunc("POST /api/v1/notifications/clear", a.requireBearer(a.handleClientNotificationsClear))
 	mux.HandleFunc("POST /api/v1/notes/toggle", a.requireBearer(a.handleClientNoteToggle))
@@ -261,6 +262,29 @@ func (a *App) executeMediaControl(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleClientMediaArtGet(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
 	a.serveMediaArt(w, r, r.PathValue("file"))
+}
+
+func (a *App) handleClientMediaLyricsGet(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
+	a.serveMediaLyrics(w, r.PathValue("file"))
+}
+
+func (a *App) serveMediaLyrics(w http.ResponseWriter, file string) {
+	if a.lyricsStore == nil {
+		writeJSONError(w, http.StatusNotFound, "lyrics not found")
+		return
+	}
+	hash, ok := strings.CutSuffix(file, ".json")
+	if !ok || hash == "" {
+		writeJSONError(w, http.StatusNotFound, "lyrics not found")
+		return
+	}
+	payload, found := a.lyricsStore.GetByHash(hash)
+	if !found || payload == nil {
+		writeJSONError(w, http.StatusNotFound, "lyrics not found")
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (a *App) serveMediaArt(w http.ResponseWriter, r *http.Request, file string) {

@@ -7,6 +7,7 @@ import dev.ondee.panel.data.IconCache
 import dev.ondee.panel.model.PairedHost
 import dev.ondee.panel.net.OndeApiClient
 import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.LyricsPayload
 import dev.ondee.panel.service.ScreenWakeHelper
 import dev.ondee.panel.ui.CanvasCallbacks
 import java.util.concurrent.ExecutorService
@@ -33,6 +34,14 @@ internal class CanvasActionDispatcher(
     private val mainHandler: Handler,
     private val host: CanvasDispatchHost,
 ) : CanvasCallbacks {
+    private val lyricsMemLock = Any()
+    private val lyricsMemCache =
+        object : LinkedHashMap<String, LyricsPayload>(8, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, LyricsPayload>?
+            ): Boolean = size > 8
+        }
+
     override fun onActionClick(action: LayoutAction) {
         ScreenWakeHelper.triggerHapticTick(context)
         val target = host.activeHost() ?: return
@@ -140,6 +149,39 @@ internal class CanvasActionDispatcher(
     override fun onRequestMediaArt(hash: String, cb: (Bitmap?) -> Unit) {
         val target = host.activeHost()
         if (target != null) iconCache.loadMediaArt(target, hash, cb) else cb(null)
+    }
+
+    override val onRequestMediaLyrics: (String, (LyricsPayload?) -> Unit) -> Unit = { hash, cb ->
+        loadMediaLyrics(hash, cb)
+    }
+
+    private fun loadMediaLyrics(hash: String, cb: (LyricsPayload?) -> Unit) {
+        if (hash.isBlank()) {
+            cb(null)
+            return
+        }
+        synchronized(lyricsMemLock) { lyricsMemCache[hash] }
+            ?.let { cached ->
+                cb(cached)
+                return
+            }
+        val target = host.activeHost()
+        if (target == null) {
+            cb(null)
+            return
+        }
+        executor.execute {
+            val payload =
+                try {
+                    apiClient.fetchMediaLyrics(target, hash)
+                } catch (_: Exception) {
+                    null
+                }
+            if (payload != null && payload.synced && payload.lines.isNotEmpty()) {
+                synchronized(lyricsMemLock) { lyricsMemCache[hash] = payload }
+            }
+            mainHandler.post { cb(payload) }
+        }
     }
 
     override fun onRequestPhoto(id: String, cb: (Bitmap?) -> Unit) {

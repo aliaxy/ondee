@@ -41,6 +41,12 @@ type PhotoManifestProvider interface {
 	Manifest(dir string) ([]protocol.PhotoItem, string)
 }
 
+// LyricsProvider looks up synced LRC lyrics on demand for the active media track.
+type LyricsProvider interface {
+	TrackHash(title, artist string) string
+	Lookup(ctx context.Context, title, artist string, durationMS int64) (*protocol.LyricsPayload, bool)
+}
+
 type weatherQueryKey struct {
 	lat  float64
 	lon  float64
@@ -88,6 +94,7 @@ type Hub struct {
 	weatherFetcher   WeatherFetcher
 	notifyProvider   NotificationProvider
 	photoProvider    PhotoManifestProvider
+	lyricsProvider   LyricsProvider
 	pushStore        *push.Store
 	logger           *slog.Logger
 	onClientsChanged func()
@@ -104,6 +111,9 @@ type Hub struct {
 	lastSnap        *platform.Snapshot
 	lastAudio       *platform.AudioState
 	lastMedia       *platform.MediaState
+	lastLyricsTrack string
+	lastLyricsHash  string
+	lyricsInFlight  string
 	lastWeather     *protocol.WeatherInfo
 	lastWeatherKey  weatherQueryKey
 	lastWeatherAt   time.Time
@@ -245,6 +255,13 @@ func (h *Hub) SetNotificationProvider(np NotificationProvider) {
 func (h *Hub) SetPhotoProvider(pp PhotoManifestProvider) {
 	h.mu.Lock()
 	h.photoProvider = pp
+	h.mu.Unlock()
+}
+
+// SetLyricsProvider attaches an on-demand synced LRC lyrics provider.
+func (h *Hub) SetLyricsProvider(lp LyricsProvider) {
+	h.mu.Lock()
+	h.lyricsProvider = lp
 	h.mu.Unlock()
 }
 
@@ -778,6 +795,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		Audio:               h.lastAudio,
 		Weather:             weatherSnap,
 		Media:               h.lastMedia,
+		LyricsHash:          h.lastLyricsHash,
 		Notifications:       notifs,
 		UnreadNotifications: unread,
 		PhotoManifest:       photoFn,
@@ -1112,11 +1130,57 @@ func (h *Hub) sampleAndEmitMedia(ctx context.Context) {
 	}
 	cp := st
 	h.lastMedia = &cp
+	trackKey := ""
+	if st.Available && strings.TrimSpace(st.Title) != "" {
+		trackKey = strings.ToLower(strings.TrimSpace(st.Artist)) + "\x00" + strings.ToLower(strings.TrimSpace(st.Title))
+	}
+	if trackKey != h.lastLyricsTrack {
+		h.lastLyricsTrack = trackKey
+		h.lastLyricsHash = ""
+	}
+	lp := h.lyricsProvider
+	shouldFetchLyrics := lp != nil && trackKey != "" && h.lastLyricsHash == "" &&
+		h.lyricsInFlight != trackKey && h.needLyricsLocked()
+	if shouldFetchLyrics {
+		h.lyricsInFlight = trackKey
+	}
 	snap := h.lastSnap
 	audio := h.lastAudio
 	h.mu.Unlock()
 
+	if shouldFetchLyrics {
+		go h.fetchLyricsAsync(lp, trackKey, cp.Title, cp.Artist, cp.DurationMS)
+	}
+
 	h.emitFrame(snap, audio)
+}
+
+func (h *Hub) fetchLyricsAsync(lp LyricsProvider, trackKey, title, artist string, durationMS int64) {
+	payload, ok := lp.Lookup(h.baseCtx, title, artist, durationMS)
+
+	h.mu.Lock()
+	if h.lyricsInFlight == trackKey {
+		h.lyricsInFlight = ""
+	}
+	if h.closed || h.lastLyricsTrack != trackKey {
+		h.mu.Unlock()
+		return
+	}
+	var changed bool
+	if ok && payload != nil && payload.Synced && payload.Hash != "" {
+		if h.lastLyricsHash != payload.Hash {
+			h.lastLyricsHash = payload.Hash
+			changed = true
+		}
+	}
+	hasViewers := h.frameViewerCountLocked() > 0
+	snap := h.lastSnap
+	audio := h.lastAudio
+	h.mu.Unlock()
+
+	if changed && hasViewers {
+		h.emitFrame(snap, audio)
+	}
 }
 
 func (h *Hub) needWeatherLocked() bool {

@@ -4452,3 +4452,57 @@ body {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* Media Synced Lyrics Preview */
+.lx04-media-split {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.lx04-media-left {
+  flex: 1.05;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.lx04-media-lyrics {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  margin: 4px 0;
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+}
+
+.lx04-media-lyrics.wide {
+  flex: 0.95;
+  margin: 0;
+  padding-left: 8px;
+  border-left: 1px solid var(--p-border, rgba(148, 179, 218, 0.16));
+  gap: 4px;
+}
+
+.lx04-lyric-dim {
+  font-size: 9px;
+  color: var(--p-dim, #5c6d88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.lx04-lyric-cur {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--p-text, #edf2f9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}

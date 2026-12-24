@@ -475,12 +475,16 @@ function renderActivePage() {
           lang,
           theme,
           panel_theme,
+          lyrics_enabled,
         }) => {
           const next = deepClone(state.savedConfig);
           next.host_name = host_name;
           next.interval_ms = interval_ms;
           if (ping_target !== undefined) next.ping_target = ping_target;
           next.windows = { ...(next.windows || {}), lhm_url };
+          if (lyrics_enabled !== undefined) {
+            next.media = { ...(next.media || {}), lyrics_enabled: Boolean(lyrics_enabled) };
+          }
           const normTheme = normalizeThemeId(theme);
           const normPanel = panel_theme ? normalizeThemeId(panel_theme) : "";
           next.ui = { lang, theme: normTheme, panel_theme: normPanel };

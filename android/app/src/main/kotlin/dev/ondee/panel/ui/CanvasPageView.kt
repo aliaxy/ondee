@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import dev.ondee.panel.protocol.LayoutAction
+import dev.ondee.panel.protocol.LyricsPayload
 import dev.ondee.panel.protocol.Widget
 import dev.ondee.panel.protocol.WidgetKind
 import java.util.Date
@@ -23,6 +24,9 @@ interface CanvasCallbacks {
     fun onMediaOp(op: String) = Unit
 
     fun onRequestMediaArt(hash: String, cb: (Bitmap?) -> Unit) = cb(null)
+
+    val onRequestMediaLyrics: (String, (LyricsPayload?) -> Unit) -> Unit
+        get() = { _, cb -> cb(null) }
 
     fun onRequestPhoto(id: String, cb: (Bitmap?) -> Unit) = cb(null)
 
@@ -255,11 +259,16 @@ class CanvasPageView(
             WidgetKind.MEDIA ->
                 CanvasMediaCardView(
                     context = context,
-                    compact = compact,
-                    short = short,
+                    layout =
+                        MediaCardLayout(
+                            compact = compact,
+                            short = short,
+                            tall = tall,
+                            wide = w12 >= 8 && !short,
+                        ),
                     onMediaOp = callbacks::onMediaOp,
                     onRequestArt = callbacks::onRequestMediaArt,
-                    tall = tall,
+                    onRequestLyrics = callbacks.onRequestMediaLyrics,
                 )
             WidgetKind.POMODORO ->
                 CanvasPomodoroCardView(

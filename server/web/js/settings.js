@@ -74,6 +74,10 @@ export function renderSettings(root, ctx) {
               <option value="en" ${activeLang === "en" ? "selected" : ""}>English</option>
             </select>
           </label>
+          <label class="switch-inline" style="align-self:end;margin-bottom:8px;color:var(--text);font-weight:550">
+            <input type="checkbox" id="st-lyrics-enabled" ${draft.media?.lyrics_enabled !== false ? "checked" : ""} />
+            <span>${esc(t("settings.lyricsEnabled"))}</span>
+          </label>
         </div>
       </section>
 
@@ -414,6 +418,7 @@ export function renderSettings(root, ctx) {
     const panelTheme = synced
       ? ""
       : root.querySelector("#st-panel-theme")?.value || activePanelTheme;
+    const lyricsEnabled = Boolean(root.querySelector("#st-lyrics-enabled")?.checked ?? true);
     onSaveGeneral({
       host_name: hostName,
       interval_ms: interval,
@@ -422,6 +427,7 @@ export function renderSettings(root, ctx) {
       lang,
       theme: activeTheme,
       panel_theme: panelTheme,
+      lyrics_enabled: lyricsEnabled,
     });
   });
 

@@ -1898,10 +1898,17 @@ function renderCanvasCardInner(c, ctx) {
       avail && ms.duration_ms > 0
         ? `<div class="lx04-media-times mono"><span>${fmtMS(ms.position_ms)}</span><span>${fmtMS(ms.duration_ms)}</span></div>`
         : "";
-    return {
-      extraCls: "lx04-media-ambient",
-      html: `
-        <div class="lx04-media-top ${isTall ? "tall" : ""}">
+    const showLyrics = Boolean(c.show_lyrics);
+    const isWideLyrics = showLyrics && c.w / Math.max(1, ctx.cols || 12) >= 0.62 && !isShort;
+    const lyricsPaneHTML = showLyrics
+      ? `<div class="lx04-media-lyrics ${isWideLyrics ? "wide" : ""}">
+          <div class="lx04-lyric-dim">${escapeHTML(t("canvas.mediaLyricsPrev"))}</div>
+          <div class="lx04-lyric-cur">${escapeHTML(t("canvas.mediaLyricsActive"))}</div>
+          <div class="lx04-lyric-dim">${escapeHTML(t("canvas.mediaLyricsNext"))}</div>
+        </div>`
+      : "";
+    const mainBlock = `
+        <div class="lx04-media-top ${isTall && !isWideLyrics ? "tall" : ""}">
           ${artHTML}
           <div class="lx04-media-meta">
             <div class="lx04-media-src">${avail && ms.playing ? "● " : ""}${escapeHTML(srcLabel)}</div>
@@ -1911,7 +1918,13 @@ function renderCanvasCardInner(c, ctx) {
         </div>
         <div class="lx04-bar" style="height:4px;margin:5px 0 2px"><div class="lx04-bar-fill" style="width:${pct}%;background:${barCol}"></div></div>
         ${timesHTML}
-        <div class="lx04-media-btns circle"><span>⏮</span><span class="play-hero">${avail && ms.playing ? "⏸" : "▶"}</span><span>⏭</span></div>`,
+        ${isWideLyrics ? "" : lyricsPaneHTML}
+        <div class="lx04-media-btns circle"><span>⏮</span><span class="play-hero">${avail && ms.playing ? "⏸" : "▶"}</span><span>⏭</span></div>`;
+    return {
+      extraCls: `lx04-media-ambient${isWideLyrics ? " lx04-media-split" : ""}`,
+      html: isWideLyrics
+        ? `<div class="lx04-media-left">${mainBlock}</div>${lyricsPaneHTML}`
+        : mainBlock,
     };
   }
 

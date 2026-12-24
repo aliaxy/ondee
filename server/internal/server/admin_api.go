@@ -54,6 +54,7 @@ func (a *App) adminHandler() http.Handler {
 		mux.HandleFunc("POST "+prefix+"/volume", a.handleAdminVolumeControl)
 		mux.HandleFunc("POST "+prefix+"/media/control", a.handleAdminMediaControl)
 		mux.HandleFunc("GET "+prefix+"/media/art/{file}", a.handleAdminMediaArtGet)
+		mux.HandleFunc("GET "+prefix+"/media/lyrics/{file}", a.handleAdminMediaLyricsGet)
 		mux.HandleFunc("GET "+prefix+"/icons/{file}", a.handleAdminIconGet)
 		mux.HandleFunc("GET "+prefix+"/photos/{file}", a.handleAdminPhotoGet)
 		mux.HandleFunc("POST "+prefix+"/photos/check", a.handleAdminPhotoCheck)
@@ -186,6 +187,10 @@ func (a *App) handleAdminMediaControl(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleAdminMediaArtGet(w http.ResponseWriter, r *http.Request) {
 	a.serveMediaArt(w, r, r.PathValue("file"))
+}
+
+func (a *App) handleAdminMediaLyricsGet(w http.ResponseWriter, r *http.Request) {
+	a.serveMediaLyrics(w, r.PathValue("file"))
 }
 
 func (a *App) handleAdminPhotoCheck(w http.ResponseWriter, r *http.Request) {

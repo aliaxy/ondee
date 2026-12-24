@@ -2,11 +2,13 @@ package dev.ondee.panel.net
 
 import dev.ondee.panel.model.PairedHost
 import dev.ondee.panel.protocol.ActionExecResponse
+import dev.ondee.panel.protocol.LyricsPayload
 import dev.ondee.panel.protocol.PairRequest
 import dev.ondee.panel.protocol.PairResponse
 import dev.ondee.panel.protocol.PairStatusResponse
 import dev.ondee.panel.protocol.ProtocolCodec
 import dev.ondee.panel.protocol.VolumeControlResponse
+import dev.ondee.panel.protocol.decodeLyricsPayloadJson
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -194,6 +196,17 @@ class OndeApiClient(
     fun fetchMediaArtJpg(host: PairedHost, artHash: String): ByteArray? =
         fetchPinnedBytes(host, "/api/v1/media/art/$artHash.jpg", artHash, MAX_ART_BYTES)
 
+    fun fetchMediaLyrics(host: PairedHost, lyricsHash: String): LyricsPayload? {
+        val raw =
+            fetchPinnedBytes(
+                host,
+                "/api/v1/media/lyrics/$lyricsHash.json",
+                lyricsHash,
+                MAX_LYRICS_BYTES,
+            ) ?: return null
+        return decodeLyricsPayloadJson(raw.toString(Charsets.UTF_8))
+    }
+
     fun fetchPhotoJpg(host: PairedHost, photoHash: String): ByteArray? =
         fetchPinnedBytes(host, "/api/v1/photos/$photoHash.jpg", photoHash, MAX_PHOTO_BYTES)
 
@@ -370,6 +383,7 @@ class OndeApiClient(
         private const val MAX_JSON_BYTES = 128 * 1024
         private const val MAX_ICON_BYTES = 256 * 1024
         private const val MAX_ART_BYTES = 256 * 1024
+        private const val MAX_LYRICS_BYTES = 128 * 1024
         private const val MAX_PHOTO_BYTES = 512 * 1024
     }
 }

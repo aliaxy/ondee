@@ -1646,6 +1646,10 @@ function buildInspectorHTML({ card, page, draft, snap, sysPresets, pushItems, pr
         <input type="checkbox" id="cv-media-art" ${showArt ? "checked" : ""} />
         <span>${esc(t("canvas.mediaShowArt"))}</span>
       </label>
+      <label class="switch-row">
+        <input type="checkbox" id="cv-media-lyrics" ${card.show_lyrics ? "checked" : ""} />
+        <span>${esc(t("canvas.mediaShowLyrics"))}</span>
+      </label>
       <div>
         <div class="kpi-label" style="margin-bottom:6px">${esc(t("canvas.mediaTest"))}</div>
         <div class="btn-group">
@@ -2399,6 +2403,11 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
   root.querySelector("#cv-media-art")?.addEventListener("change", (e) => {
     updateCard((c) => {
       c.show_art = e.target.checked;
+    });
+  });
+  root.querySelector("#cv-media-lyrics")?.addEventListener("change", (e) => {
+    updateCard((c) => {
+      c.show_lyrics = e.target.checked;
     });
   });
   root.querySelectorAll("[data-cv-media]").forEach((btn) => {
