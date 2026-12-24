@@ -23,6 +23,7 @@ class OndeWebSocketClient(
     private val port: Int,
     private val fingerprint: String,
     private val token: String,
+    private val appVersion: String = "",
     private val connectTimeoutMs: Int = 4_000,
     private val readTimeoutMs: Int = 40_000,
 ) {
@@ -140,6 +141,9 @@ class OndeWebSocketClient(
                 append("Upgrade: websocket\r\n")
                 append("Connection: Upgrade\r\n")
                 append("Authorization: Bearer ").append(token).append("\r\n")
+                if (appVersion.isNotBlank()) {
+                    append("X-Ondee-Version: ").append(appVersion.trim()).append("\r\n")
+                }
                 append("Sec-WebSocket-Key: ").append(wsKey).append("\r\n")
                 append("Sec-WebSocket-Version: 13\r\n")
                 append("\r\n")

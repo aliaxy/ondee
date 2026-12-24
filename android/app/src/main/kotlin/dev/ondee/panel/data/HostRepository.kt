@@ -56,6 +56,7 @@ class HostRepository(context: Context) {
             .remove(weatherKey(hostId))
             .remove(standbyKey(hostId))
             .remove(standbyStyleOverrideKey(hostId))
+            .remove(themeKey(hostId))
             .apply()
         if (getActiveHostId() == hostId) {
             setActiveHostId(updated.firstOrNull()?.hostId)
@@ -167,11 +168,28 @@ class HostRepository(context: Context) {
     fun getEffectiveStandbyStyle(hostId: String?): String =
         getLocalStandbyStyle(hostId) ?: getStandbySettings(hostId).style
 
+    @Synchronized
+    fun savePanelTheme(hostId: String, themeId: String) {
+        if (hostId.isBlank()) return
+        val clean = themeId.trim().lowercase()
+        if (clean.isEmpty()) return
+        prefs.edit().putString(themeKey(hostId), clean).apply()
+    }
+
+    @Synchronized
+    fun getPanelTheme(hostId: String?): String {
+        if (hostId.isNullOrBlank()) return "lueur"
+        return prefs.getString(themeKey(hostId), null)?.trim()?.lowercase()?.ifEmpty { "lueur" }
+            ?: "lueur"
+    }
+
     private fun weatherKey(hostId: String): String = "weather_cache_$hostId"
 
     private fun standbyKey(hostId: String): String = "standby_cfg_$hostId"
 
     private fun standbyStyleOverrideKey(hostId: String): String = "standby_style_override_$hostId"
+
+    private fun themeKey(hostId: String): String = "panel_theme_$hostId"
 
     companion object {
         const val WEATHER_CACHE_TTL_SEC = 3L * 3600L

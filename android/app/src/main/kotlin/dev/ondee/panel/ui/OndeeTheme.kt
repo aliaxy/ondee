@@ -12,50 +12,118 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 /**
- * ondée visual tokens: calm rain-night slate, moonlight white typography, clear-sky blue normal
- * state, dawn-amber warning, restrained coral critical, and pure-black low-glare standby clock.
- * Zero blur, zero drop-shadow.
+ * ondée visual tokens backed by the active [ThemePalette] (6 French sky-and-rain presets). Zero
+ * runtime blur, zero drop-shadow, zero extra Bitmap heap.
  */
 object OndeeTheme {
-    const val BG = 0xFF0B0E14.toInt()
-    const val SURFACE = 0xFF131823.toInt()
-    const val SURFACE_ELEVATED = 0xFF1A2232.toInt()
-    const val SURFACE_PRESSED = 0xFF222D42.toInt()
-    const val BORDER = 0xFF222C3F.toInt()
-    const val BORDER_ACTIVE = 0xFF385070.toInt()
-    const val TRACK = 0xFF1C2434.toInt()
+    @Volatile
+    var current: ThemePalette = ThemePalette.LUEUR
+        private set
 
-    const val TEXT_PRIMARY = 0xFFEDF2F9.toInt()
-    const val TEXT_SECONDARY = 0xFF8B9BB4.toInt()
-    const val TEXT_DIM = 0xFF56657D.toInt()
+    fun applyTheme(themeId: String?): Boolean {
+        val next = ThemePalette.forId(themeId)
+        if (current.id == next.id) return false
+        current = next
+        return true
+    }
 
-    const val ACCENT_MOON = 0xFF7DD3FC.toInt()
-    const val ACCENT_SKY = 0xFF38BDF8.toInt()
-    const val ACCENT_RAIN = 0xFF67E8F9.toInt()
+    val isLight: Boolean
+        get() = current.isLight
 
-    const val SEMANTIC_CPU = 0xFF34D399.toInt()
-    const val SEMANTIC_GPU = 0xFFA3E635.toInt()
-    const val SEMANTIC_RAM = 0xFFA78BFA.toInt()
-    const val SEMANTIC_DISK = 0xFF94A3B8.toInt()
-    const val SEMANTIC_NET_UP = 0xFF38BDF8.toInt()
-    const val SEMANTIC_NET_DOWN = 0xFFF59E0B.toInt()
+    val BG: Int
+        get() = current.bgTop
 
-    const val BADGE_FILL = 0xFF1B2434.toInt()
-    const val BADGE_STROKE = 0xFF2B3A52.toInt()
-    const val BADGE_TEXT = 0xFFCBD5E1.toInt()
+    val SURFACE: Int
+        get() = current.surfaceBottom
 
-    const val LEVEL_OK = ACCENT_MOON
-    const val LEVEL_WARN = 0xFFF5B041.toInt()
-    const val LEVEL_CRIT = 0xFFF06565.toInt()
+    val SURFACE_ELEVATED: Int
+        get() = current.surfaceElevated
 
-    const val STATUS_ONLINE = 0xFF34D399.toInt()
-    const val STATUS_CONNECTING = LEVEL_WARN
-    const val STATUS_OFFLINE = TEXT_DIM
+    val SURFACE_PRESSED: Int
+        get() = current.surfacePressed
 
-    const val SCRIM = 0xCC06080D.toInt()
-    const val STANDBY_BG = 0xFF000000.toInt()
-    const val STANDBY_TIME = 0xFFC5D2E3.toInt()
-    const val STANDBY_SUB = 0xFF536278.toInt()
+    val BORDER: Int
+        get() = current.border
+
+    val BORDER_ACTIVE: Int
+        get() = current.borderActive
+
+    val TRACK: Int
+        get() = current.track
+
+    val TEXT_PRIMARY: Int
+        get() = current.textPrimary
+
+    val TEXT_SECONDARY: Int
+        get() = current.textSecondary
+
+    val TEXT_DIM: Int
+        get() = current.textDim
+
+    val ACCENT_MOON: Int
+        get() = current.accentMoon
+
+    val ACCENT_SKY: Int
+        get() = current.accentSky
+
+    val ACCENT_RAIN: Int
+        get() = current.accentRain
+
+    val SEMANTIC_CPU: Int
+        get() = current.semanticCpu
+
+    val SEMANTIC_GPU: Int
+        get() = current.semanticGpu
+
+    val SEMANTIC_RAM: Int
+        get() = current.semanticRam
+
+    val SEMANTIC_DISK: Int
+        get() = current.semanticDisk
+
+    val SEMANTIC_NET_UP: Int
+        get() = current.semanticNetUp
+
+    val SEMANTIC_NET_DOWN: Int
+        get() = current.semanticNetDown
+
+    val BADGE_FILL: Int
+        get() = current.badgeFill
+
+    val BADGE_STROKE: Int
+        get() = current.badgeStroke
+
+    val BADGE_TEXT: Int
+        get() = current.badgeText
+
+    val LEVEL_OK: Int
+        get() = current.accentMoon
+
+    val LEVEL_WARN: Int
+        get() = current.levelWarn
+
+    val LEVEL_CRIT: Int
+        get() = current.levelCrit
+
+    val STATUS_ONLINE: Int
+        get() = current.statusOnline
+
+    val STATUS_CONNECTING: Int
+        get() = current.levelWarn
+
+    val STATUS_OFFLINE: Int
+        get() = current.textDim
+
+    val SCRIM: Int
+        get() = current.scrim
+
+    const val STANDBY_BG: Int = 0xFF000000.toInt()
+
+    val STANDBY_TIME: Int
+        get() = current.standbyTime
+
+    val STANDBY_SUB: Int
+        get() = current.standbySub
 
     fun levelColor(level: MetricLevel): Int =
         when (level) {
@@ -72,18 +140,18 @@ object OndeeTheme {
         }
 
     fun parseColorOrDefault(raw: String?, fallback: Int = ACCENT_SKY): Int {
-        if (raw.isNullOrBlank()) return fallback
+        if (raw.isNullOrBlank()) return current.adaptAccent(fallback)
         return try {
-            Color.parseColor(raw.trim())
+            current.adaptAccent(Color.parseColor(raw.trim()))
         } catch (_: Exception) {
-            fallback
+            current.adaptAccent(fallback)
         }
     }
 
     fun parseColorOrNull(raw: String?): Int? {
         if (raw.isNullOrBlank()) return null
         return try {
-            Color.parseColor(raw.trim())
+            current.adaptAccent(Color.parseColor(raw.trim()))
         } catch (_: Exception) {
             null
         }
@@ -104,25 +172,75 @@ object OndeeTheme {
     fun dpF(context: Context, value: Float): Float =
         value * context.resources.displayMetrics.density
 
+    /**
+     * Static zero-allocation sky-and-rain gradient canvas backdrop for the active [ThemePalette].
+     */
+    fun canvasBackdropDrawable(): Drawable {
+        val p = current
+        return GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(p.bgTop, p.bgMid, p.bgBottom),
+        )
+    }
+
+    /**
+     * Zero-blur vector refractive glass card drawable: subtle vertical translucent glass fill, 1px
+     * outer border, and delicate top specular sheen band. Falls back to crisp flat rounded rect
+     * when custom fills/strokes are passed.
+     */
     fun roundedCardDrawable(
         context: Context,
         fillColor: Int = SURFACE,
         strokeColor: Int = BORDER,
         radiusDp: Float = 10f,
         strokeWidthDp: Float = 1f,
-    ): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpF(context, radiusDp)
-            setColor(fillColor)
-            if (strokeWidthDp > 0f) {
-                setStroke(dp(context, strokeWidthDp).coerceAtLeast(1), strokeColor)
+    ): Drawable {
+        val p = current
+        val radiusPx = dpF(context, radiusDp)
+        val strokePx = if (strokeWidthDp > 0f) dp(context, strokeWidthDp).coerceAtLeast(1) else 0
+
+        if (fillColor == p.surfaceBottom && (strokeColor == p.border || strokeWidthDp <= 0f)) {
+            val base =
+                GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(p.surfaceTop, p.surfaceBottom),
+                    )
+                    .apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = radiusPx
+                        if (strokePx > 0) {
+                            setStroke(strokePx, strokeColor)
+                        }
+                    }
+            if (strokePx == 0) return base
+
+            val topRim =
+                GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(p.specularTop, p.sheenTop, 0x00FFFFFF),
+                    )
+                    .apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = (radiusPx - strokePx).coerceAtLeast(0f)
+                    }
+            return LayerDrawable(arrayOf(base, topRim)).apply {
+                setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
             }
         }
 
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(fillColor)
+            if (strokePx > 0) {
+                setStroke(strokePx, strokeColor)
+            }
+        }
+    }
+
     /**
-     * Static frosted-glass tile drawable (subtle vertical tint gradient + delicate 1dp glass edge +
-     * top specular highlight). Zero runtime blur, zero per-frame allocations.
+     * Static vector specular-glass tile drawable (subtle vertical tint gradient + delicate 1dp
+     * refractive edge + top specular highlight). Zero runtime blur, zero per-frame allocations.
      */
     fun glassTileDrawable(
         context: Context,
@@ -130,28 +248,26 @@ object OndeeTheme {
         pressed: Boolean = false,
         radiusDp: Float = 10f,
     ): Drawable {
-        val baseTop = if (pressed) 0xFF253248.toInt() else 0xFF1D2638.toInt()
-        val baseBottom = if (pressed) 0xFF182132.toInt() else 0xFF121824.toInt()
-        val baseStroke = if (pressed) 0xFF476285.toInt() else 0xFF2B3850.toInt()
+        val p = current
+        val adaptedAccent = accentColor?.let { p.adaptAccent(it) }
+        val baseTop = if (pressed) p.surfacePressed else p.surfaceElevated
+        val baseBottom = if (pressed) p.surfaceElevated else p.surfaceBottom
+        val baseStroke = if (pressed) p.borderActive else p.border
+
+        val topRatio =
+            if (p.isLight) (if (pressed) 0.22f else 0.12f) else (if (pressed) 0.28f else 0.18f)
+        val bottomRatio =
+            if (p.isLight) (if (pressed) 0.10f else 0.04f) else (if (pressed) 0.12f else 0.06f)
+        val strokeRatio = if (pressed) 0.50f else 0.30f
 
         val topFill =
-            if (accentColor != null) {
-                blendColor(baseTop, accentColor, if (pressed) 0.28f else 0.18f)
-            } else {
-                baseTop
-            }
+            if (adaptedAccent != null) blendColor(baseTop, adaptedAccent, topRatio) else baseTop
         val bottomFill =
-            if (accentColor != null) {
-                blendColor(baseBottom, accentColor, if (pressed) 0.12f else 0.06f)
-            } else {
-                baseBottom
-            }
+            if (adaptedAccent != null) blendColor(baseBottom, adaptedAccent, bottomRatio)
+            else baseBottom
         val strokeColor =
-            if (accentColor != null) {
-                blendColor(baseStroke, accentColor, if (pressed) 0.50f else 0.30f)
-            } else {
-                baseStroke
-            }
+            if (adaptedAccent != null) blendColor(baseStroke, adaptedAccent, strokeRatio)
+            else baseStroke
 
         val radiusPx = dpF(context, radiusDp)
         val strokePx = dp(context, 1f).coerceAtLeast(1)
@@ -167,7 +283,7 @@ object OndeeTheme {
                     setStroke(strokePx, strokeColor)
                 }
 
-        val sheenTop = if (pressed) 0x22FFFFFF else 0x14FFFFFF
+        val sheenTop = if (pressed) p.specularTop else p.sheenTop
         val sheen =
             GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
@@ -183,7 +299,7 @@ object OndeeTheme {
         }
     }
 
-    fun pillBadgeDrawable(context: Context): GradientDrawable =
+    fun pillBadgeDrawable(context: Context): Drawable =
         roundedCardDrawable(
             context = context,
             fillColor = BADGE_FILL,
@@ -192,14 +308,16 @@ object OndeeTheme {
             strokeWidthDp = 0.8f,
         )
 
-    fun tintedPillDrawable(context: Context, accentColor: Int): GradientDrawable =
-        roundedCardDrawable(
+    fun tintedPillDrawable(context: Context, accentColor: Int): Drawable {
+        val adapted = current.adaptAccent(accentColor)
+        return roundedCardDrawable(
             context = context,
-            fillColor = blendColor(BADGE_FILL, accentColor, 0.14f),
-            strokeColor = blendColor(BADGE_STROKE, accentColor, 0.42f),
+            fillColor = blendColor(BADGE_FILL, adapted, if (isLight) 0.12f else 0.14f),
+            strokeColor = blendColor(BADGE_STROKE, adapted, 0.42f),
             radiusDp = 999f,
             strokeWidthDp = 0.8f,
         )
+    }
 
     fun circleDrawable(color: Int): GradientDrawable =
         GradientDrawable().apply {

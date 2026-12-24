@@ -68,5 +68,39 @@ internal fun decodeMediaInfoExt(obj: JSONObject?): MediaInfo? {
         updatedAtMs = obj.optLong("updated_at_ms", 0L).coerceAtLeast(0L),
         art = obj.optString("art").trim(),
         canControl = obj.optBoolean("can_control", true),
+        showLyrics = obj.optBoolean("show_lyrics", false),
+        lyricsHash = obj.optString("lyrics_hash").trim(),
+    )
+}
+
+internal fun decodeLyricsPayloadJson(raw: String?): LyricsPayload? {
+    if (raw.isNullOrBlank()) return null
+    val obj =
+        try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            return null
+        }
+    val hash = obj.optString("hash").trim()
+    val synced = obj.optBoolean("synced", false)
+    val arr = obj.optJSONArray("lines")
+    val lines = ArrayList<LyricLine>(arr?.length() ?: 0)
+    if (arr != null) {
+        val limit = arr.length().coerceAtMost(400)
+        for (i in 0 until limit) {
+            val item = arr.optJSONObject(i) ?: continue
+            val text = item.optString("text").trim()
+            if (text.isEmpty()) continue
+            lines.add(
+                LyricLine(timeMs = item.optLong("time_ms", 0L).coerceAtLeast(0L), text = text)
+            )
+        }
+    }
+    return LyricsPayload(
+        hash = hash,
+        title = obj.optString("title").trim(),
+        artist = obj.optString("artist").trim(),
+        synced = synced,
+        lines = lines,
     )
 }

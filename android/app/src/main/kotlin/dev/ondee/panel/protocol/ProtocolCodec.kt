@@ -87,10 +87,17 @@ object ProtocolCodec {
         )
     }
 
-    fun encodeClientState(page: PageState, pageId: String? = null): String {
+    fun encodeClientState(
+        page: PageState,
+        pageId: String? = null,
+        appVersion: String? = null,
+    ): String {
         val obj = JSONObject().put("type", "client.state").put("page", page.wireValue)
         if (!pageId.isNullOrBlank()) {
             obj.put("page_id", pageId)
+        }
+        if (!appVersion.isNullOrBlank()) {
+            obj.put("app_version", appVersion.trim())
         }
         return obj.toString()
     }
@@ -139,7 +146,8 @@ object ProtocolCodec {
                     .put("start", settings.night.start)
                     .put("end", settings.night.end)
                     .put("mode", settings.night.mode)
-                    .put("brightness", settings.night.brightness.coerceIn(1, 100)),
+                    .put("brightness", settings.night.brightness.coerceIn(1, 100))
+                    .put("theme", settings.night.theme),
             )
             .toString()
 
@@ -170,6 +178,7 @@ object ProtocolCodec {
             rev = obj.optLong("rev", 0L),
             host = host,
             actions = actions,
+            theme = obj.optString("theme").trim().lowercase(),
             launcherGrid = launcherGrid,
             standby = decodeStandbySettings(obj.optJSONObject("standby")),
         )
@@ -389,6 +398,7 @@ object ProtocolCodec {
                     end = nightObj.optString("end").trim().ifEmpty { "07:00" },
                     mode = nightObj.optString("mode").trim().lowercase().ifEmpty { "dim" },
                     brightness = nightObj.optInt("brightness", 5).coerceIn(1, 100),
+                    theme = nightObj.optString("theme").trim().lowercase(),
                 )
             } else {
                 NightSchedule()

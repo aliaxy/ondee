@@ -61,6 +61,14 @@ class FlipClockCanvasView(context: Context) : View(context) {
     private var hours = "00"
     private var minutes = "00"
 
+    fun applyThemeColors() {
+        cardPaint.color = OndeeTheme.current.flipCardFill
+        borderPaint.color = OndeeTheme.current.flipCardBorder
+        digitPaint.color = OndeeTheme.STANDBY_TIME
+        colonPaint.color = OndeeTheme.STANDBY_SUB
+        invalidate()
+    }
+
     fun setTimeParts(hh: String, mm: String) {
         if (hours == hh && minutes == mm) return
         hours = hh
@@ -283,6 +291,16 @@ class StandbyClockView(
         )
         applyStyleLayout()
         tickClock(Date())
+    }
+
+    fun applyThemeColors() {
+        setBackgroundColor(OndeeTheme.STANDBY_BG)
+        digitalTimeView.setTextColor(OndeeTheme.STANDBY_TIME)
+        dateView.setTextColor(OndeeTheme.STANDBY_SUB)
+        weatherTextView.setTextColor(OndeeTheme.STANDBY_TIME)
+        statusLabel.setTextColor(OndeeTheme.STANDBY_SUB)
+        stylePill.setTextColor(OndeeTheme.STANDBY_SUB)
+        flipClockView.applyThemeColors()
     }
 
     fun updateState(

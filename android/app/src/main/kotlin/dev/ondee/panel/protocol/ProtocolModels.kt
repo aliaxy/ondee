@@ -203,6 +203,19 @@ data class WeatherInfo(
     val daily: List<WeatherDay> = emptyList(),
 )
 
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+)
+
+data class LyricsPayload(
+    val hash: String,
+    val title: String = "",
+    val artist: String = "",
+    val synced: Boolean = false,
+    val lines: List<LyricLine> = emptyList(),
+)
+
 data class MediaInfo(
     val playing: Boolean = false,
     val positionMs: Long = 0L,
@@ -210,6 +223,8 @@ data class MediaInfo(
     val updatedAtMs: Long = 0L,
     val art: String = "",
     val canControl: Boolean = true,
+    val showLyrics: Boolean = false,
+    val lyricsHash: String = "",
 )
 
 data class PomodoroInfo(
@@ -247,6 +262,7 @@ data class NightSchedule(
     val end: String = "07:00",
     val mode: String = "dim",
     val brightness: Int = 5,
+    val theme: String = "",
 )
 
 data class StandbySettings(
@@ -315,6 +331,7 @@ sealed interface ServerMessage {
         val rev: Long,
         val host: HostInfo,
         val actions: List<LayoutAction>,
+        val theme: String = "",
         val launcherGrid: LauncherGrid? = null,
         val standby: StandbySettings? = null,
     ) : ServerMessage

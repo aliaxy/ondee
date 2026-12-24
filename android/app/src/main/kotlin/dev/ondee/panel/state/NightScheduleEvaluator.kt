@@ -70,6 +70,20 @@ object NightScheduleEvaluator {
         schedule.enabled &&
             schedule.mode.trim().equals("sleep", ignoreCase = true) &&
             isInsideWindow(schedule.start, schedule.end, minuteOfDay)
+
+    /**
+     * Returns the configured night theme ID while the night window is active (regardless of
+     * temporary tap-to-wake brightness override), or null outside the window / when unset.
+     */
+    fun resolveNightTheme(
+        schedule: NightSchedule,
+        minuteOfDay: Int = currentLocalMinuteOfDay(),
+    ): String? {
+        if (!schedule.enabled) return null
+        val t = schedule.theme.trim().lowercase()
+        if (t.isEmpty()) return null
+        return if (isInsideWindow(schedule.start, schedule.end, minuteOfDay)) t else null
+    }
 }
 
 /** Coordinates night schedule evaluation and 3-minute tap-to-wake temporary overrides. */

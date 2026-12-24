@@ -27,6 +27,7 @@ object BackoffCalculator {
  */
 class HostSessionManager(
     private val callback: Callback,
+    private val appVersion: String = "",
     private val heartbeatIntervalMs: Long = 15_000L,
     private val staleTimeoutMs: Long = 35_000L,
     private val nowMsProvider: () -> Long = System::currentTimeMillis,
@@ -101,7 +102,7 @@ class HostSessionManager(
         val client = activeClient
         if (isConnected && client != null) {
             scheduler.execute {
-                client.sendText(ProtocolCodec.encodeClientState(page, pageId))
+                client.sendText(ProtocolCodec.encodeClientState(page, pageId, appVersion))
             }
         }
     }
@@ -155,6 +156,7 @@ class HostSessionManager(
                     port = host.port,
                     fingerprint = host.fingerprint,
                     token = host.token,
+                    appVersion = appVersion,
                     readTimeoutMs = (staleTimeoutMs + 5_000L).toInt(),
                 )
             synchronized(this) {
@@ -185,7 +187,11 @@ class HostSessionManager(
                         // Immediately sync active page/page_id so server applies per-page
                         // zero-poll.
                         client.sendText(
-                            ProtocolCodec.encodeClientState(pageToReport, pageIdToReport)
+                            ProtocolCodec.encodeClientState(
+                                pageToReport,
+                                pageIdToReport,
+                                appVersion,
+                            )
                         )
                         callback.onConnected(host.hostId)
                     }

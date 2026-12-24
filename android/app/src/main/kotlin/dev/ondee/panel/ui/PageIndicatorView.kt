@@ -29,9 +29,16 @@ class PageIndicatorView(context: Context) : View(context) {
         }
     private val inactivePaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF2E3B52.toInt()
+            color = OndeeTheme.BORDER_ACTIVE
             style = Paint.Style.FILL
         }
+
+    fun applyThemeColors() {
+        activePaint.color = OndeeTheme.ACCENT_MOON
+        inactivePaint.color = OndeeTheme.BORDER_ACTIVE
+        invalidate()
+    }
+
     private val rect = RectF()
 
     private val dotHeight = OndeeTheme.dpF(context, 4f)
@@ -119,7 +126,28 @@ internal data class TopChromeHandles(
     val hostDot: View,
     val hostName: TextView,
     val unreadPill: TextView,
-)
+    val hostPill: LinearLayout,
+    val standbyPill: FrameLayout,
+    val moonIcon: ImageView,
+) {
+    fun applyTheme(context: Context) {
+        pageIndicator.applyThemeColors()
+        hostPill.background =
+            OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 12f)
+        hostName.setTextColor(OndeeTheme.TEXT_SECONDARY)
+        standbyPill.background =
+            OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 12f)
+        moonIcon.setImageDrawable(SystemIconDrawable("display_off", OndeeTheme.TEXT_SECONDARY))
+        unreadPill.background =
+            OndeeTheme.roundedCardDrawable(
+                context,
+                OndeeTheme.ACCENT_SKY,
+                OndeeTheme.ACCENT_SKY,
+                11f,
+            )
+        unreadPill.setTextColor(if (OndeeTheme.isLight) 0xFFFFFFFF.toInt() else 0xFF0A0E14.toInt())
+    }
+}
 
 /**
  * Builds the single unified 28dp top chrome (host pill · page dots · unread pill + standby pill).
@@ -279,5 +307,14 @@ internal fun createTopChrome(
             Gravity.END or Gravity.CENTER_VERTICAL,
         ),
     )
-    return TopChromeHandles(bar, indicator, dotView, nameView, unreadPill)
+    return TopChromeHandles(
+        container = bar,
+        pageIndicator = indicator,
+        hostDot = dotView,
+        hostName = nameView,
+        unreadPill = unreadPill,
+        hostPill = hostPill,
+        standbyPill = standbyPill,
+        moonIcon = moonIcon,
+    )
 }

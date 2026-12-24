@@ -54,7 +54,9 @@ import dev.ondee.panel.ui.MetricsPageView
 import dev.ondee.panel.ui.OndeeTheme
 import dev.ondee.panel.ui.PageIndicatorView
 import dev.ondee.panel.ui.PairingOverlayView
+import dev.ondee.panel.ui.PanelThemeController
 import dev.ondee.panel.ui.StandbyClockView
+import dev.ondee.panel.ui.ThemeTargetViews
 import dev.ondee.panel.ui.createTopChrome
 import java.util.Date
 import java.util.concurrent.Executors
@@ -97,6 +99,7 @@ class MainActivity : Activity() {
     private lateinit var toastView: TextView
 
     private lateinit var standbyClockView: StandbyClockView
+    private lateinit var themeController: PanelThemeController
 
     private lateinit var pairingOverlay: PairingOverlayView
     private lateinit var hostSwitcherOverlay: HostSwitcherOverlay
@@ -120,6 +123,7 @@ class MainActivity : Activity() {
             override fun run() {
                 updateClocks()
                 nightController.evaluate()
+                themeController.applyForHost(panelState.activeHostId)
                 val now = System.currentTimeMillis()
                 val delay =
                     if (anyClockWantsSeconds()) {
@@ -176,8 +180,15 @@ class MainActivity : Activity() {
                     },
             )
 
+        val appVer =
+            try {
+                packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+            } catch (_: Exception) {
+                ""
+            }
         sessionManager =
             HostSessionManager(
+                appVersion = appVer,
                 callback =
                     object : HostSessionManager.Callback {
                         override fun onConnecting(hostId: String) {
@@ -232,7 +243,7 @@ class MainActivity : Activity() {
                                 handleServerMessage(hostId, message)
                             }
                         }
-                    }
+                    },
             )
 
         nightController =
@@ -378,14 +389,14 @@ class MainActivity : Activity() {
     private fun buildRootUi() {
         val root =
             FrameLayout(this).apply {
-                setBackgroundColor(OndeeTheme.BG)
+                background = OndeeTheme.canvasBackdropDrawable()
             }
 
         // 1. Main active panel container
         panelContainer =
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(OndeeTheme.BG)
+                background = OndeeTheme.canvasBackdropDrawable()
             }
 
         val compact = layoutSpec.isCompact
@@ -514,9 +525,9 @@ class MainActivity : Activity() {
                     currentMonitorPages = emptyList()
                     currentActions = emptyList()
                     currentLauncherGrid = null
-                    renderPages()
                     applyTransition(stateMachine.selectHost(panelState, selected.hostId, nowMs()))
                     nightController.evaluate()
+                    if (!themeController.applyForHost(selected.hostId)) renderPages()
                 },
                 onRemoveHost = { removed ->
                     hosts = hostRepo.removeHost(removed.hostId)
@@ -588,6 +599,23 @@ class MainActivity : Activity() {
         )
 
         setContentView(root)
+        themeController =
+            PanelThemeController(
+                context = this,
+                hostRepo = hostRepo,
+                views =
+                    ThemeTargetViews(
+                        rootView = root,
+                        panelContainer = panelContainer,
+                        topChrome = topHandles,
+                        toastView = toastView,
+                        standbyClockView = standbyClockView,
+                    ),
+                onThemeChanged = {
+                    lastPageTypes = emptyList()
+                    renderPages()
+                },
+            )
     }
 
     private fun loadInitialState() {
@@ -600,6 +628,7 @@ class MainActivity : Activity() {
                 keepClockAlwaysOn = keepClock,
             )
         applyTransition(stateMachine.setHosts(initial, hosts.map { it.hostId }, nowMs()))
+        themeController.applyForHost(panelState.activeHostId, forceChromeRefresh = true)
         if (hosts.isEmpty()) {
             pairingOverlay.start(allowDismiss = false)
         }
@@ -670,10 +699,14 @@ class MainActivity : Activity() {
                 }
                 currentActions = message.actions
                 currentLauncherGrid = message.launcherGrid
+                if (message.theme.isNotBlank()) {
+                    hostRepo.savePanelTheme(hostId, message.theme)
+                }
                 message.standby?.let { hostRepo.saveStandbySettings(hostId, it) }
                 nightController.evaluate()
+                val themeChanged = themeController.applyForHost(hostId)
                 updateUiChrome()
-                renderPages()
+                if (!themeChanged) renderPages()
             }
             is ServerMessage.Frame -> {
                 currentWidgets = message.widgets
@@ -936,6 +969,7 @@ class MainActivity : Activity() {
 
     private fun handleNightActionChanged(action: NightAction) {
         val wantNightSleep = action is NightAction.Sleep
+        themeController.applyForHost(panelState.activeHostId)
         if (panelState.nightSleepActive != wantNightSleep) {
             val wasSleeping = panelState.displayMode == DisplayMode.SLEEPING
             applyTransition(stateMachine.setNightSleepActive(panelState, wantNightSleep, nowMs()))
