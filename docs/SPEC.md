@@ -358,33 +358,44 @@ Primary V1 targets:
         (`CanvasActionTileCardView` / `CanvasActionGridCardView`), and added "On Canvas / Not Placed" status + one-click
         "Place on Canvas" in the Web Actions Library. Released at `85943d6` with all 5 CI checks green and `versionCode=6`
         v2-signed Release APK at `153.8 KB` (`157,498 B` < `500 KB` budget), verified on macOS, Windows, and LX04.
-11. **v0.7.0 — "Ondée · Liquid Glass" Visual System, Hotkey Macros, Synced Lyrics & Ecosystem Polish** *(Planned)*:
+11. **v0.7.0 — "Ondée · Liquid Glass" Visual System, Hotkey Macros, Synced Lyrics & Ecosystem Polish** *(Implemented)*:
     - **"Ondée · Liquid Glass" Dual-Platform Theme System**: unified visual language anchored in `ondée`'s quiet,
-      restrained imagery of rain-kissed window glass, dawn light, moonlight, and deskside calm—implemented with real
-      zero-build CSS Liquid Glass (`backdrop-filter`, soft atmospheric rain-sky gradients, 1px top specular highlight
-      strokes, floating pill chrome) on the Web Console, and **zero-blur vector specular glass** (static cached
-      gradient canvas backdrop, translucent glass card surfaces, and `LayerDrawable` top-lit/bottom-shaded 1px
-      refractive borders with `0` real-time blur and `0` extra bitmap heap) on Android / LX04. Ships 5 sky-and-rain
-      presets (**Moonlight Rain** default dark, **Dawn Mist** bright light, **After Rain** crisp pale sky, **Ink Rain**
-      AMOLED pure black, **Dusk Rain** warm low-glare dark), synced by default between Web Console and Android panel
-      (with an option to decouple), 1:1 mirrored in Web Studio Live Preview, and optionally linked to Night Schedule
-      (daytime light preset automatically switching to a dark preset at night).
-    - **Hotkey Macro Actions (`kind: "hotkey"`)**: supports both single key chords and sequential 2–5 step macros with
-      optional per-step delay (ms); Web Console provides interactive key-chord recording plus manual step editing;
-      executes with zero external runtime dependencies via Win32 `user32.dll` `SendInput` on Windows and `CGO_ENABLED=0`
-      native automation on macOS (with Accessibility permission guidance in Settings & Diagnostics).
-    - **Synced `media` Lyrics**: keyless online LRC lookup (LRCLIB) backed by a bounded local disk cache, fetched only
-      on track change when an active client is viewing a lyrics-enabled `media` card (`0` background polling, optional
-      disable switch). Reuses the `media` card with a per-card `show_lyrics` toggle (2–3 highlighted lines on medium
-      cards; left controls + right 3–5 line synced pane on wide/tall cards); Android interpolates active lines locally
-      with discrete highlight updates (`< 3%` CPU, no continuous scroll animation).
-    - **Canvas & Layout Import/Export**: both single-page template export/import and full-canvas backup export/import
-      as sanitized JSON (strictly excluding tokens, certificates, and device IDs); cross-OS imports highlight missing
-      host-local app actions with a non-blocking warning badge instead of failing, and full overwrites create an
-      automatic `.bak` backup first.
-    - **On-Demand Update Checks & Desktop Packaging Polish**: checks GitHub Releases only when the Web Console is opened
-      or manually refreshed (locally cached, zero background polling), showing an update banner plus an Android APK
-      version-lag indicator; wraps macOS releases into a standard menu-bar `ondee.app` bundle (`LSUIElement=true`, no
-      Dock icon, double-click ready) and adds quick "Open Config / Logs Folder" controls in Settings & Diagnostics.
+      restrained imagery of rain-kissed window glass and passing sky light—implemented with zero-build CSS Liquid Glass
+      (`backdrop-filter`, atmospheric sky-and-rain gradients, 1px top specular highlight strokes, floating pill theme
+      switcher, and 3×2 miniature glass swatch gallery) on the Web Console, and **zero-blur vector specular glass**
+      (static sky gradient canvas backdrop, translucent glass card gradients, and `LayerDrawable` top-lit 1px refractive
+      borders with `0` real-time blur and `0` extra bitmap heap) on Android / LX04. Ships 6 French meteorological &
+      light presets (**Lueur** default dark, **Aube** bright morning mist, **Bruine** pale after-rain cyan,
+      **Crépuscule** warm twilight charcoal, **Heure Bleue** indigo dusk, **Serein** AMOLED pure black), synced via
+      `LayoutMessage.theme` (with an option to decouple Web & panel), 1:1 mirrored in Web Studio Live Preview,
+      automatically deepening semantic & overly bright custom accents on light themes (`>= 4.5:1`), softly tinting
+      pure-black standby clock numerals, and switching locally during `standby.night` windows (`night.theme`,
+      default-recommended `serein`, zero server wakeups).
+    - **Hotkey Macro Actions (`kind: "hotkey"`)**: structured 1–5 step key macros (`steps[]` with canonical
+      `ctrl`/`alt`/`shift`/`meta` + primary key chords, `80ms` default inter-step delay, bare-modifier and
+      `ctrl+alt+delete` guardrails, serialized mutex + 5s cap); Web Console provides interactive key-chord recording
+      with OS-aware keycap formatting plus manual step editing; executes natively with zero external runtime
+      dependencies via Win32 `user32.dll` `SendInput` on Windows and `CGO_ENABLED=0` `purego` CoreGraphics
+      (`CGEventPost` + `AXIsProcessTrusted` diagnostics) on macOS.
+    - **Synced `media` Lyrics**: keyless online LRC lookup (LRCLIB, 3.5s single async fetch, 24h negative cache for
+      misses/`plainLyrics`-only/instrumental tracks) backed by a bounded 200-file disk cache
+      (`<config-dir>/lyrics-cache/`), fetched only on track change when an active client or preview views a
+      lyrics-enabled `media` card (`NeedsLyrics()`, zero background polling, global & per-card toggles). Delivered via
+      short `lyrics_hash` + `GET /api/v1/media/lyrics/{hash}.json` so frames stay lean; Android renders a discrete
+      binary-search `MediaLyricsView` (3-line medium / 5-line wide split, redrawing strictly on line change, gracefully
+      falling back to standard cover/progress layout when unavailable).
+    - **Canvas & Layout Import/Export**: single-page template export/import (`mode=page`) and full-canvas backup
+      export/import (`mode=full`) as sanitized JSON (strictly excluding tokens, certificates, keys, device IDs, and
+      host bind addresses); cross-OS imports surface non-blocking warnings for missing local app/folder paths and
+      cross-OS `meta` hotkeys, display soft amber "Missing on OS" badges in the Actions Library, and automatically back
+      up `config.yaml` to `config.yaml.bak` before full overwrites.
+    - **On-Demand Update Checks & Desktop Packaging Polish**: checks GitHub Releases strictly when the Web Console opens
+      or on manual refresh (cached 8h in `update-cache.json`, zero background polling), showing a lightweight Liquid
+      Glass update banner plus Android APK version-lag notices (via `X-Ondee-Version` / `client.state.app_version`);
+      adds allowlisted "Open Config / Logs Folder" shortcuts in Settings; wraps macOS releases into a standard
+      double-click `ondee.app` bundle (`LSUIElement=true`, pure-Go `.icns` generator in `server/cmd/gen-icns`,
+      `scripts/macos/build-app.sh`, and `ondee.app`-aware `ondee-launchagent.sh`). Verified at `versionCode=7`
+      (`157.8 KB` / `161,610 B` unsigned Release APK < `500 KB` budget, `0` Detekt issues, `0` host/Windows
+      `golangci-lint` issues).
 12. **v0.8.0 / Backlog**: custom launcher icon uploads (`64×64` cached PNG), unprivileged native ICMP Ping
     (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), and Linux server adapter.

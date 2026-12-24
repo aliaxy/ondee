@@ -94,11 +94,11 @@ devenv tasks run server:build:windows
 
 ## 当前状态
 
-**`v0.6.0` 已就绪（`versionCode=6`，v2 签名 Release APK `153.8 KB` / `157,498 B`；小米 LX04 + macOS & Windows 双端实机验收，稳态 PSS `~24.8 MB`、`WebViews: 0`）。**
+**`v0.7.0` 已就绪（`versionCode=7`，Release APK `157.8 KB` / `161,610 B` < `500 KB` 红线；`WebViews: 0`，双平台 `golangci-lint` 与 Detekt 0 警告）。**
 
-- **丰富卡片生态与 4 卡天气**：分类可视化卡片库，新增封面氛围渐变 **正在播放（`media`）**（Windows 纯 Go WinRT SMTC + macOS `CGO_ENABLED=0` 适配、`96×96` 封面缓存、按页零轮询）、纯本地零流量 **番茄钟（`pomodoro`）**（副屏点击直调时长）、支持副屏勾选写回的 **快捷便签（`note`）**、低内存 **相册轮播（`photo`）**（`<= 400px` JPEG，至多 1 张解码 `Bitmap`）、**4 视图天气**（概览 / 小时预报 / 免 Key AQI / 纯 Canvas 日出月相）、12 字段 Fastfetch **主机概览（`host`）** 与持久化 **通知中心（`notification_center` + `POST /api/notify`）**。
-- **自由网格画布、15 套场景预设与 5 页控制台（`127.0.0.1:9090`）**：每页支持自定义画布网格（`4..16 × 2..8`）与动作网格自定义行列、全卡片无边框开关（去 1px 描边保留圆角底板与内部按钮边框）及一键整页切换、`h=1` 单行紧凑横条与大卡/全屏自适应字号、15 套按场景分组的语义色块预设模板、Windows 1% 精确音量控制（`DispCallFunc`）与增强版 `Program Files`/注册表应用扫描及自动图标提取。
-- **按页零轮询、多样式待机与夜间计划**：`client.state` 携带 `page_id` 确保纯时钟/番茄/相册/天气页服务端保持 `0.0%` 硬件轮询；3 套纯 Canvas 全屏待机时钟、按主机同步的夜间压暗/息屏计划、15 秒多主机自动故障转移与离线自恢复。
+- **「晓雨 · 液态玻璃」双端 6 主题体系**：推出 6 套法语气象与光影预设（**桌角微光 Lueur** / **破晓初窗 Aube** / **窗边细雨 Bruine** / **晚窗余晖 Crépuscule** / **星晴蓝调 Heure Bleue** / **无云夜雨 Serein**），Web 端采用零构建 CSS `backdrop-filter` 液态玻璃 + 3×2 微型雨窗色卡 + Studio 1:1 预览镜像，Android/LX04 端采用零模糊纯矢量 `LayerDrawable` 折射玻璃（亮色自动压深语义色与自定义强调色、纯黑待机时钟微光轻染、夜间计划本地自动切换主题）。
+- **`hotkey` 快捷键宏、`media` 滚动歌词与配置导入导出**：支持 1–5 步快捷键宏（Windows 纯 Go `SendInput` + macOS `CGO_ENABLED=0` CoreGraphics 与辅助功能检测 + Web 交互式按键录制）；`media` 卡片按需抓取免 Key LRCLIB 同步歌词（200 文件有界缓存 + Android 二分离散切行零动画）；单页模板与整套脱敏 JSON 导入导出（跨系统缺失应用柔和徽章提示 + 覆盖前自动 `.bak` 备份）。
+- **按需更新提醒、macOS `ondee.app` 打包与全生态能力**：打开控制台时按需检查 GitHub 新版本与已连 Android APK 版本滞后（8h 缓存、零后台轮询）；macOS 发布升级为双击即启的 `LSUIElement` `ondee.app` 包并提供「打开配置/日志目录」快捷按钮；延续全卡片生态、自由画布网格、15 套预设、按页零轮询与多样式待机时钟。
 
 完整规格与 LX04 实测对比见 [docs/SPEC.md](docs/SPEC.md)、[protocol/PROTOCOL.md](protocol/PROTOCOL.md) 与 [docs/LX04.md](docs/LX04.md)。
 

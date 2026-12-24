@@ -61,11 +61,11 @@ ondee/
      **Launch at Login** from the tray or dashboard, and optionally run `scripts/windows/install-lhm-autostart.ps1`
      for CPU temperature readings.
 
-   - **macOS (`arm64` / `amd64`)**: extract `ondee-<version>-darwin-*.tar.gz` (zero-CGO headless binary under `< 15 MB`
-     RAM). Run `./ondee --open` for interactive use, or install the background `LaunchAgent`:
+   - **macOS (`arm64` / `amd64`)**: extract `ondee-<version>-darwin-*.tar.gz` and double-click `ondee.app`
+     (`LSUIElement=true` background menu-bar app, zero-CGO `< 15 MB` RAM), or install the background `LaunchAgent`:
 
      ```bash
-     ./ondee-launchagent.sh install ./ondee
+     ./ondee-launchagent.sh install ./ondee.app
      ./ondee-launchagent.sh status
      ```
 
@@ -106,24 +106,21 @@ Standard toolchains work directly:
 
 ## Status
 
-**`v0.6.0` ready (`versionCode=6` v2-signed Release APK `153.8 KB` / `157,498 B`; LX04 real-device PSS `~24.8 MB`, `WebViews: 0`).**
+**`v0.7.0` ready (`versionCode=7` Release APK `157.8 KB` / `161,610 B` < `500 KB` budget; `WebViews: 0`, `0` Detekt & `golangci-lint` issues).**
 
-- **Card Ecosystem, 4-Card Weather & Visual Catalog**: reorganized 4-category Web Studio card catalog with miniature
-  visual thumbnails and dynamic size badges; adds ambient-tinted **Now Playing (`media`)** (Windows WinRT SMTC + macOS
-  `CGO_ENABLED=0` adapter with `96×96` art and per-page zero-poll), pure-local **Pomodoro (`pomodoro`)** with on-device
-  duration picker, interactive Markdown checklist **Quick Note (`note`)** (`POST /api/v1/notes/toggle`), memory-safe
-  **Photo Slideshow (`photo`)** (`<= 400px` JPEG, max 1 decoded `RGB_565` `Bitmap`), 4-mode **Weather** (Overview /
-  Forecast / keyless AQI / pure-Canvas Sun & Moon), Fastfetch 12-field **Host**, and persistent **Notification Center
-  (`notification_center`)** with `POST /api/notify` + top-bar unread pill.
-- **Flexible Multi-Page Canvas, 15 Presets & 5-Page Web Console (`127.0.0.1:9090`)**: per-page custom canvas grids
-  (`4..16 × 2..8`), explicit `action_grid` cols/rows, universal per-card & page-wide borderless surface mode, `h=1`
-  single-row strips, tall/hero adaptive card typography, 15 categorized scene presets with semantic color-coded
-  thumbnails, exact 1% Windows master volume (`DispCallFunc`), expanded Windows `Program Files`/Registry app scanning
-  with automatic `.exe` icon extraction & monogram fallback.
-- **Per-Page Zero-Poll, Multi-Style Standby & Night Schedule**: per-page `client.state` (`page_id`) keeps server CPU at
-  `0.0%` on idle/non-metric pages; on-demand active-page materialization keeps LX04 strictly under `< 30 MB` PSS; plus
-  3 pure-Canvas standby styles (`minimal`, `flip`, `info`), one-tap manual standby, and synced night `dim`/`sleep`
-  schedules with `HostWakeService` auto-wake.
+- **"Ondée · Liquid Glass" Dual-Platform Theme System**: 6 French sky-and-rain presets (**Lueur**, **Aube**, **Bruine**,
+  **Crépuscule**, **Heure Bleue**, **Serein**) featuring zero-build CSS Liquid Glass on the Web Console, 1:1 Studio live
+  preview mirroring, and zero-blur vector specular glass on Android/LX04 with light-theme contrast adaptation, subtly
+  tinted pure-black standby clock numerals, and local Night Schedule theme switching.
+- **Hotkey Macros, Synced Lyrics & Portable Bundles**: native 1–5 step `hotkey` macros (Win32 `SendInput` + macOS
+  `CGO_ENABLED=0` CoreGraphics with interactive Web recorder and Accessibility diagnostics), keyless LRCLIB synced
+  lyrics inside `media` cards (bounded disk cache + discrete Android line sync), sanitized single-page & full-backup
+  JSON import/export with cross-OS warnings and automatic `.bak` backups, plus on-demand GitHub Releases / APK version
+  checks and double-click macOS `ondee.app` packaging.
+- **Rich Native Card Ecosystem & Per-Page Zero-Poll**: flexible `4..16 × 2..8` multi-page canvas, 15 scene presets,
+  ambient-tinted `media`, pure-local `pomodoro`, interactive checklist `note`, `RGB_565` `photo`, 4-mode `weather`,
+  12-field Fastfetch `host`, persistent `notification_center` (`POST /api/notify`), exact 1% Windows volume, 3
+  pure-Canvas standby styles, and strict `0.0%` idle CPU.
 
 See [docs/SPEC.md](docs/SPEC.md), [protocol/PROTOCOL.md](protocol/PROTOCOL.md), and [docs/LX04.md](docs/LX04.md) for
 architecture details and benchmark results.
