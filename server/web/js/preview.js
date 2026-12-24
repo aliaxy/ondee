@@ -1,4 +1,7 @@
 import { getLang, t } from "./i18n.js";
+import { adaptAccentForTheme, getThemeDef, normalizeThemeId } from "./themes.js";
+
+let currentPreviewTheme = "lueur";
 
 export const TEMPLATES = [
   { id: "grid_2x2", slots: 4 },
@@ -563,17 +566,22 @@ export function synthesizeSlotWidget(slot, snap, hist, thresholds) {
 }
 
 function barColorFor(w) {
-  if (w.level === "crit") return "#f06565";
-  if (w.level === "warn") return "#f5b041";
-  if (w.color) return w.color;
-  return "#7dd3fc";
+  const sem = getThemeDef(currentPreviewTheme).semantic;
+  if (w.level === "crit") return sem.crit;
+  if (w.level === "warn") return sem.warn;
+  if (w.color) return adaptAccentForTheme(w.color, currentPreviewTheme);
+  return sem.ok;
 }
 
 function primaryColorFor(w) {
-  return w.color || "#7dd3fc";
+  const sem = getThemeDef(currentPreviewTheme).semantic;
+  return w.color ? adaptAccentForTheme(w.color, currentPreviewTheme) : sem.ok;
 }
 
 function buildSparkSVG(seriesA, seriesB, colorA, _showGrid, colorB = "#f59e0b") {
+  const sem = getThemeDef(currentPreviewTheme).semantic;
+  const resolvedA = adaptAccentForTheme(colorA, currentPreviewTheme);
+  const resolvedB = adaptAccentForTheme(colorB, currentPreviewTheme);
   const W = 200;
   const H = 60;
   const toPoints = (arr) => {
@@ -588,26 +596,28 @@ function buildSparkSVG(seriesA, seriesB, colorA, _showGrid, colorB = "#f59e0b") 
   };
 
   let inner = "";
-  inner += `<line x1="0" y1="15" x2="${W}" y2="15" stroke="#222c3f" stroke-opacity="0.65" stroke-width="0.7" />`;
-  inner += `<line x1="0" y1="30" x2="${W}" y2="30" stroke="#222c3f" stroke-opacity="0.65" stroke-width="0.7" />`;
-  inner += `<line x1="0" y1="45" x2="${W}" y2="45" stroke="#222c3f" stroke-opacity="0.65" stroke-width="0.7" />`;
+  inner += `<line x1="0" y1="15" x2="${W}" y2="15" stroke="${sem.grid}" stroke-width="0.7" />`;
+  inner += `<line x1="0" y1="30" x2="${W}" y2="30" stroke="${sem.grid}" stroke-width="0.7" />`;
+  inner += `<line x1="0" y1="45" x2="${W}" y2="45" stroke="${sem.grid}" stroke-width="0.7" />`;
 
   if (seriesB && seriesB.length > 0) {
     const ptsB = toPoints(seriesB);
     const polyB = ptsB.join(" ");
-    inner += `<polygon points="0,${H} ${polyB} ${W},${H}" fill="${colorB}" fill-opacity="0.14" />`;
-    inner += `<polyline points="${polyB}" fill="none" stroke="${colorB}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
+    inner += `<polygon points="0,${H} ${polyB} ${W},${H}" fill="${resolvedB}" fill-opacity="0.14" />`;
+    inner += `<polyline points="${polyB}" fill="none" stroke="${resolvedB}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
   }
 
   const ptsA = toPoints(seriesA);
   const polyA = ptsA.join(" ");
-  inner += `<polygon points="0,${H} ${polyA} ${W},${H}" fill="${colorA}" fill-opacity="0.16" />`;
-  inner += `<polyline points="${polyA}" fill="none" stroke="${colorA}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
+  inner += `<polygon points="0,${H} ${polyA} ${W},${H}" fill="${resolvedA}" fill-opacity="0.16" />`;
+  inner += `<polyline points="${polyA}" fill="none" stroke="${resolvedA}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
 
   return `<svg class="lx04-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${inner}</svg>`;
 }
 
 function buildRingSVG(progress, color) {
+  const sem = getThemeDef(currentPreviewTheme).semantic;
+  const resolved = adaptAccentForTheme(color, currentPreviewTheme);
   const r = 36;
   const cx = 46;
   const cy = 46;
@@ -616,10 +626,10 @@ function buildRingSVG(progress, color) {
   const filled = arcLen * Math.max(0, Math.min(1, Number(progress) || 0));
   return `
     <svg class="lx04-ring-svg" viewBox="0 0 92 92">
-      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#1c2434" stroke-width="7.5"
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${sem.track}" stroke-width="7.5"
         stroke-dasharray="${arcLen.toFixed(2)} ${circ.toFixed(2)}" stroke-linecap="round"
         transform="rotate(135 ${cx} ${cy})" />
-      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="7.5"
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${resolved}" stroke-width="7.5"
         stroke-dasharray="${filled.toFixed(2)} ${circ.toFixed(2)}" stroke-linecap="round"
         transform="rotate(135 ${cx} ${cy})" />
     </svg>`;
@@ -2014,6 +2024,7 @@ export function renderCanvasPreview(container, opts) {
   const {
     hostName,
     os,
+    panelTheme = "lueur",
     page,
     pageIndex = 0,
     totalPages = 1,
@@ -2039,6 +2050,7 @@ export function renderCanvasPreview(container, opts) {
     onResizeStateChange,
   } = opts;
 
+  currentPreviewTheme = normalizeThemeId(panelTheme);
   const cols = page?.cols || 12;
   const rows = page?.rows || 4;
   const cards = page?.cards || [];
@@ -2077,7 +2089,7 @@ export function renderCanvasPreview(container, opts) {
     const wFrac = c.w / Math.max(1, cols);
     const hFrac = c.h / Math.max(1, rows);
     const tierCls = wFrac >= 0.72 && hFrac >= 0.7 ? "tier-hero" : hFrac >= 0.7 ? "tier-tall" : "";
-    const accent = (c.color || "").trim();
+    const accent = adaptAccentForTheme((c.color || "").trim(), currentPreviewTheme);
     const posStyle = isPortrait
       ? `${c.w > cols / 2 ? "grid-column:span 2" : "grid-column:span 1"}`
       : `grid-column:${c.x + 1} / span ${c.w};grid-row:${c.y + 1} / span ${c.h}`;
@@ -2112,7 +2124,7 @@ export function renderCanvasPreview(container, opts) {
   container.innerHTML = `
     <div class="cv-scale-wrap">
       <div class="lx04-bezel exact-dp device-${escapeHTML(deviceMode)}">
-        <div class="lx04-screen exact-dp device-${escapeHTML(deviceMode)}" style="width:${dims.w}px;height:${dims.h}px">
+        <div class="lx04-screen exact-dp device-${escapeHTML(deviceMode)}" data-panel-theme="${escapeHTML(currentPreviewTheme)}" style="width:${dims.w}px;height:${dims.h}px">
           <div class="lx04-chrome-bar">
             <span class="lx04-chrome-host"><span class="lx04-pill-dot"></span><span>${escapeHTML(hostName || "ondee")}</span></span>
             <div class="lx04-dots">${dots}</div>

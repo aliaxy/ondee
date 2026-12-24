@@ -1105,6 +1105,7 @@ function renderPreviewInto(root, ctx) {
   renderCanvasPreview(mount, {
     hostName: draft.host_name || status?.host_name || "ondee",
     os: status?.os || "",
+    panelTheme: draft.ui?.panel_theme || draft.ui?.theme || "lueur",
     page,
     pageIndex: pageIdx,
     totalPages: pages.length,

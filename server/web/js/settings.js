@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { t } from "./i18n.js";
+import { NIGHT_THEME_IDS, normalizeThemeId, THEMES } from "./themes.js";
 
 function esc(s) {
   return String(s ?? "")
@@ -20,12 +21,16 @@ export function renderSettings(root, ctx) {
     onSaveWeather,
     onSaveStandby,
     onThemeChange,
+    onPanelThemeChange,
     onLangChange,
     toast,
     rerender,
   } = ctx;
   const activeLang = currentLang || draft.ui?.lang || "zh";
-  const activeTheme = currentTheme || draft.ui?.theme || "dark";
+  const activeTheme = normalizeThemeId(currentTheme || draft.ui?.theme || "lueur");
+  const panelThemeRaw = draft.ui?.panel_theme || "";
+  const syncTheme = !panelThemeRaw;
+  const activePanelTheme = panelThemeRaw ? normalizeThemeId(panelThemeRaw) : activeTheme;
   const tab = uiState.settingsTab || "general";
   const diag = uiState.diagnostics || null;
   const logsData = uiState.logsData || null;
@@ -69,15 +74,62 @@ export function renderSettings(root, ctx) {
               <option value="en" ${activeLang === "en" ? "selected" : ""}>English</option>
             </select>
           </label>
-          <label class="field">
-            <span>${esc(t("settings.theme"))}</span>
-            <select id="st-theme">
-              <option value="dark" ${activeTheme === "dark" ? "selected" : ""}>${esc(t("theme.dark"))}</option>
-              <option value="light" ${activeTheme === "light" ? "selected" : ""}>${esc(t("theme.light"))}</option>
-              <option value="system" ${activeTheme === "system" ? "selected" : ""}>${esc(t("theme.system"))}</option>
-            </select>
+        </div>
+      </section>
+
+      <section class="card stack" style="gap:14px">
+        <div class="card-head" style="margin-bottom:0">
+          <div>
+            <h2>${esc(t("settings.themeGallery"))}</h2>
+            <p class="hint">${esc(t("settings.themeGalleryHint"))}</p>
+          </div>
+          <label class="switch-inline" style="color:var(--text);font-weight:550">
+            <input type="checkbox" id="st-sync-panel-theme" ${syncTheme ? "checked" : ""} />
+            <span>${esc(t("settings.syncPanelTheme"))}</span>
           </label>
         </div>
+
+        <div class="theme-gallery" id="st-theme-gallery">
+          ${THEMES.map(
+            (th) => `
+            <button type="button" class="theme-swatch-card ${activeTheme === th.id ? "active" : ""}" data-select-theme="${th.id}">
+              <div class="theme-swatch-preview" style="background:${th.swatchBg}">
+                <div class="theme-swatch-pane" style="background:${th.swatchGlass};border-color:${th.swatchRim}">
+                  <span class="theme-swatch-bar" style="background:${th.swatchAccent}"></span>
+                  <span class="theme-swatch-lines">
+                    <i style="background:${th.swatchText};opacity:0.82"></i>
+                    <i style="background:${th.swatchText};opacity:0.34;width:62%"></i>
+                  </span>
+                </div>
+                <span class="theme-swatch-mode ${th.isLight ? "light" : "dark"}">${esc(t(th.isLight ? "theme.badge.light" : th.id === "serein" ? "theme.badge.oled" : "theme.badge.dark"))}</span>
+              </div>
+              <div class="theme-swatch-meta">
+                <div class="theme-swatch-title">
+                  <strong>${esc(th.french)}</strong>
+                  <span class="theme-swatch-sub">${esc(t(`theme.${th.id}.name`))}</span>
+                </div>
+                <div class="theme-swatch-caption">${esc(t(`theme.${th.id}.caption`))}</div>
+              </div>
+            </button>`,
+          ).join("")}
+        </div>
+
+        ${
+          !syncTheme
+            ? `<div class="panel-theme-row">
+                <label class="field" style="max-width:340px">
+                  <span>${esc(t("settings.panelTheme"))}</span>
+                  <select id="st-panel-theme">
+                    ${THEMES.map(
+                      (th) =>
+                        `<option value="${th.id}" ${activePanelTheme === th.id ? "selected" : ""}>${esc(th.french)} · ${esc(t(`theme.${th.id}.name`))}</option>`,
+                    ).join("")}
+                  </select>
+                </label>
+                <p class="hint" style="align-self:end;margin-bottom:6px">${esc(t("settings.panelThemeHint"))}</p>
+              </div>`
+            : ""
+        }
       </section>`;
   } else if (tab === "weather") {
     const wx = draft.weather || {
@@ -211,6 +263,17 @@ export function renderSettings(root, ctx) {
             <span>${esc(t("standby.brightness"))}: <strong class="mono" id="sb-bright-lbl">${esc(bright)}%</strong></span>
             <input type="range" id="sb-night-bright" min="1" max="100" value="${esc(bright)}" />
           </label>
+          <label class="field" style="grid-column:1 / -1">
+            <span>${esc(t("standby.nightTheme"))}</span>
+            <select id="sb-night-theme">
+              <option value="" ${!night.theme ? "selected" : ""}>${esc(t("standby.nightTheme.unchanged"))}</option>
+              ${NIGHT_THEME_IDS.map((tid) => {
+                const th = THEMES.find((item) => item.id === tid);
+                const rec = tid === "serein" ? ` (${t("common.recommended")})` : "";
+                return `<option value="${tid}" ${night.theme === tid ? "selected" : ""}>${esc(th.french)} · ${esc(t(`theme.${tid}.name`))}${esc(rec)}</option>`;
+              }).join("")}
+            </select>
+          </label>
         </div>
       </section>`;
   } else if (tab === "sensors") {
@@ -322,21 +385,33 @@ export function renderSettings(root, ctx) {
   });
 
   root.querySelector("#st-lang")?.addEventListener("change", (e) => onLangChange(e.target.value));
-  root.querySelector("#st-theme")?.addEventListener("change", (e) => onThemeChange(e.target.value));
+  root.querySelectorAll("[data-select-theme]").forEach((btn) => {
+    btn.addEventListener("click", () => onThemeChange(btn.dataset.selectTheme));
+  });
+  root.querySelector("#st-sync-panel-theme")?.addEventListener("change", (e) => {
+    onPanelThemeChange?.(e.target.checked ? "" : activePanelTheme);
+  });
+  root.querySelector("#st-panel-theme")?.addEventListener("change", (e) => {
+    onPanelThemeChange?.(e.target.value);
+  });
 
   root.querySelector("#st-save")?.addEventListener("click", () => {
     const hostName = root.querySelector("#st-hostname")?.value.trim();
     const interval = Number(root.querySelector("#st-interval")?.value);
     const pingTarget = root.querySelector("#st-ping-target")?.value.trim() ?? "";
     const lang = root.querySelector("#st-lang")?.value || activeLang;
-    const theme = root.querySelector("#st-theme")?.value || activeTheme;
+    const synced = Boolean(root.querySelector("#st-sync-panel-theme")?.checked ?? syncTheme);
+    const panelTheme = synced
+      ? ""
+      : root.querySelector("#st-panel-theme")?.value || activePanelTheme;
     onSaveGeneral({
       host_name: hostName,
       interval_ms: interval,
       ping_target: pingTarget,
       lhm_url: draft.windows?.lhm_url ?? "",
       lang,
-      theme,
+      theme: activeTheme,
+      panel_theme: panelTheme,
     });
   });
 
@@ -357,6 +432,7 @@ export function renderSettings(root, ctx) {
       lhm_url: lhmURL,
       lang: activeLang,
       theme: activeTheme,
+      panel_theme: panelThemeRaw,
     });
   });
 
@@ -447,6 +523,7 @@ export function renderSettings(root, ctx) {
       1,
       Math.min(100, Number(root.querySelector("#sb-night-bright")?.value) || 5),
     );
+    const nightTheme = root.querySelector("#sb-night-theme")?.value || "";
     onSaveStandby?.({
       style: selectedStandbyStyle,
       night: {
@@ -455,6 +532,7 @@ export function renderSettings(root, ctx) {
         end,
         mode,
         brightness,
+        theme: nightTheme,
       },
     });
   });

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="lueur">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -71,10 +71,13 @@
               <span data-i18n="topbar.autostart">开机自启</span>
             </label>
 
-            <div class="seg-control" id="theme-switch" role="group" aria-label="Theme">
-              <button type="button" class="seg-btn" data-theme-val="dark" data-i18n="theme.dark">深色</button>
-              <button type="button" class="seg-btn" data-theme-val="light" data-i18n="theme.light">浅色</button>
-              <button type="button" class="seg-btn" data-theme-val="system" data-i18n="theme.system">自动</button>
+            <div class="theme-picker-wrap" id="theme-picker-wrap">
+              <button type="button" class="theme-pill-btn" id="theme-pill-btn" aria-haspopup="true" aria-expanded="false">
+                <span class="theme-pill-dot" id="theme-pill-dot"></span>
+                <span class="theme-pill-label" id="theme-pill-label">Lueur</span>
+                <span class="theme-pill-caret" aria-hidden="true">▾</span>
+              </button>
+              <div class="theme-popover" id="theme-popover" hidden role="menu" aria-label="Theme"></div>
             </div>
 
             <button type="button" class="btn small ghost" id="lang-toggle">EN</button>

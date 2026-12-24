@@ -5,6 +5,7 @@ import { getLang, setLang, t } from "./js/i18n.js";
 import { renderIntegrations } from "./js/integrations.js";
 import { patchOverviewPulse, renderOverview } from "./js/overview.js";
 import { renderSettings } from "./js/settings.js";
+import { getThemeDef, normalizeThemeId, THEMES } from "./js/themes.js";
 
 const ROUTES = ["overview", "canvas", "integrations", "devices", "settings"];
 
@@ -19,7 +20,7 @@ const state = {
   notifications: [],
   unreadNotifications: 0,
   preview: null,
-  themePref: localStorage.getItem("ondee_theme") || "dark",
+  themePref: normalizeThemeId(localStorage.getItem("ondee_theme") || "lueur"),
   uiState: {
     canvasPageIdx: 0,
     selectedCardId: null,
@@ -50,7 +51,11 @@ const el = {
   toast: document.getElementById("toast"),
   autostartWrap: document.getElementById("autostart-wrap"),
   autostartToggle: document.getElementById("autostart-toggle"),
-  themeSwitch: document.getElementById("theme-switch"),
+  themePickerWrap: document.getElementById("theme-picker-wrap"),
+  themePillBtn: document.getElementById("theme-pill-btn"),
+  themePillDot: document.getElementById("theme-pill-dot"),
+  themePillLabel: document.getElementById("theme-pill-label"),
+  themePopover: document.getElementById("theme-popover"),
   langToggle: document.getElementById("lang-toggle"),
   workspace: document.getElementById("workspace"),
   navPending: document.getElementById("nav-pending-badge"),
@@ -88,16 +93,58 @@ function toast(msg, isError = false) {
 }
 
 function applyTheme(pref) {
-  state.themePref = pref === "light" || pref === "system" ? pref : "dark";
-  localStorage.setItem("ondee_theme", state.themePref);
-  let resolved = state.themePref;
-  if (resolved === "system") {
-    resolved = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  const id = normalizeThemeId(pref);
+  state.themePref = id;
+  localStorage.setItem("ondee_theme", id);
+  document.documentElement.dataset.theme = id;
+  const def = getThemeDef(id);
+  if (el.themePillDot) {
+    el.themePillDot.style.background = def.swatchAccent;
   }
-  document.documentElement.dataset.theme = resolved;
-  el.themeSwitch.querySelectorAll(".seg-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.themeVal === state.themePref);
+  if (el.themePillLabel) {
+    el.themePillLabel.textContent = `${def.french} · ${t(`theme.${id}.name`)}`;
+  }
+  renderThemePopover();
+}
+
+function renderThemePopover() {
+  if (!el.themePopover) return;
+  el.themePopover.innerHTML = THEMES.map(
+    (item) => `
+      <button type="button" class="theme-pop-item ${item.id === state.themePref ? "active" : ""}" data-pick-theme="${item.id}" role="menuitemradio" aria-checked="${item.id === state.themePref}">
+        <span class="theme-pop-chip" style="background:${item.swatchBg};border-color:${item.swatchRim}">
+          <span class="theme-pop-accent" style="background:${item.swatchAccent}"></span>
+        </span>
+        <span class="theme-pop-meta">
+          <strong>${item.french}</strong>
+          <span class="theme-pop-sub">${t(`theme.${item.id}.name`)}</span>
+        </span>
+        ${item.id === state.themePref ? '<span class="theme-pop-check">✓</span>' : ""}
+      </button>`,
+  ).join("");
+  el.themePopover.querySelectorAll("[data-pick-theme]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const next = normalizeThemeId(btn.dataset.pickTheme);
+      closeThemePopover();
+      applyTheme(next);
+      if (state.draftConfig) {
+        state.draftConfig.ui = { ...(state.draftConfig.ui || {}), theme: next };
+      }
+      if (state.savedConfig) {
+        const toSave = deepClone(state.savedConfig);
+        toSave.ui = { ...(toSave.ui || {}), lang: getLang(), theme: next };
+        await saveDraftConfig(toSave);
+      } else {
+        renderActivePage();
+      }
+    });
   });
+}
+
+function closeThemePopover() {
+  if (!el.themePopover) return;
+  el.themePopover.hidden = true;
+  el.themePillBtn?.setAttribute("aria-expanded", "false");
 }
 
 function translateStaticChrome() {
@@ -107,6 +154,7 @@ function translateStaticChrome() {
   });
   el.langToggle.textContent = getLang() === "zh" ? "EN" : "中文";
   el.pageTitle.textContent = t(`nav.${state.route}`);
+  applyTheme(state.themePref);
   updateSidebarChrome();
 }
 
@@ -247,7 +295,7 @@ async function refreshServerState(preserveDraft = true) {
     if (!localStorage.getItem("ondee_lang") && cfg.ui?.lang) {
       setLang(cfg.ui.lang);
     }
-    if (!localStorage.getItem("ondee_theme") && cfg.ui?.theme) {
+    if (cfg.ui?.theme) {
       applyTheme(cfg.ui.theme);
     }
     if (state.draftConfig) {
@@ -409,18 +457,35 @@ function renderActivePage() {
           renderActivePage();
         },
         onThemeChange: (theme) => {
-          applyTheme(theme);
-          state.draftConfig.ui = { ...(state.draftConfig.ui || {}), theme };
+          const id = normalizeThemeId(theme);
+          applyTheme(id);
+          state.draftConfig.ui = { ...(state.draftConfig.ui || {}), theme: id };
+          renderActivePage();
         },
-        onSaveGeneral: async ({ host_name, interval_ms, ping_target, lhm_url, lang, theme }) => {
+        onPanelThemeChange: (panelTheme) => {
+          const val = panelTheme ? normalizeThemeId(panelTheme) : "";
+          state.draftConfig.ui = { ...(state.draftConfig.ui || {}), panel_theme: val };
+          renderActivePage();
+        },
+        onSaveGeneral: async ({
+          host_name,
+          interval_ms,
+          ping_target,
+          lhm_url,
+          lang,
+          theme,
+          panel_theme,
+        }) => {
           const next = deepClone(state.savedConfig);
           next.host_name = host_name;
           next.interval_ms = interval_ms;
           if (ping_target !== undefined) next.ping_target = ping_target;
           next.windows = { ...(next.windows || {}), lhm_url };
-          next.ui = { lang, theme };
+          const normTheme = normalizeThemeId(theme);
+          const normPanel = panel_theme ? normalizeThemeId(panel_theme) : "";
+          next.ui = { lang, theme: normTheme, panel_theme: normPanel };
           setLang(lang);
-          applyTheme(theme);
+          applyTheme(normTheme);
           await saveDraftConfig(next);
           await loadDiagnosticsAndLogs();
         },
@@ -463,20 +528,21 @@ el.langToggle.addEventListener("click", () => {
   renderActivePage();
 });
 
-el.themeSwitch.querySelectorAll(".seg-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const next = btn.dataset.themeVal;
-    applyTheme(next);
-    if (state.draftConfig) {
-      state.draftConfig.ui = { ...(state.draftConfig.ui || {}), theme: next };
-    }
-    const sel = el.workspace.querySelector("#st-theme");
-    if (sel) sel.value = next;
-  });
+el.themePillBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const nextOpen = el.themePopover.hidden;
+  el.themePopover.hidden = !nextOpen;
+  el.themePillBtn.setAttribute("aria-expanded", String(nextOpen));
 });
 
-window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
-  if (state.themePref === "system") applyTheme("system");
+document.addEventListener("click", (e) => {
+  if (el.themePickerWrap && !el.themePickerWrap.contains(e.target)) {
+    closeThemePopover();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeThemePopover();
 });
 
 el.autostartToggle.addEventListener("change", async (e) => {
