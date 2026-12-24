@@ -64,6 +64,59 @@ const (
 	DefaultNightBrightness = 5
 )
 
+// Built-in Liquid Glass theme presets (French meteorological & light lexicon).
+const (
+	ThemeLueur      = "lueur"       // Default dark: quiet moonlight blue-slate
+	ThemeAube       = "aube"        // Bright light: morning mist white glass
+	ThemeBruine     = "bruine"      // Crisp light: after-rain pale cyan glass
+	ThemeCrepuscule = "crepuscule"  // Warm dark: evening drizzle charcoal + amber glow
+	ThemeHeureBleue = "heure_bleue" // Indigo dark: blue-hour dusk + starlight violet rim
+	ThemeSerein     = "serein"      // AMOLED pure black: clear-sky night rain, low glare
+)
+
+// AllThemeIDs returns all 6 built-in Liquid Glass theme IDs in canonical display order.
+func AllThemeIDs() []string {
+	return []string{
+		ThemeLueur,
+		ThemeAube,
+		ThemeBruine,
+		ThemeCrepuscule,
+		ThemeHeureBleue,
+		ThemeSerein,
+	}
+}
+
+// NormalizeTheme maps empty values and legacy v0.6/draft theme names to canonical v0.7 theme IDs.
+// Unrecognized non-empty values are returned lowercased so Validate() can reject them explicitly.
+func NormalizeTheme(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "dark", "system", "moonlight", ThemeLueur:
+		return ThemeLueur
+	case "light", "dawn", ThemeAube:
+		return ThemeAube
+	case "after_rain", ThemeBruine:
+		return ThemeBruine
+	case "dusk_rain", ThemeCrepuscule:
+		return ThemeCrepuscule
+	case "blue_hour", "starlight", ThemeHeureBleue:
+		return ThemeHeureBleue
+	case "ink_rain", ThemeSerein:
+		return ThemeSerein
+	default:
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+}
+
+// IsValidTheme reports whether theme is one of the 6 canonical Liquid Glass presets.
+func IsValidTheme(theme string) bool {
+	switch theme {
+	case ThemeLueur, ThemeAube, ThemeBruine, ThemeCrepuscule, ThemeHeureBleue, ThemeSerein:
+		return true
+	default:
+		return false
+	}
+}
+
 // Action kinds supported by desktop launchers.
 const (
 	ActionKindApp     = "app"
@@ -71,6 +124,7 @@ const (
 	ActionKindFolder  = "folder"
 	ActionKindCommand = "command"
 	ActionKindSystem  = "system"
+	ActionKindHotkey  = "hotkey"
 )
 
 // Monitor metric identifiers supported in MonitorSlot.Metric.
@@ -131,14 +185,15 @@ type Thresholds struct {
 	RAM Threshold `yaml:"ram" json:"ram"`
 }
 
-// Action configures an application, URL, folder, or command launcher button.
+// Action configures an application, URL, folder, command, system control, or hotkey macro button.
 type Action struct {
-	ID     string `yaml:"id" json:"id"`
-	Kind   string `yaml:"kind,omitempty" json:"kind,omitempty"`
-	Label  string `yaml:"label" json:"label"`
-	Target string `yaml:"target" json:"target"`
-	Icon   string `yaml:"icon,omitempty" json:"icon,omitempty"`
-	Color  string `yaml:"color,omitempty" json:"color,omitempty"`
+	ID     string       `yaml:"id" json:"id"`
+	Kind   string       `yaml:"kind,omitempty" json:"kind,omitempty"`
+	Label  string       `yaml:"label" json:"label"`
+	Target string       `yaml:"target" json:"target"`
+	Steps  []HotkeyStep `yaml:"steps,omitempty" json:"steps,omitempty"`
+	Icon   string       `yaml:"icon,omitempty" json:"icon,omitempty"`
+	Color  string       `yaml:"color,omitempty" json:"color,omitempty"`
 }
 
 // MonitorSlot configures one cell inside a MonitorPage template.
@@ -165,10 +220,35 @@ type MonitorConfig struct {
 	Pages []MonitorPage `yaml:"pages,omitempty" json:"pages,omitempty"`
 }
 
-// UIConfig stores Web Console display preferences (language and theme).
+// UIConfig stores Web Console and synced/decoupled panel display preferences.
 type UIConfig struct {
-	Lang  string `yaml:"lang,omitempty" json:"lang,omitempty"`
-	Theme string `yaml:"theme,omitempty" json:"theme,omitempty"`
+	Lang       string `yaml:"lang,omitempty" json:"lang,omitempty"`
+	Theme      string `yaml:"theme,omitempty" json:"theme,omitempty"`
+	PanelTheme string `yaml:"panel_theme,omitempty" json:"panel_theme,omitempty"`
+}
+
+// EffectivePanelTheme returns the resolved panel theme ID (syncing with ui.theme when panel_theme is empty).
+func (u *UIConfig) EffectivePanelTheme() string {
+	if u == nil {
+		return ThemeLueur
+	}
+	if strings.TrimSpace(u.PanelTheme) != "" {
+		return NormalizeTheme(u.PanelTheme)
+	}
+	return NormalizeTheme(u.Theme)
+}
+
+// MediaConfig configures optional media card integrations such as on-demand synced lyrics.
+type MediaConfig struct {
+	LyricsEnabled *bool `yaml:"lyrics_enabled,omitempty" json:"lyrics_enabled,omitempty"`
+}
+
+// LyricsEnabledValue reports whether on-demand synced lyrics lookup is enabled (default true).
+func (m *MediaConfig) LyricsEnabledValue() bool {
+	if m == nil || m.LyricsEnabled == nil {
+		return true
+	}
+	return *m.LyricsEnabled
 }
 
 // WeatherConfig configures the optional keyless Open-Meteo weather fetcher.
@@ -182,7 +262,7 @@ type WeatherConfig struct {
 	IntervalMin int     `yaml:"interval_min,omitempty" json:"interval_min,omitempty"`
 }
 
-// NightScheduleConfig configures scheduled night-time dimming or auto-sleep on panels.
+// NightScheduleConfig configures scheduled night-time dimming, auto-sleep, and optional night theme on panels.
 // Brightness uses *int so omitted JSON/YAML defaults to 5 while explicit 0 fails validation.
 type NightScheduleConfig struct {
 	Enabled    bool   `yaml:"enabled" json:"enabled"`
@@ -190,6 +270,7 @@ type NightScheduleConfig struct {
 	End        string `yaml:"end,omitempty" json:"end,omitempty"`
 	Mode       string `yaml:"mode,omitempty" json:"mode,omitempty"`
 	Brightness *int   `yaml:"brightness,omitempty" json:"brightness,omitempty"`
+	Theme      string `yaml:"theme,omitempty" json:"theme,omitempty"`
 }
 
 // BrightnessValue returns the configured brightness percentage (1..100) or DefaultNightBrightness.
@@ -227,6 +308,7 @@ type Config struct {
 	Actions            []Action           `yaml:"actions" json:"actions"`
 	Weather            WeatherConfig      `yaml:"weather,omitempty" json:"weather"`
 	Standby            StandbyConfig      `yaml:"standby,omitempty" json:"standby"`
+	Media              MediaConfig        `yaml:"media,omitempty" json:"media,omitzero"`
 	UI                 UIConfig           `yaml:"ui,omitempty" json:"ui"`
 	Windows            WindowsConfig      `yaml:"windows,omitempty" json:"windows,omitzero"`
 	MigratedFromLegacy bool               `yaml:"-" json:"-"`
@@ -316,7 +398,7 @@ func Default() Config {
 		Standby: DefaultStandbyConfig(),
 		UI: UIConfig{
 			Lang:  "zh",
-			Theme: "dark",
+			Theme: ThemeLueur,
 		},
 	}
 }
@@ -392,8 +474,11 @@ func (c *Config) Normalize() {
 					c.Actions[i].Label = preset.Label
 				}
 			}
+		case ActionKindHotkey:
+			c.Actions[i].Steps, c.Actions[i].Target = NormalizeHotkeySteps(c.Actions[i].Steps, c.Actions[i].Target)
 		default:
 			c.Actions[i].Target = strings.TrimSpace(c.Actions[i].Target)
+			c.Actions[i].Steps = nil
 		}
 	}
 	if c.Pages == nil {
@@ -416,8 +501,11 @@ func (c *Config) Normalize() {
 	if strings.TrimSpace(c.UI.Lang) == "" {
 		c.UI.Lang = def.UI.Lang
 	}
-	if strings.TrimSpace(c.UI.Theme) == "" {
-		c.UI.Theme = def.UI.Theme
+	c.UI.Theme = NormalizeTheme(c.UI.Theme)
+	if strings.TrimSpace(c.UI.PanelTheme) != "" {
+		c.UI.PanelTheme = NormalizeTheme(c.UI.PanelTheme)
+	} else {
+		c.UI.PanelTheme = ""
 	}
 }
 
@@ -488,6 +576,12 @@ func (c *Config) Validate() error {
 		if strings.TrimSpace(a.Label) == "" {
 			return fmt.Errorf("%w: action %q missing label", ErrInvalidConfig, a.ID)
 		}
+		if a.Kind == ActionKindHotkey {
+			if err := ValidateHotkeySteps(a.Steps); err != nil {
+				return fmt.Errorf("%w: action %q: %w", ErrInvalidConfig, a.ID, err)
+			}
+			continue
+		}
 		if strings.TrimSpace(a.Target) == "" {
 			return fmt.Errorf("%w: action %q missing target", ErrInvalidConfig, a.ID)
 		}
@@ -507,9 +601,15 @@ func (c *Config) Clone() Config {
 		v := *c.Standby.Night.Brightness
 		out.Standby.Night.Brightness = &v
 	}
-	out.Actions = slices.Clone(c.Actions)
-	if out.Actions == nil {
-		out.Actions = []Action{}
+	if c.Media.LyricsEnabled != nil {
+		v := *c.Media.LyricsEnabled
+		out.Media.LyricsEnabled = &v
+	}
+	out.Actions = make([]Action, len(c.Actions))
+	for i := range c.Actions {
+		a := c.Actions[i]
+		a.Steps = slices.Clone(a.Steps)
+		out.Actions[i] = a
 	}
 	if len(c.Monitor.Pages) > 0 {
 		out.Monitor.Pages = make([]MonitorPage, len(c.Monitor.Pages))
@@ -705,7 +805,7 @@ func validateThreshold(name string, t Threshold) error {
 
 func isValidActionKind(kind string) bool {
 	switch strings.TrimSpace(kind) {
-	case "", ActionKindApp, ActionKindURL, ActionKindFolder, ActionKindCommand, ActionKindSystem:
+	case "", ActionKindApp, ActionKindURL, ActionKindFolder, ActionKindCommand, ActionKindSystem, ActionKindHotkey:
 		return true
 	default:
 		return false
@@ -835,10 +935,11 @@ func validateUIConfig(u *UIConfig) error {
 	default:
 		return fmt.Errorf("%w: ui.lang must be zh or en", ErrInvalidConfig)
 	}
-	switch u.Theme {
-	case "", "dark", "light", "system":
-	default:
-		return fmt.Errorf("%w: ui.theme must be dark, light, or system", ErrInvalidConfig)
+	if u.Theme != "" && !IsValidTheme(u.Theme) {
+		return fmt.Errorf("%w: ui.theme %q is not a supported theme preset", ErrInvalidConfig, u.Theme)
+	}
+	if u.PanelTheme != "" && !IsValidTheme(u.PanelTheme) {
+		return fmt.Errorf("%w: ui.panel_theme %q is not a supported theme preset", ErrInvalidConfig, u.PanelTheme)
 	}
 	return nil
 }
@@ -893,6 +994,11 @@ func normalizeStandbyConfig(s *StandbyConfig) {
 		b := DefaultNightBrightness
 		s.Night.Brightness = &b
 	}
+	if strings.TrimSpace(s.Night.Theme) != "" {
+		s.Night.Theme = NormalizeTheme(s.Night.Theme)
+	} else {
+		s.Night.Theme = ""
+	}
 }
 
 func validateStandbyConfig(s *StandbyConfig) error {
@@ -905,6 +1011,9 @@ func validateStandbyConfig(s *StandbyConfig) error {
 	case NightModeDim, NightModeSleep:
 	default:
 		return fmt.Errorf("%w: standby.night.mode must be dim or sleep", ErrInvalidConfig)
+	}
+	if s.Night.Theme != "" && !IsValidTheme(s.Night.Theme) {
+		return fmt.Errorf("%w: standby.night.theme %q is not a supported theme preset", ErrInvalidConfig, s.Night.Theme)
 	}
 	startMin, err := parseHHMM(s.Night.Start)
 	if err != nil {

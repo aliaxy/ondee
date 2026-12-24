@@ -132,6 +132,7 @@ type CanvasCard struct {
 	GridCols    int      `yaml:"grid_cols,omitempty" json:"grid_cols,omitempty"`
 	GridRows    int      `yaml:"grid_rows,omitempty" json:"grid_rows,omitempty"`
 	ShowArt     *bool    `yaml:"show_art,omitempty" json:"show_art,omitempty"`
+	ShowLyrics  bool     `yaml:"show_lyrics,omitempty" json:"show_lyrics,omitempty"`
 	FocusMin    int      `yaml:"focus_min,omitempty" json:"focus_min,omitempty"`
 	BreakMin    int      `yaml:"break_min,omitempty" json:"break_min,omitempty"`
 	Body        string   `yaml:"body,omitempty" json:"body,omitempty"`
@@ -315,6 +316,19 @@ func (p *CanvasPage) NeedsMedia() bool {
 	return false
 }
 
+// NeedsLyrics reports whether any media card on this canvas page has synced lyrics enabled.
+func (p *CanvasPage) NeedsLyrics() bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.Cards {
+		if p.Cards[i].Type == CanvasCardMedia && p.Cards[i].ShowLyrics {
+			return true
+		}
+	}
+	return false
+}
+
 // PageByID looks up a configured canvas page by its ID.
 func (c *Config) PageByID(id string) *CanvasPage {
 	if c == nil || id == "" {
@@ -361,6 +375,19 @@ func (c *Config) AnyPageNeedsMedia() bool {
 	}
 	for i := range c.Pages {
 		if c.Pages[i].NeedsMedia() {
+			return true
+		}
+	}
+	return false
+}
+
+// AnyPageNeedsLyrics reports whether lyrics are enabled globally and any canvas page has a lyrics-enabled media card.
+func (c *Config) AnyPageNeedsLyrics() bool {
+	if c == nil || !c.Media.LyricsEnabledValue() {
+		return false
+	}
+	for i := range c.Pages {
+		if c.Pages[i].NeedsLyrics() {
 			return true
 		}
 	}
@@ -1220,6 +1247,7 @@ func normalizeCanvasCard(card *CanvasCard, pageID string, idx int) {
 	}
 	if card.Type != CanvasCardMedia {
 		card.ShowArt = nil
+		card.ShowLyrics = false
 	}
 	if card.Type != CanvasCardPomodoro {
 		card.FocusMin = 0

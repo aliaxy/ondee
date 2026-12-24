@@ -78,10 +78,12 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 
 ## 4. Client Endpoints (TLS, `Authorization: Bearer <token>`)
 
-- `GET /api/v1/ws` — WebSocket stream for snapshots, layout updates, and client state.
+- `GET /api/v1/ws` — WebSocket stream for snapshots, layout updates, and client state. Clients may pass an optional
+  `X-Ondee-Version` request header (e.g. `0.7.0`) so the host can surface Android APK version-lag notices.
 
-- `POST /api/v1/actions/exec` — Execute a configured action (app, URL, folder, command, or built-in `system` control;
-  also accepts `sys:<target>` when explicitly configured in any canvas `action_grid` or `action_tile` card):
+- `POST /api/v1/actions/exec` — Execute a configured action (app, URL, folder, command, `hotkey` macro, or built-in
+  `system` control; also accepts `sys:<target>` when explicitly configured in any canvas `action_grid` or `action_tile`
+  card):
 
   ```json
   { "action_id": "vscode" }
@@ -112,6 +114,10 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 - `GET /api/v1/media/art/{hash}.jpg` — Hash-cached `96×96` JPEG album artwork for the `media` card (immutable; `404` when
   expired or absent).
 
+- `GET /api/v1/media/lyrics/{hash}.json` — Hash-cached synced LRC lyrics payload for the active `media` track
+  (`{ "hash": "...", "title": "...", "artist": "...", "synced": true, "lines": [{ "time_ms": 12300, "text": "..." }] }`;
+  `404` when unavailable or uncached). Kept out of `frame` messages so telemetry frames remain tiny.
+
 - `GET /api/v1/photos/{hash}.jpg` — Lazily downscaled (`<= 400px` wide, EXIF auto-rotated) JPEG for the `photo` slideshow
   card, served only for hashes belonging to currently configured `photo` directories.
 
@@ -137,12 +143,13 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 - **Visibility / page hint** (enables per-page zero-poll):
 
   ```json
-  { "type": "client.state", "page": "canvas" | "home" | "metrics" | "launcher" | "clock" | "asleep", "page_id": "home" }
+  { "type": "client.state", "page": "canvas" | "home" | "metrics" | "launcher" | "clock" | "asleep", "page_id": "home", "app_version": "0.7.0" }
   ```
 
-  `page_id` is an optional additive field sent when `page == "canvas"`. The server inspects only the actively viewed
-  canvas page to compute `NeedsTelemetry()`, `NeedsAudio()`, and `NeedsMedia()` (maintaining `0.0%` CPU on pure clock,
-  launcher, pomodoro, note, or photo pages); legacy clients omitting `page_id` fall back seamlessly.
+  `page_id` and `app_version` are optional additive fields (`page_id` is sent when `page == "canvas"`). The server
+  inspects only the actively viewed canvas page to compute `NeedsTelemetry()`, `NeedsAudio()`, `NeedsMedia()`, and
+  `NeedsLyrics()` (maintaining `0.0%` CPU on pure clock, launcher, pomodoro, note, or photo pages); legacy clients
+  omitting `page_id` fall back seamlessly.
 
 - **Heartbeat**: `{ "type": "ping" }` → server replies `{ "type": "pong", "ts": 1734567890 }`.
 
@@ -155,6 +162,7 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
     "type": "layout",
     "rev": 3,
     "host": { "id": "...", "name": "ALIAXY-WIN10", "os": "windows" },
+    "theme": "lueur",
     "launcher": { "cols": 4, "rows": 2 },
     "actions": [
       { "id": "vscode", "label": "VS Code", "icon": "a1b2c3d4", "color": "#007ACC" }
@@ -166,15 +174,19 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
         "start": "23:00",
         "end": "07:00",
         "mode": "dim",
-        "brightness": 5
+        "brightness": 5,
+        "theme": "serein"
       }
     }
   }
   ```
 
-  `standby` is optional. `style` accepts `"minimal"`, `"flip"`, or `"info"` (a client-local style override per `host_id`
-  takes precedence). `night.start` and `night.end` are `HH:MM` evaluated in the panel's local timezone (`start != end`);
-  `night.brightness` is an integer `1..100` mapped to Android `screenBrightness = brightness / 100f`.
+  `theme` is an optional Liquid Glass preset ID (`lueur`, `aube`, `bruine`, `crepuscule`, `heure_bleue`, `serein`;
+  defaults to `lueur`), persisted per `host_id` on clients. `standby` is optional. `style` accepts `"minimal"`,
+  `"flip"`, or `"info"` (a client-local style override per `host_id` takes precedence). `night.start` and `night.end`
+  are `HH:MM` evaluated in the panel's local timezone (`start != end`); `night.brightness` is an integer `1..100` mapped
+  to Android `screenBrightness = brightness / 100f`; `night.theme` optionally overrides `theme` locally during the night
+  window (zero server wakeups).
 
 - **Weather snapshot** (sent only when optional `weather.enabled` is true, on connect and on 15–60 min refresh while any
   non-`asleep` client is connected):
@@ -266,27 +278,27 @@ On `canvas` (`4..16 × 2..8`, default `12×4`) and legacy `bento_4x2` (`4×2`) p
 fields `x`, `y`, `w`, `h` (`0..cols-1`, `0..rows-1`) and optional `borderless` (boolean, hides outer 1px card stroke
 while preserving the rounded card surface and inner control/button borders).
 
-| `kind`                | Fields                                                                                                                                                                                             | Purpose                                                                                     |
-| :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
-| `metric`              | `label`, `meta?`, `value`, `unit`, `badge?`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                                                 | Single primary metric with optional model meta, pill badge, bar & subtitle                  |
-| `ring`                | `label`, `meta?`, `value`, `unit`, `badge?`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                                                 | 270° Canvas circular ring gauge with centered readout                                       |
-| `sparkline`           | `label`, `meta?`, `value`/`unit`/`badge?`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `color?`, `color_b?`, `series[]` (`0..100`), `series_b[]?`                     | Single or dual-series real-time Canvas area trend chart with 3-line grid                    |
-| `stat_pair`           | `label`, `meta?`, `sub?`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`, `color?`, `color_b?`                                                                                               | Dual compact values (e.g. network `↑`/`↓` + Ping/loss, disk `R`/`W`)                        |
-| `storage_ram`         | `label`, `meta?` (summary/swap), `bars[]` (`label`, `tag?`, `value`, `progress`, `level?`, `color?`, `group?`: `mem`/`disk`), `color?`                                                             | Composite RAM bar (+ Free tag) + optional VRAM bar (+ GPU model tag) + up to 3 disk bars    |
-| `stats_quad`          | `label?`, `stats[]` (`label`, `value`, `sub?`, `progress?`, `level?`, `color?`), `color?`                                                                                                          | Rounded glass-capsule 2×2 hardware summary (`CPU/GPU/RAM/NET`) with subtle progress bars    |
-| `host`                | `label`, `value` (hostname), `sub?` (OS), `a_label`/`a_value`, `b_label`/`b_value` (battery), `kv_items[]?` (`key`, `value`, `color?`), `color?`                                                   | Fastfetch-style PC identity & user-selected system info grid (up to 12 zero-overhead keys)  |
-| `volume`              | `label`, `value` (`0..100`), `unit` (`%`), `progress?` (`0..1`), `muted?`, `available?`, `color?`                                                                                                  | Pure-button volume card with clean visual pill bar + Mute/`−`/`+` (never steals swipes)     |
-| `action_grid`         | `label?`, `density?` (`auto`/`comfortable`/`compact`), `grid_cols?` (`0..8`), `grid_rows?` (`0..6`), `items[]` (`id`, `label`, `icon?`, `color?`)                                                  | Scroll-free adaptive or explicit N×M touch button grid container                            |
-| `action_tile`         | `label?`, `color?`, `items[0]` (`id`, `label`, `icon?`, `color?`)                                                                                                                                  | Single quick-action button tile (compact horizontal 3×1 strip or centered tile)             |
-| `weather`             | `label?`, `weather_mode?` (`overview`/`forecast`/`aqi`/`sun_moon`), `weather` (`WeatherInfo` w/ `humidity`, `wind_speed`, `uv_index`, `sunrise`, `sunset`, `aqi`, `hourly[]`, `daily[]`), `color?` | 4-mode weather ecosystem: Current Overview, Hourly/Daily Forecast, Air Quality, Sun & Moon  |
-| `text`                | `label`, `body`, `level?`                                                                                                                                                                          | Status line, alert, or pushed note                                                          |
-| `empty`               | `id`                                                                                                                                                                                               | Deliberately blank slot preserving legacy template geometry                                 |
-| `clock`               | `label?`, `sub?`, `show_seconds?`, `borderless?`, `show_host_bar?`, `weather?` (`WeatherInfo`), `color?` *(time rendered locally on client)*                                                       | Airy left-aligned Clock + Weather hero (centered at `12×4`) & optional bottom host strip    |
-| `media`               | `label` (track), `sub?` (artist), `available?`, `media` (`playing`, `position_ms`, `duration_ms`, `updated_at_ms`, `art?`, `can_control`)                                                          | Ambient-tinted Now Playing with `96×96` art, `mm:ss` progress & elevated transport buttons  |
-| `pomodoro`            | `label?`, `pomodoro` (`focus_min`, `break_min`), `color?` *(countdown runs locally on client)*                                                                                                     | Pure-local zero-traffic Pomodoro timer with tap-to-configure on-device duration picker      |
-| `note`                | `label?`, `body`, `align?` (`left`/`center`), `font_size?` (`sm`/`md`/`lg`), `color?`                                                                                                              | Reminder, quote, or interactive `- [ ]`/`- [x]` checklist synced via `/api/v1/notes/toggle` |
-| `photo`               | `label?`, `photo` (`items[]` `{hash, w, h}`, `interval_sec`, `fit`: `cover`/`contain`, `shuffle?`, `error?`)                                                                                       | Local folder photo slideshow (`<= 400px` JPEG, 1 decoded `RGB_565` `Bitmap` at a time)      |
-| `notification_center` | `label?`, `unread_count`, `notifications[]` (`id`, `title`, `body?`, `source?`, `level`, `ts`, `read`)                                                                                             | Persistent reverse-chronological notification feed (max 30) with tap-to-read & clear        |
+| `kind`                | Fields                                                                                                                                                                                             | Purpose                                                                                       |
+| :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------- |
+| `metric`              | `label`, `meta?`, `value`, `unit`, `badge?`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                                                 | Single primary metric with optional model meta, pill badge, bar & subtitle                    |
+| `ring`                | `label`, `meta?`, `value`, `unit`, `badge?`, `sub?`, `progress?` (`0..1`), `level?` (`ok`/`warn`/`crit`), `color?`                                                                                 | 270° Canvas circular ring gauge with centered readout                                         |
+| `sparkline`           | `label`, `meta?`, `value`/`unit`/`badge?`/`sub?` OR `a_label`/`a_value`/`b_label`/`b_value`, `progress?`, `level?`, `color?`, `color_b?`, `series[]` (`0..100`), `series_b[]?`                     | Single or dual-series real-time Canvas area trend chart with 3-line grid                      |
+| `stat_pair`           | `label`, `meta?`, `sub?`, `a_label`, `a_value`, `b_label`, `b_value`, `level?`, `color?`, `color_b?`                                                                                               | Dual compact values (e.g. network `↑`/`↓` + Ping/loss, disk `R`/`W`)                          |
+| `storage_ram`         | `label`, `meta?` (summary/swap), `bars[]` (`label`, `tag?`, `value`, `progress`, `level?`, `color?`, `group?`: `mem`/`disk`), `color?`                                                             | Composite RAM bar (+ Free tag) + optional VRAM bar (+ GPU model tag) + up to 3 disk bars      |
+| `stats_quad`          | `label?`, `stats[]` (`label`, `value`, `sub?`, `progress?`, `level?`, `color?`), `color?`                                                                                                          | Rounded glass-capsule 2×2 hardware summary (`CPU/GPU/RAM/NET`) with subtle progress bars      |
+| `host`                | `label`, `value` (hostname), `sub?` (OS), `a_label`/`a_value`, `b_label`/`b_value` (battery), `kv_items[]?` (`key`, `value`, `color?`), `color?`                                                   | Fastfetch-style PC identity & user-selected system info grid (up to 12 zero-overhead keys)    |
+| `volume`              | `label`, `value` (`0..100`), `unit` (`%`), `progress?` (`0..1`), `muted?`, `available?`, `color?`                                                                                                  | Pure-button volume card with clean visual pill bar + Mute/`−`/`+` (never steals swipes)       |
+| `action_grid`         | `label?`, `density?` (`auto`/`comfortable`/`compact`), `grid_cols?` (`0..8`), `grid_rows?` (`0..6`), `items[]` (`id`, `label`, `icon?`, `color?`)                                                  | Scroll-free adaptive or explicit N×M touch button grid container                              |
+| `action_tile`         | `label?`, `color?`, `items[0]` (`id`, `label`, `icon?`, `color?`)                                                                                                                                  | Single quick-action button tile (compact horizontal 3×1 strip or centered tile)               |
+| `weather`             | `label?`, `weather_mode?` (`overview`/`forecast`/`aqi`/`sun_moon`), `weather` (`WeatherInfo` w/ `humidity`, `wind_speed`, `uv_index`, `sunrise`, `sunset`, `aqi`, `hourly[]`, `daily[]`), `color?` | 4-mode weather ecosystem: Current Overview, Hourly/Daily Forecast, Air Quality, Sun & Moon    |
+| `text`                | `label`, `body`, `level?`                                                                                                                                                                          | Status line, alert, or pushed note                                                            |
+| `empty`               | `id`                                                                                                                                                                                               | Deliberately blank slot preserving legacy template geometry                                   |
+| `clock`               | `label?`, `sub?`, `show_seconds?`, `borderless?`, `show_host_bar?`, `weather?` (`WeatherInfo`), `color?` *(time rendered locally on client)*                                                       | Airy left-aligned Clock + Weather hero (centered at `12×4`) & optional bottom host strip      |
+| `media`               | `label` (track), `sub?` (artist), `available?`, `media` (`playing`, `position_ms`, `duration_ms`, `updated_at_ms`, `art?`, `can_control`, `show_lyrics?`, `lyrics_hash?`)                          | Ambient-tinted Now Playing with `96×96` art, `mm:ss` progress, controls & optional synced LRC |
+| `pomodoro`            | `label?`, `pomodoro` (`focus_min`, `break_min`), `color?` *(countdown runs locally on client)*                                                                                                     | Pure-local zero-traffic Pomodoro timer with tap-to-configure on-device duration picker        |
+| `note`                | `label?`, `body`, `align?` (`left`/`center`), `font_size?` (`sm`/`md`/`lg`), `color?`                                                                                                              | Reminder, quote, or interactive `- [ ]`/`- [x]` checklist synced via `/api/v1/notes/toggle`   |
+| `photo`               | `label?`, `photo` (`items[]` `{hash, w, h}`, `interval_sec`, `fit`: `cover`/`contain`, `shuffle?`, `error?`)                                                                                       | Local folder photo slideshow (`<= 400px` JPEG, 1 decoded `RGB_565` `Bitmap` at a time)        |
+| `notification_center` | `label?`, `unread_count`, `notifications[]` (`id`, `title`, `body?`, `source?`, `level`, `ts`, `read`)                                                                                             | Persistent reverse-chronological notification feed (max 30) with tap-to-read & clear          |
 
 ## 7. Local Push & Notification API (`127.0.0.1:9090`, no TLS)
 

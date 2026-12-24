@@ -174,6 +174,21 @@ type MediaControlResponse struct {
 	Error string `json:"error,omitempty"`
 }
 
+// LyricLine represents one timestamped synced lyric line.
+type LyricLine struct {
+	TimeMS int64  `json:"time_ms"`
+	Text   string `json:"text"`
+}
+
+// LyricsPayload is returned by GET /api/v1/media/lyrics/{hash}.json.
+type LyricsPayload struct {
+	Hash   string      `json:"hash"`
+	Title  string      `json:"title,omitempty"`
+	Artist string      `json:"artist,omitempty"`
+	Synced bool        `json:"synced"`
+	Lines  []LyricLine `json:"lines"`
+}
+
 // MediaInfo holds live host Now Playing metadata and timing for local progress interpolation.
 type MediaInfo struct {
 	Playing     bool   `json:"playing"`
@@ -182,6 +197,8 @@ type MediaInfo struct {
 	UpdatedAtMS int64  `json:"updated_at_ms"`
 	Art         string `json:"art,omitempty"`
 	CanControl  bool   `json:"can_control"`
+	ShowLyrics  bool   `json:"show_lyrics,omitempty"`
+	LyricsHash  string `json:"lyrics_hash,omitempty"`
 }
 
 // PomodoroInfo configures a pure-local Android focus/break timer card.
@@ -253,9 +270,10 @@ type NoteToggleResponse struct {
 
 // ClientMessage represents inbound WebSocket messages from an Android client.
 type ClientMessage struct {
-	Type   string `json:"type"`
-	Page   string `json:"page,omitempty"`
-	PageID string `json:"page_id,omitempty"`
+	Type       string `json:"type"`
+	Page       string `json:"page,omitempty"`
+	PageID     string `json:"page_id,omitempty"`
+	AppVersion string `json:"app_version,omitempty"`
 }
 
 // PongMessage is sent in reply to a WebSocket ping message.
@@ -285,13 +303,14 @@ type LauncherGrid struct {
 	Rows int `json:"rows"`
 }
 
-// NightSchedule carries panel night dimming/sleep rules synchronized via LayoutMessage.
+// NightSchedule carries panel night dimming/sleep rules and optional night theme override via LayoutMessage.
 type NightSchedule struct {
 	Enabled    bool   `json:"enabled"`
 	Start      string `json:"start"`
 	End        string `json:"end"`
 	Mode       string `json:"mode"`
 	Brightness int    `json:"brightness"`
+	Theme      string `json:"theme,omitempty"`
 }
 
 // StandbySettings carries synced fullscreen standby clock style and night schedule rules.
@@ -366,11 +385,12 @@ type CapacityBar struct {
 	Group    string  `json:"group,omitempty"`
 }
 
-// LayoutMessage sends host metadata, optional launcher grid sizing, standby settings, and configured actions.
+// LayoutMessage sends host metadata, active panel theme, optional launcher grid sizing, standby settings, and configured actions.
 type LayoutMessage struct {
 	Type     string           `json:"type"`
 	Rev      uint64           `json:"rev"`
 	Host     HostInfo         `json:"host"`
+	Theme    string           `json:"theme,omitempty"`
 	Launcher *LauncherGrid    `json:"launcher,omitempty"`
 	Standby  *StandbySettings `json:"standby,omitempty"`
 	Actions  []LayoutAction   `json:"actions"`

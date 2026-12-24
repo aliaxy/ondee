@@ -49,6 +49,7 @@ type FrameContext struct {
 	Audio               *platform.AudioState
 	Weather             *protocol.WeatherInfo
 	Media               *platform.MediaState
+	LyricsHash          string
 	Notifications       []protocol.NotificationItem
 	UnreadNotifications int
 	PhotoManifest       func(dir string) ([]protocol.PhotoItem, string)
@@ -424,13 +425,21 @@ func buildCanvasCardWidget(
 				Label:     card.Title,
 				Color:     card.Color,
 				Available: &avail,
-				Media:     &protocol.MediaInfo{CanControl: canCtrl},
+				Media: &protocol.MediaInfo{
+					CanControl: canCtrl,
+					ShowLyrics: card.ShowLyrics && cfg.Media.LyricsEnabledValue(),
+				},
 			}
 		}
 		avail := true
 		artHash := ""
 		if card.ShowArtEnabled() {
 			artHash = ms.ArtHash
+		}
+		showLyrics := card.ShowLyrics && cfg.Media.LyricsEnabledValue()
+		lyricsHash := ""
+		if showLyrics {
+			lyricsHash = fc.LyricsHash
 		}
 		return protocol.Widget{
 			ID:        card.ID,
@@ -448,6 +457,8 @@ func buildCanvasCardWidget(
 				UpdatedAtMS: ms.UpdatedAtMS,
 				Art:         artHash,
 				CanControl:  ms.CanControl,
+				ShowLyrics:  showLyrics,
+				LyricsHash:  lyricsHash,
 			},
 		}
 	default:
@@ -599,6 +610,8 @@ func effectiveActionIcon(a *config.Action) string {
 		return "sys:kind_folder"
 	case config.ActionKindCommand:
 		return "sys:kind_command"
+	case config.ActionKindHotkey:
+		return "sys:kind_hotkey"
 	default:
 		return ""
 	}

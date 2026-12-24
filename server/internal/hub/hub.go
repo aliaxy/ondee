@@ -60,18 +60,20 @@ type PreviewPayload struct {
 	Frame    protocol.FrameMessage `json:"frame"`
 }
 
-// ClientPageState summarizes what a connected client is currently viewing.
+// ClientPageState summarizes what a connected client is currently viewing and its reported app version.
 type ClientPageState struct {
-	Page   string
-	PageID string
+	Page       string
+	PageID     string
+	AppVersion string
 }
 
 type clientConn struct {
-	deviceID string
-	page     string
-	pageID   string
-	send     chan []byte
-	cancel   context.CancelFunc
+	deviceID   string
+	appVersion string
+	page       string
+	pageID     string
+	send       chan []byte
+	cancel     context.CancelFunc
 }
 
 // Hub coordinates connected WebSocket clients, page-aware telemetry polling,
@@ -297,7 +299,11 @@ func (h *Hub) ClientStates() map[string]ClientPageState {
 	defer h.mu.Unlock()
 	out := make(map[string]ClientPageState, len(h.clients))
 	for c := range h.clients {
-		out[c.deviceID] = ClientPageState{Page: c.page, PageID: c.pageID}
+		out[c.deviceID] = ClientPageState{
+			Page:       c.page,
+			PageID:     c.pageID,
+			AppVersion: c.appVersion,
+		}
 	}
 	return out
 }
@@ -464,15 +470,21 @@ func (h *Hub) Close() {
 // ServeClient registers conn, runs its reader and writer pumps until closed, and
 // guarantees collector teardown when the last metrics client disconnects.
 func (h *Hub) ServeClient(ctx context.Context, conn *websocket.Conn, deviceID string) {
+	h.ServeClientWithMeta(ctx, conn, deviceID, "")
+}
+
+// ServeClientWithMeta registers conn along with the optional client app version header.
+func (h *Hub) ServeClientWithMeta(ctx context.Context, conn *websocket.Conn, deviceID, appVersion string) {
 	conn.SetReadLimit(clientReadLimit)
 	clientCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	c := &clientConn{
-		deviceID: deviceID,
-		page:     protocol.PageCanvas,
-		send:     make(chan []byte, clientSendQueueSize),
-		cancel:   cancel,
+		deviceID:   deviceID,
+		appVersion: strings.TrimSpace(appVersion),
+		page:       protocol.PageCanvas,
+		send:       make(chan []byte, clientSendQueueSize),
+		cancel:     cancel,
 	}
 
 	h.mu.Lock()
@@ -571,9 +583,13 @@ func (h *Hub) readLoop(ctx context.Context, conn *websocket.Conn, c *clientConn)
 				continue
 			}
 			pageID := strings.TrimSpace(msg.PageID)
+			appVer := strings.TrimSpace(msg.AppVersion)
 			h.mu.Lock()
-			changed := c.page != msg.Page || c.pageID != pageID
+			changed := c.page != msg.Page || c.pageID != pageID || (appVer != "" && c.appVersion != appVer)
 			needStatic := false
+			if appVer != "" {
+				c.appVersion = appVer
+			}
 			if changed {
 				prevPage := c.page
 				c.page = msg.Page
@@ -950,6 +966,53 @@ func (h *Hub) clientNeedsMediaLocked(c *clientConn) bool {
 	}
 }
 
+func (h *Hub) clientNeedsLyricsLocked(c *clientConn) bool {
+	if !h.cfg.Media.LyricsEnabledValue() {
+		return false
+	}
+	switch c.page {
+	case protocol.PageCanvas:
+		if c.pageID != "" {
+			if p := h.cfg.PageByID(c.pageID); p != nil {
+				return p.NeedsLyrics()
+			}
+			if strings.HasPrefix(c.pageID, "push-") {
+				return false
+			}
+		}
+		return h.cfg.AnyPageNeedsLyrics()
+	case protocol.PageHome:
+		if len(h.cfg.Pages) > 0 {
+			return h.cfg.Pages[0].NeedsLyrics()
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+// NeedsLyrics reports whether any active client or preview subscriber is viewing a lyrics-enabled media card.
+func (h *Hub) NeedsLyrics() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.needLyricsLocked()
+}
+
+func (h *Hub) needLyricsLocked() bool {
+	if h.closed || !h.cfg.Media.LyricsEnabledValue() {
+		return false
+	}
+	if len(h.previewSubs) > 0 && h.cfg.AnyPageNeedsLyrics() {
+		return true
+	}
+	for c := range h.clients {
+		if h.clientNeedsLyricsLocked(c) {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *Hub) needMediaLocked() bool {
 	if h.closed || h.media == nil {
 		return false
@@ -1181,6 +1244,7 @@ func buildStandbySettings(s *config.StandbyConfig) *protocol.StandbySettings {
 			End:        s.Night.End,
 			Mode:       s.Night.Mode,
 			Brightness: s.Night.BrightnessValue(),
+			Theme:      s.Night.Theme,
 		},
 	}
 }
@@ -1211,6 +1275,7 @@ func (h *Hub) marshalLayoutLocked() ([]byte, error) {
 			Name: h.cfg.HostName,
 			OS:   runtime.GOOS,
 		},
+		Theme:    h.cfg.UI.EffectivePanelTheme(),
 		Launcher: launcherGrid,
 		Standby:  buildStandbySettings(&h.cfg.Standby),
 		Actions:  actions,

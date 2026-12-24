@@ -85,7 +85,8 @@ func (a *App) handleClientWS(w http.ResponseWriter, r *http.Request, dev *config
 	if err != nil {
 		return
 	}
-	a.hub.ServeClient(r.Context(), conn, dev.DeviceID)
+	appVersion := strings.TrimSpace(r.Header.Get("X-Ondee-Version"))
+	a.hub.ServeClientWithMeta(r.Context(), conn, dev.DeviceID, appVersion)
 }
 
 func (a *App) handleActionExec(w http.ResponseWriter, r *http.Request, _ *config.PublicDevice) {
