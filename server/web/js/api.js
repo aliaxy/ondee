@@ -101,4 +101,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(bundle),
     }),
+  checkUpdates: (force = false) =>
+    requestJSON(`/api/console/update-check${force ? "?force=1" : ""}`),
+  openDir: (target) =>
+    requestJSON("/api/console/open-dir", {
+      method: "POST",
+      body: JSON.stringify({ target }),
+    }),
 };

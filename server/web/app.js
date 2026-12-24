@@ -57,6 +57,10 @@ const el = {
   themePillLabel: document.getElementById("theme-pill-label"),
   themePopover: document.getElementById("theme-popover"),
   langToggle: document.getElementById("lang-toggle"),
+  updateBanner: document.getElementById("update-banner"),
+  updateBannerText: document.getElementById("update-banner-text"),
+  updateBannerLink: document.getElementById("update-banner-link"),
+  updateBannerClose: document.getElementById("update-banner-close"),
   workspace: document.getElementById("workspace"),
   navPending: document.getElementById("nav-pending-badge"),
   navPush: document.getElementById("nav-push-badge"),
@@ -147,6 +151,58 @@ function closeThemePopover() {
   el.themePillBtn?.setAttribute("aria-expanded", "false");
 }
 
+function renderUpdateBanner() {
+  const info = state.uiState.updateInfo;
+  if (!el.updateBanner || state.uiState.updateDismissed || !info) {
+    if (el.updateBanner) el.updateBanner.hidden = true;
+    return;
+  }
+  const msgs = [];
+  if (info.update_available && info.latest_version) {
+    msgs.push(
+      t("update.serverBanner", {
+        latest: info.latest_version,
+        current: info.current_version || "",
+      }),
+    );
+  }
+  if (info.android_outdated) {
+    msgs.push(t("update.androidLagBanner"));
+  }
+  if (msgs.length === 0) {
+    el.updateBanner.hidden = true;
+    return;
+  }
+  el.updateBannerText.textContent = msgs.join(" · ");
+  if (el.updateBannerLink && info.release_url) {
+    el.updateBannerLink.href = info.release_url;
+  }
+  el.updateBanner.hidden = false;
+}
+
+async function runUpdateCheck(force = false) {
+  try {
+    const info = await api.checkUpdates(force);
+    state.uiState.updateInfo = info;
+    if (force) state.uiState.updateDismissed = false;
+    renderUpdateBanner();
+    if (state.route === "settings") renderActivePage();
+    if (force) {
+      if (info.error) {
+        toast(info.error, true);
+      } else if (info.update_available) {
+        toast(
+          t("update.serverBanner", { latest: info.latest_version, current: info.current_version }),
+        );
+      } else {
+        toast(t("update.upToDate"));
+      }
+    }
+  } catch (err) {
+    if (force) toast(err.message, true);
+  }
+}
+
 function translateStaticChrome() {
   document.title = t("app.title");
   document.querySelectorAll("[data-i18n]").forEach((node) => {
@@ -155,6 +211,7 @@ function translateStaticChrome() {
   el.langToggle.textContent = getLang() === "zh" ? "EN" : "中文";
   el.pageTitle.textContent = t(`nav.${state.route}`);
   applyTheme(state.themePref);
+  renderUpdateBanner();
   updateSidebarChrome();
 }
 
@@ -449,6 +506,7 @@ function renderActivePage() {
         currentLang: getLang(),
         currentTheme: state.themePref,
         onRefresh: () => refreshServerState(false),
+        onCheckUpdates: () => runUpdateCheck(true),
         toast,
         rerender: renderActivePage,
         onLangChange: (lang) => {
@@ -561,6 +619,11 @@ el.autostartToggle.addEventListener("change", async (e) => {
   }
 });
 
+el.updateBannerClose?.addEventListener("click", () => {
+  state.uiState.updateDismissed = true;
+  renderUpdateBanner();
+});
+
 window.addEventListener("hashchange", () => navigate(routeFromHash()));
 document.addEventListener("visibilitychange", reconcilePreviewStream);
 
@@ -569,6 +632,7 @@ translateStaticChrome();
 reconcilePreviewStream();
 initEventsSSE();
 refreshServerState(false);
+runUpdateCheck(false);
 if (state.route === "settings") {
   loadDiagnosticsAndLogs();
 }

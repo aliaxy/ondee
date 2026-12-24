@@ -58,15 +58,17 @@ jobs:
           cp LICENSE "${WIN_DIR}/"
           (cd "$STAGE" && zip -qr "${OUT}/ondee-${VERSION}-windows-amd64.zip" "ondee-${VERSION}-windows-amd64")
 
-          # macOS arm64 & amd64 (zero-CGO headless builds, < 15 MB RSS)
+          # macOS arm64 & amd64 (zero-CGO headless builds wrapped as double-click ondee.app bundles)
           for ARCH in arm64 amd64; do
             MAC_DIR="${STAGE}/ondee-${VERSION}-darwin-${ARCH}"
             mkdir -p "$MAC_DIR"
+            BIN_TMP="${STAGE}/ondee-darwin-${ARCH}"
             (cd server && GOOS=darwin GOARCH="${ARCH}" CGO_ENABLED=0 \
               go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
-              -o "${MAC_DIR}/ondee" ./cmd/ondee)
+              -o "${BIN_TMP}" ./cmd/ondee)
+            bash scripts/macos/build-app.sh "${BIN_TMP}" "${VERSION}" "${MAC_DIR}/ondee.app"
             cp scripts/macos/ondee-launchagent.sh "${MAC_DIR}/"
-            chmod 755 "${MAC_DIR}/ondee" "${MAC_DIR}/ondee-launchagent.sh"
+            chmod 755 "${MAC_DIR}/ondee-launchagent.sh"
             cp LICENSE "${MAC_DIR}/"
             tar -C "$STAGE" -czf "${OUT}/ondee-${VERSION}-darwin-${ARCH}.tar.gz" "ondee-${VERSION}-darwin-${ARCH}"
           done
@@ -83,7 +85,7 @@ jobs:
           body: |
             ### Desktop Binaries
             - **Windows (`amd64`)**: `ondee-${{ steps.meta.outputs.version }}-windows-amd64.zip` (GUI subsystem without console window, includes optional LibreHardwareMonitor helper scripts).
-            - **macOS (`arm64` / `amd64`)**: `ondee-${{ steps.meta.outputs.version }}-darwin-*.tar.gz` (zero-CGO headless builds under the `< 15 MB` RAM budget, includes `ondee-launchagent.sh`).
+            - **macOS (`arm64` / `amd64`)**: `ondee-${{ steps.meta.outputs.version }}-darwin-*.tar.gz` (double-click `ondee.app` bundle with `LSUIElement=true` and zero-CGO `< 15 MB` RAM footprint, plus `ondee-launchagent.sh`).
 
             ### Android APK
             Signed release APKs (`ondee-${{ steps.meta.outputs.version }}-android.apk`, `< 500 KB`) are signed locally and attached separately so signing keys never leave the maintainer's machine.

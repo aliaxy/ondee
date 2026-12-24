@@ -25,6 +25,7 @@ export function renderSettings(root, ctx) {
     onPanelThemeChange,
     onLangChange,
     onRefresh,
+    onCheckUpdates,
     toast,
     rerender,
   } = ctx;
@@ -149,6 +150,32 @@ export function renderSettings(root, ctx) {
             <button type="button" class="btn small primary" id="st-import-bundle">${esc(t("bundle.importBtn"))}</button>
           </div>
         </div>
+      </section>
+
+      <section class="card stack" style="gap:10px">
+        <div class="card-head" style="margin-bottom:0">
+          <div>
+            <h2>${esc(t("settings.desktopTools"))}</h2>
+            <p class="hint">${esc(t("settings.desktopToolsHint"))}</p>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn small" id="st-open-config-dir">${esc(t("settings.openConfigDir"))}</button>
+            <button type="button" class="btn small" id="st-open-logs-dir">${esc(t("settings.openLogsDir"))}</button>
+            <button type="button" class="btn small primary" id="st-check-updates">${esc(t("update.checkNow"))}</button>
+          </div>
+        </div>
+        ${
+          uiState.updateInfo
+            ? `<div class="hint mono" style="margin:0">${esc(
+                uiState.updateInfo.update_available
+                  ? t("update.serverBanner", {
+                      latest: uiState.updateInfo.latest_version,
+                      current: uiState.updateInfo.current_version,
+                    })
+                  : `${t("update.upToDate")} (${uiState.updateInfo.current_version || status?.version || ""})`,
+              )}${uiState.updateInfo.android_outdated ? ` · ${t("update.androidLagBanner")}` : ""}</div>`
+            : ""
+        }
       </section>`;
   } else if (tab === "weather") {
     const wx = draft.weather || {
@@ -431,6 +458,23 @@ export function renderSettings(root, ctx) {
       toast,
       onImported: () => onRefresh?.(),
     });
+  });
+  root.querySelector("#st-open-config-dir")?.addEventListener("click", async () => {
+    try {
+      await api.openDir("config");
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+  root.querySelector("#st-open-logs-dir")?.addEventListener("click", async () => {
+    try {
+      await api.openDir("logs");
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+  root.querySelector("#st-check-updates")?.addEventListener("click", () => {
+    onCheckUpdates?.();
   });
 
   root.querySelector("#st-save")?.addEventListener("click", () => {

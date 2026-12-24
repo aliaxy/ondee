@@ -26,6 +26,7 @@ import (
 	"github.com/aliaxy/ondee/server/internal/platform"
 	"github.com/aliaxy/ondee/server/internal/push"
 	"github.com/aliaxy/ondee/server/internal/tlsutil"
+	"github.com/aliaxy/ondee/server/internal/update"
 	"github.com/aliaxy/ondee/server/internal/weather"
 )
 
@@ -48,21 +49,22 @@ type Options struct {
 
 // App is the running ondee desktop server instance.
 type App struct {
-	configDir   string
-	version     string
-	startedAt   time.Time
-	logger      *slog.Logger
-	state       *config.StateStore
-	tlsID       *tlsutil.Identity
-	plat        *platform.Provider
-	pairing     *pairing.Manager
-	pushStore   *push.Store
-	notifyStore *notify.Store
-	photoMgr    *photo.Manager
-	lyricsStore *lyrics.Store
-	weather     *weather.Client
-	hub         *hub.Hub
-	watcher     *config.Watcher
+	configDir     string
+	version       string
+	startedAt     time.Time
+	logger        *slog.Logger
+	state         *config.StateStore
+	tlsID         *tlsutil.Identity
+	plat          *platform.Provider
+	pairing       *pairing.Manager
+	pushStore     *push.Store
+	notifyStore   *notify.Store
+	photoMgr      *photo.Manager
+	lyricsStore   *lyrics.Store
+	updateChecker *update.Checker
+	weather       *weather.Client
+	hub           *hub.Hub
+	watcher       *config.Watcher
 
 	cfgMu sync.RWMutex
 	cfg   config.Config
@@ -182,6 +184,7 @@ func New(opts Options) (*App, error) {
 	}
 	a.photoMgr = photoMgr
 	a.lyricsStore = lyrics.NewStore(filepath.Join(cfgDir, "lyrics-cache"))
+	a.updateChecker = update.NewChecker(cfgDir, ver)
 
 	a.hub = hub.New(
 		stateStore.HostID(),

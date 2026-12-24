@@ -34,15 +34,20 @@ xml_escape() {
 
 resolve_binary() {
   local candidate="${1:-}"
+  if [[ -n "$candidate" && -d "$candidate" && -x "${candidate}/Contents/MacOS/ondee" ]]; then
+    candidate="${candidate}/Contents/MacOS/ondee"
+  fi
   if [[ -z "$candidate" ]]; then
     local script_dir
     script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    if [[ -x "${script_dir}/ondee" ]]; then
+    if [[ -x "${script_dir}/ondee.app/Contents/MacOS/ondee" ]]; then
+      candidate="${script_dir}/ondee.app/Contents/MacOS/ondee"
+    elif [[ -x "${script_dir}/ondee" ]]; then
       candidate="${script_dir}/ondee"
     elif command -v ondee >/dev/null 2>&1; then
       candidate="$(command -v ondee)"
     else
-      echo "Error: ondee binary not found. Pass the path explicitly: $0 install /path/to/ondee" >&2
+      echo "Error: ondee binary not found. Pass the path explicitly: $0 install /path/to/ondee.app" >&2
       exit 1
     fi
   fi

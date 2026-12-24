@@ -72,6 +72,8 @@ func (a *App) adminHandler() http.Handler {
 		mux.HandleFunc("GET "+prefix+"/export", a.handleConsoleExport)
 		mux.HandleFunc("POST "+prefix+"/import/preview", a.handleConsoleImportPreview)
 		mux.HandleFunc("POST "+prefix+"/import/apply", a.handleConsoleImportApply)
+		mux.HandleFunc("GET "+prefix+"/update-check", a.handleConsoleUpdateCheck)
+		mux.HandleFunc("POST "+prefix+"/open-dir", a.handleConsoleOpenDir)
 	}
 
 	// Zero-build embedded Web Console UI.
@@ -262,6 +264,41 @@ func (a *App) handleConsoleImportApply(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *App) handleConsoleUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	force := r.URL.Query().Get("force") == "1" || strings.EqualFold(r.URL.Query().Get("force"), "true")
+	states := a.hub.ClientStates()
+	clientVers := make(map[string]string, len(states))
+	for devID, st := range states {
+		if st.AppVersion != "" {
+			clientVers[devID] = st.AppVersion
+		}
+	}
+	res := a.updateChecker.Check(r.Context(), force, clientVers)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleConsoleOpenDir(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Target string `json:"target"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Strictly allowlist config/logs directories (never accept arbitrary paths).
+	switch strings.ToLower(strings.TrimSpace(body.Target)) {
+	case "config", "logs":
+	default:
+		writeJSONError(w, http.StatusBadRequest, "target must be config or logs")
+		return
+	}
+	if err := platform.OpenFolder(r.Context(), a.configDir); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dir": a.configDir})
+}
+
 func (a *App) handleAdminPhotoCheck(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Dir string `json:"dir"`
@@ -346,10 +383,11 @@ func (a *App) handleAdminConfigPut(w http.ResponseWriter, r *http.Request) {
 
 type consoleDeviceView struct {
 	config.PublicDevice
-	Online    bool   `json:"online"`
-	Page      string `json:"page,omitempty"`
-	PageID    string `json:"page_id,omitempty"`
-	PageTitle string `json:"page_title,omitempty"`
+	Online     bool   `json:"online"`
+	Page       string `json:"page,omitempty"`
+	PageID     string `json:"page_id,omitempty"`
+	PageTitle  string `json:"page_title,omitempty"`
+	AppVersion string `json:"app_version,omitempty"`
 }
 
 func (a *App) handleAdminDevicesGet(w http.ResponseWriter, _ *http.Request) {
@@ -373,6 +411,7 @@ func (a *App) handleAdminDevicesGet(w http.ResponseWriter, _ *http.Request) {
 			Page:         st.Page,
 			PageID:       st.PageID,
 			PageTitle:    pageTitle,
+			AppVersion:   st.AppVersion,
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
