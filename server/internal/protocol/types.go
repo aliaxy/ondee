@@ -416,12 +416,19 @@ type StatTile struct {
 	Color    string   `json:"color,omitempty"`
 }
 
+// BatteryInfo carries optional host laptop battery status for the panel top bar.
+type BatteryInfo struct {
+	Pct      int  `json:"pct"`
+	Charging bool `json:"charging,omitempty"`
+}
+
 // FrameMessage carries a diff-checked telemetry and custom widget snapshot.
 type FrameMessage struct {
 	Type                string             `json:"type"`
 	Rev                 uint64             `json:"rev"`
 	TS                  int64              `json:"ts"`
 	UnreadNotifications int                `json:"unread_notifications,omitempty"`
+	HostBattery         *BatteryInfo       `json:"host_battery,omitempty"`
 	Widgets             []Widget           `json:"widgets"`
 	Pages               []MonitorPageFrame `json:"pages,omitempty"`
 }

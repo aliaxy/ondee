@@ -801,6 +801,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		PhotoManifest:       photoFn,
 	}, &h.cfg, pushed)
 	nowUnix := time.Now().Unix()
+	hostBat := BuildHostBattery(h.lastSnap)
 
 	if len(h.previewSubs) > 0 {
 		previewBytes, pErr := json.Marshal(PreviewPayload{
@@ -815,6 +816,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 				Rev:                 h.frameRev,
 				TS:                  nowUnix,
 				UnreadNotifications: unread,
+				HostBattery:         hostBat,
 				Widgets:             widgets,
 				Pages:               pages,
 			},
@@ -827,7 +829,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		}
 	}
 
-	digest, err := FrameDigestFull(pages, widgets, unread)
+	digest, err := FrameDigestWithBattery(pages, widgets, unread, hostBat)
 	if err != nil {
 		h.mu.Unlock()
 		return
@@ -842,6 +844,7 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		Rev:                 h.frameRev,
 		TS:                  nowUnix,
 		UnreadNotifications: unread,
+		HostBattery:         hostBat,
 		Widgets:             widgets,
 		Pages:               pages,
 	})

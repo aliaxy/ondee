@@ -680,20 +680,50 @@ func FrameDigest(pages []protocol.MonitorPageFrame, widgets []protocol.Widget) (
 	return FrameDigestFull(pages, widgets, 0)
 }
 
+// BuildHostBattery converts an optional snapshot battery reading into a top-bar payload.
+// Returns nil on desktop hosts without a battery so clients hide the battery pill automatically.
+func BuildHostBattery(snap *platform.Snapshot) *protocol.BatteryInfo {
+	if snap == nil || snap.BatteryPct == nil {
+		return nil
+	}
+	pct := int(math.Round(*snap.BatteryPct))
+	if pct < 0 {
+		pct = 0
+	} else if pct > 100 {
+		pct = 100
+	}
+	return &protocol.BatteryInfo{
+		Pct:      pct,
+		Charging: snap.BatteryCharging != nil && *snap.BatteryCharging,
+	}
+}
+
 // FrameDigestFull hashes template pages, flat widgets, and top-bar unread notification count.
 func FrameDigestFull(
 	pages []protocol.MonitorPageFrame,
 	widgets []protocol.Widget,
 	unreadNotifications int,
 ) ([32]byte, error) {
+	return FrameDigestWithBattery(pages, widgets, unreadNotifications, nil)
+}
+
+// FrameDigestWithBattery hashes template pages, flat widgets, unread count, and optional host battery.
+func FrameDigestWithBattery(
+	pages []protocol.MonitorPageFrame,
+	widgets []protocol.Widget,
+	unreadNotifications int,
+	hostBattery *protocol.BatteryInfo,
+) ([32]byte, error) {
 	payload := struct {
-		Pages  []protocol.MonitorPageFrame `json:"p"`
-		Widget []protocol.Widget           `json:"w"`
-		Unread int                         `json:"u,omitempty"`
+		Pages   []protocol.MonitorPageFrame `json:"p"`
+		Widget  []protocol.Widget           `json:"w"`
+		Unread  int                         `json:"u,omitempty"`
+		Battery *protocol.BatteryInfo       `json:"b,omitempty"`
 	}{
-		Pages:  pages,
-		Widget: widgets,
-		Unread: unreadNotifications,
+		Pages:   pages,
+		Widget:  widgets,
+		Unread:  unreadNotifications,
+		Battery: hostBattery,
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

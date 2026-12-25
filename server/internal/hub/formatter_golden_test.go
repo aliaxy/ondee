@@ -154,3 +154,35 @@ func TestBuildFramePagesFullGoldenJSON(t *testing.T) {
 		t.Fatalf("formatter output drifted from golden %s:\n--- got ---\n%s\n--- want ---\n%s", goldenPath, got, wantRaw)
 	}
 }
+
+func TestBuildHostBatteryAndDigest(t *testing.T) {
+	if got := BuildHostBattery(nil); got != nil {
+		t.Fatalf("expected nil battery for nil snapshot, got %+v", got)
+	}
+	if got := BuildHostBattery(&platform.Snapshot{}); got != nil {
+		t.Fatalf("expected nil battery for desktop host, got %+v", got)
+	}
+
+	pct := 87.6
+	charging := true
+	bat := BuildHostBattery(&platform.Snapshot{
+		BatteryPct:      &pct,
+		BatteryCharging: &charging,
+	})
+	if bat == nil || bat.Pct != 88 || !bat.Charging {
+		t.Fatalf("unexpected battery info: %+v", bat)
+	}
+
+	d1, err := FrameDigestWithBattery(nil, nil, 0, bat)
+	if err != nil {
+		t.Fatalf("digest 1: %v", err)
+	}
+	bat2 := &protocol.BatteryInfo{Pct: 87, Charging: false}
+	d2, err := FrameDigestWithBattery(nil, nil, 0, bat2)
+	if err != nil {
+		t.Fatalf("digest 2: %v", err)
+	}
+	if d1 == d2 {
+		t.Fatal("expected different frame digests when host_battery changes")
+	}
+}

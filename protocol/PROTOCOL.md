@@ -263,6 +263,9 @@ Clients also support manual `ip:port` entry for cross-subnet or Tailscale connec
 
   `pages[]` is an additive field carrying unified canvas pages (`template: "canvas"`, default `cols: 12`, `rows: 4`,
   customizable per page within `cols: 4..16`, `rows: 2..8`), where every widget carries `x`, `y`, `w`, `h` logical cell
+  coordinates. `host_battery` (`{"pct": 88, "charging": true}`) is an optional additive top-level field piggybacking on
+  existing snapshots (omitted on desktop hosts with no battery) so clients can show a compact host battery pill in the
+  top status chrome with zero extra polling.
   coordinates and optional `borderless: true` (hiding the outer 1px card border while keeping the rounded card surface
   and inner button/control borders).
   `frame` also carries an optional `unread_notifications` integer for the top-bar unread indicator when the user is
