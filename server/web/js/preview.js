@@ -2130,6 +2130,18 @@ export function renderCanvasPreview(container, opts) {
     }
   }
 
+  const batIcon = (charging) =>
+    charging
+      ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="16.5" height="10" rx="2.2"/><path d="M21 10.5v3"/><path d="M11.6 8.6 8.8 12.2h2.4l-.8 3.2 2.8-3.6h-2.4l.8-3.2Z" fill="currentColor" stroke="none"/></svg>`
+      : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="16.5" height="10" rx="2.2"/><path d="M21 10.5v3"/><rect x="5" y="9.4" width="9.5" height="5.2" rx="1" fill="currentColor" stroke="none"/></svg>`;
+  const hostBatPill = (() => {
+    if (snap?.battery_pct == null) return "";
+    const pct = Math.max(0, Math.min(100, Math.round(snap.battery_pct)));
+    const chg = Boolean(snap.battery_charging);
+    const cls = chg ? "is-charging" : pct <= 10 ? "is-crit" : pct <= 20 ? "is-warn" : "";
+    return `<span class="lx04-chrome-bat mono ${cls}">${batIcon(chg)}<span>${pct}%</span></span>`;
+  })();
+
   const hasNotifCard = cards.some((c) => c.type === "notification_center");
   const unreadPill =
     unreadNotifications > 0 && !hasNotifCard
@@ -2141,7 +2153,10 @@ export function renderCanvasPreview(container, opts) {
       <div class="lx04-bezel exact-dp device-${escapeHTML(deviceMode)}">
         <div class="lx04-screen exact-dp device-${escapeHTML(deviceMode)}" data-panel-theme="${escapeHTML(currentPreviewTheme)}" style="width:${dims.w}px;height:${dims.h}px">
           <div class="lx04-chrome-bar">
-            <span class="lx04-chrome-host"><span class="lx04-pill-dot"></span><span>${escapeHTML(hostName || "ondee")}</span></span>
+            <div class="lx04-chrome-left">
+              <span class="lx04-chrome-host"><span class="lx04-pill-dot"></span><span>${escapeHTML(hostName || "ondee")}</span></span>
+              ${hostBatPill}
+            </div>
             <div class="lx04-dots">${dots}</div>
             <div class="lx04-chrome-right">
               ${unreadPill}

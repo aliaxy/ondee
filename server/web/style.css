@@ -5176,17 +5176,22 @@ dialog::backdrop {
 /* Studio 1:1 Panel Theme Mirror ([data-panel-theme] scoped strictly to .lx04-screen) */
 .lx04-screen[data-panel-theme],
 .rail-list[data-panel-theme] {
-  --p-bg: linear-gradient(155deg, #0a0f1a 0%, #0f1728 56%, #080c14 100%);
-  --p-card: linear-gradient(180deg, rgba(26, 36, 58, 0.86) 0%, rgba(17, 24, 40, 0.88) 100%);
-  --p-card-elev: rgba(29, 41, 64, 0.9);
-  --p-border: rgba(148, 179, 218, 0.22);
-  --p-spec: rgba(224, 242, 254, 0.24);
-  --p-text: #edf2f9;
-  --p-muted: #92a4be;
-  --p-dim: #5c6d88;
+  --p-bg:
+    radial-gradient(62% 72% at 14% 8%, rgba(56, 189, 248, 0.32) 0%, transparent 66%),
+    radial-gradient(56% 68% at 88% 90%, rgba(129, 140, 248, 0.22) 0%, transparent 68%),
+    linear-gradient(145deg, #0a1120 0%, #101c32 52%, #080d18 100%);
+  --p-card: linear-gradient(172deg, rgba(32, 49, 78, 0.76) 0%, rgba(16, 25, 42, 0.81) 100%);
+  --p-card-elev: linear-gradient(180deg, rgba(23, 36, 59, 0.72) 0%, rgba(16, 25, 42, 0.78) 100%);
+  --p-pill: linear-gradient(180deg, rgba(38, 56, 88, 0.8) 0%, rgba(21, 33, 54, 0.84) 100%);
+  --p-border: rgba(168, 202, 238, 0.28);
+  --p-spec: rgba(224, 242, 254, 0.34);
+  --p-sheen: linear-gradient(180deg, rgba(224, 242, 254, 0.14) 0%, rgba(224, 242, 254, 0) 100%);
+  --p-text: #f2f7ff;
+  --p-muted: #bed1e8;
+  --p-dim: #8fa6c2;
   --p-accent: #7dd3fc;
-  --p-track: rgba(148, 176, 214, 0.16);
-  --p-cell: rgba(148, 179, 218, 0.14);
+  --p-track: rgba(144, 180, 220, 0.18);
+  --p-cell: rgba(168, 202, 238, 0.16);
 }
 
 .lx04-screen[data-panel-theme] {
@@ -5196,74 +5201,107 @@ dialog::backdrop {
 
 .lx04-screen[data-panel-theme="aube"],
 .rail-list[data-panel-theme="aube"] {
-  --p-bg: linear-gradient(155deg, #e7eef8 0%, #f5f8fc 56%, #e1ebf7 100%);
-  --p-card: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(242, 246, 252, 0.86) 100%);
-  --p-card-elev: rgba(235, 242, 251, 0.92);
-  --p-border: rgba(138, 165, 200, 0.42);
+  --p-bg:
+    radial-gradient(62% 72% at 14% 8%, rgba(56, 189, 248, 0.32) 0%, transparent 64%),
+    radial-gradient(56% 68% at 88% 90%, rgba(251, 191, 36, 0.24) 0%, transparent 66%),
+    linear-gradient(145deg, #dce8f7 0%, #eff4fb 52%, #d8e4f3 100%);
+  --p-card: linear-gradient(172deg, rgba(255, 255, 255, 0.84) 0%, rgba(237, 244, 252, 0.78) 100%);
+  --p-card-elev: linear-gradient(
+    180deg,
+    rgba(228, 238, 249, 0.76) 0%,
+    rgba(220, 233, 247, 0.8) 100%
+  );
+  --p-pill: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(230, 240, 250, 0.86) 100%);
+  --p-border: rgba(100, 130, 168, 0.28);
   --p-spec: rgba(255, 255, 255, 0.96);
-  --p-text: #101b2d;
-  --p-muted: #475a75;
-  --p-dim: #73859e;
+  --p-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 100%);
+  --p-text: #0e1a2b;
+  --p-muted: #3b4f6b;
+  --p-dim: #617590;
   --p-accent: #0284c7;
-  --p-track: rgba(71, 90, 117, 0.16);
-  --p-cell: rgba(100, 128, 166, 0.18);
+  --p-track: rgba(15, 23, 42, 0.14);
+  --p-cell: rgba(100, 128, 166, 0.2);
 }
 
 .lx04-screen[data-panel-theme="bruine"],
 .rail-list[data-panel-theme="bruine"] {
-  --p-bg: linear-gradient(155deg, #d8ecf3 0%, #ecf6fa 56%, #d2e7f0 100%);
-  --p-card: linear-gradient(180deg, rgba(249, 253, 255, 0.9) 0%, rgba(233, 245, 250, 0.86) 100%);
-  --p-card-elev: rgba(224, 241, 248, 0.92);
-  --p-border: rgba(108, 166, 189, 0.44);
+  --p-bg:
+    radial-gradient(62% 72% at 14% 8%, rgba(14, 165, 233, 0.32) 0%, transparent 64%),
+    radial-gradient(56% 68% at 88% 90%, rgba(20, 184, 166, 0.26) 0%, transparent 66%),
+    linear-gradient(145deg, #cde7f0 0%, #e5f4f9 52%, #c5e1ec 100%);
+  --p-card: linear-gradient(172deg, rgba(247, 253, 255, 0.82) 0%, rgba(225, 242, 248, 0.76) 100%);
+  --p-card-elev: linear-gradient(
+    180deg,
+    rgba(214, 236, 244, 0.76) 0%,
+    rgba(202, 231, 242, 0.8) 100%
+  );
+  --p-pill: linear-gradient(180deg, rgba(247, 253, 255, 0.9) 0%, rgba(220, 240, 248, 0.84) 100%);
+  --p-border: rgba(14, 116, 144, 0.28);
   --p-spec: rgba(255, 255, 255, 0.96);
-  --p-text: #0d2230;
-  --p-muted: #3e5d70;
-  --p-dim: #668598;
+  --p-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0) 100%);
+  --p-text: #0b2230;
+  --p-muted: #2f5368;
+  --p-dim: #54768a;
   --p-accent: #0e7490;
-  --p-track: rgba(62, 93, 112, 0.16);
-  --p-cell: rgba(84, 146, 172, 0.18);
+  --p-track: rgba(14, 116, 144, 0.16);
+  --p-cell: rgba(14, 116, 144, 0.2);
 }
 
 .lx04-screen[data-panel-theme="crepuscule"],
 .rail-list[data-panel-theme="crepuscule"] {
-  --p-bg: linear-gradient(155deg, #161210 0%, #221915 56%, #120e0c 100%);
-  --p-card: linear-gradient(180deg, rgba(44, 34, 28, 0.88) 0%, rgba(30, 23, 19, 0.9) 100%);
-  --p-card-elev: rgba(54, 42, 35, 0.92);
-  --p-border: rgba(214, 182, 148, 0.24);
-  --p-spec: rgba(253, 224, 178, 0.24);
-  --p-text: #f5efe8;
-  --p-muted: #b5a393;
-  --p-dim: #7d6d60;
+  --p-bg:
+    radial-gradient(62% 72% at 14% 8%, rgba(245, 158, 11, 0.3) 0%, transparent 66%),
+    radial-gradient(56% 68% at 88% 90%, rgba(251, 113, 133, 0.22) 0%, transparent 68%),
+    linear-gradient(145deg, #191310 0%, #261b15 52%, #140f0c 100%);
+  --p-card: linear-gradient(172deg, rgba(56, 40, 32, 0.76) 0%, rgba(33, 24, 19, 0.81) 100%);
+  --p-card-elev: linear-gradient(180deg, rgba(45, 32, 26, 0.74) 0%, rgba(33, 24, 19, 0.8) 100%);
+  --p-pill: linear-gradient(180deg, rgba(64, 46, 37, 0.8) 0%, rgba(40, 29, 23, 0.84) 100%);
+  --p-border: rgba(245, 200, 150, 0.26);
+  --p-spec: rgba(253, 230, 184, 0.34);
+  --p-sheen: linear-gradient(180deg, rgba(255, 230, 196, 0.14) 0%, rgba(255, 230, 196, 0) 100%);
+  --p-text: #faf3eb;
+  --p-muted: #d5c3b3;
+  --p-dim: #a39080;
   --p-accent: #f5b971;
-  --p-track: rgba(214, 186, 158, 0.16);
-  --p-cell: rgba(214, 182, 148, 0.15);
+  --p-track: rgba(210, 160, 115, 0.18);
+  --p-cell: rgba(245, 200, 150, 0.16);
 }
 
 .lx04-screen[data-panel-theme="heure_bleue"],
 .rail-list[data-panel-theme="heure_bleue"] {
-  --p-bg: linear-gradient(155deg, #0c0f24 0%, #171d42 56%, #090b1a 100%);
-  --p-card: linear-gradient(180deg, rgba(31, 38, 76, 0.86) 0%, rgba(20, 25, 53, 0.88) 100%);
-  --p-card-elev: rgba(38, 47, 92, 0.92);
-  --p-border: rgba(165, 180, 252, 0.24);
-  --p-spec: rgba(224, 231, 255, 0.26);
-  --p-text: #eef0ff;
-  --p-muted: #9ba4cc;
-  --p-dim: #646e9b;
+  --p-bg:
+    radial-gradient(62% 72% at 14% 8%, rgba(99, 102, 241, 0.36) 0%, transparent 66%),
+    radial-gradient(56% 68% at 88% 90%, rgba(56, 189, 248, 0.26) 0%, transparent 68%),
+    linear-gradient(145deg, #0c1028 0%, #181f4a 52%, #090b1c 100%);
+  --p-card: linear-gradient(172deg, rgba(37, 46, 96, 0.75) 0%, rgba(21, 27, 60, 0.8) 100%);
+  --p-card-elev: linear-gradient(180deg, rgba(29, 36, 77, 0.74) 0%, rgba(21, 27, 60, 0.8) 100%);
+  --p-pill: linear-gradient(180deg, rgba(42, 52, 102, 0.78) 0%, rgba(24, 30, 66, 0.84) 100%);
+  --p-border: rgba(186, 198, 255, 0.28);
+  --p-spec: rgba(224, 231, 255, 0.36);
+  --p-sheen: linear-gradient(180deg, rgba(224, 231, 255, 0.15) 0%, rgba(224, 231, 255, 0) 100%);
+  --p-text: #f2f4ff;
+  --p-muted: #c1c9ec;
+  --p-dim: #929cc9;
   --p-accent: #a5b4fc;
-  --p-track: rgba(165, 180, 252, 0.16);
-  --p-cell: rgba(165, 180, 252, 0.15);
+  --p-track: rgba(165, 180, 252, 0.18);
+  --p-cell: rgba(186, 198, 255, 0.16);
 }
 
 .lx04-screen[data-panel-theme="serein"],
 .rail-list[data-panel-theme="serein"] {
-  --p-bg: linear-gradient(155deg, #000000 0%, #05070b 56%, #000000 100%);
-  --p-card: linear-gradient(180deg, rgba(14, 18, 25, 0.94) 0%, rgba(8, 10, 14, 0.96) 100%);
-  --p-card-elev: rgba(20, 25, 34, 0.94);
-  --p-border: rgba(148, 163, 184, 0.2);
-  --p-spec: rgba(203, 213, 225, 0.16);
-  --p-text: #e4eaf2;
-  --p-muted: #8592a6;
-  --p-dim: #525e70;
+  --p-bg:
+    radial-gradient(50% 60% at 14% 10%, rgba(147, 197, 253, 0.16) 0%, transparent 70%),
+    radial-gradient(45% 58% at 88% 90%, rgba(148, 163, 184, 0.1) 0%, transparent 72%),
+    linear-gradient(145deg, #000000 0%, #05080f 52%, #000000 100%);
+  --p-card: linear-gradient(172deg, rgba(18, 23, 33, 0.82) 0%, rgba(9, 12, 18, 0.88) 100%);
+  --p-card-elev: linear-gradient(180deg, rgba(14, 18, 26, 0.84) 0%, rgba(9, 12, 18, 0.88) 100%);
+  --p-pill: linear-gradient(180deg, rgba(22, 28, 39, 0.86) 0%, rgba(12, 15, 22, 0.9) 100%);
+  --p-border: rgba(160, 178, 200, 0.22);
+  --p-spec: rgba(214, 228, 244, 0.26);
+  --p-sheen: linear-gradient(180deg, rgba(214, 228, 244, 0.12) 0%, rgba(214, 228, 244, 0) 100%);
+  --p-text: #eef3fa;
+  --p-muted: #adc0d6;
+  --p-dim: #7f93ab;
   --p-accent: #93c5fd;
   --p-track: rgba(148, 163, 184, 0.14);
   --p-cell: rgba(148, 163, 184, 0.12);
@@ -5272,8 +5310,22 @@ dialog::backdrop {
 .lx04-screen[data-panel-theme] .lx04-slot {
   background: var(--p-card);
   border-color: var(--p-border);
+  border-radius: 13px;
   box-shadow: inset 0 1px 0 var(--p-spec);
   color: var(--p-text);
+  position: relative;
+}
+
+.lx04-screen[data-panel-theme] .lx04-slot::after {
+  content: "";
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  top: 1px;
+  height: 22%;
+  border-radius: 12px 12px 0 0;
+  background: var(--p-sheen);
+  pointer-events: none;
 }
 
 .lx04-screen[data-panel-theme] .lx04-bento-card.borderless {
@@ -5281,11 +5333,72 @@ dialog::backdrop {
   box-shadow: none;
 }
 
+.lx04-screen[data-panel-theme] .lx04-chrome-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
 .lx04-screen[data-panel-theme] .lx04-chrome-host,
+.lx04-screen[data-panel-theme] .lx04-chrome-bat,
 .lx04-screen[data-panel-theme] .lx04-chrome-moon {
+  background: var(--p-pill);
+  border: 1px solid var(--p-border);
+  box-shadow: inset 0 1px 0 var(--p-spec);
+  color: var(--p-muted);
+  border-radius: 999px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-chrome-bat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.lx04-screen[data-panel-theme] .lx04-chrome-bat.is-charging {
+  color: #34d399;
+}
+
+.lx04-screen[data-panel-theme] .lx04-chrome-bat.is-warn {
+  color: #f5b041;
+}
+
+.lx04-screen[data-panel-theme] .lx04-chrome-bat.is-crit {
+  color: #f06565;
+}
+
+.lx04-screen[data-panel-theme="aube"] .lx04-chrome-bat.is-charging,
+.lx04-screen[data-panel-theme="bruine"] .lx04-chrome-bat.is-charging {
+  color: #047857;
+}
+
+.lx04-screen[data-panel-theme="aube"] .lx04-chrome-bat.is-warn,
+.lx04-screen[data-panel-theme="bruine"] .lx04-chrome-bat.is-warn {
+  color: #b45309;
+}
+
+.lx04-screen[data-panel-theme="aube"] .lx04-chrome-bat.is-crit,
+.lx04-screen[data-panel-theme="bruine"] .lx04-chrome-bat.is-crit {
+  color: #dc2626;
+}
+
+.lx04-screen[data-panel-theme] .lx04-vol-btn,
+.lx04-screen[data-panel-theme] .lx04-pomo-btn {
+  border-radius: 999px;
+  background: var(--p-pill);
+  border-color: var(--p-border);
+}
+
+.lx04-screen[data-panel-theme] .lx04-quad-tile {
   background: var(--p-card-elev);
   border-color: var(--p-border);
-  color: var(--p-muted);
+  border-radius: 9px;
 }
 
 .lx04-screen[data-panel-theme] .lx04-sub,
