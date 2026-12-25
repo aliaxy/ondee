@@ -2956,22 +2956,30 @@ body {
 }
 
 /* 3-Column Studio Shell, Vertical Page Rail, 1:1 dp Stage & Modern Modals */
+.workspace:has(.studio-shell) {
+  overflow: hidden;
+  padding: 0;
+  max-width: none;
+}
+
 .studio-shell {
   display: grid;
-  grid-template-columns: 178px minmax(0, 1fr) 304px;
+  grid-template-columns: 184px minmax(0, 1fr) 308px;
   gap: 14px;
-  align-items: start;
-  min-height: calc(100vh - 118px);
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
 }
 
 .studio-rail {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
-  position: sticky;
-  top: 72px;
-  max-height: calc(100vh - 104px);
+  padding: 14px 12px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .rail-head {
@@ -2982,6 +2990,8 @@ body {
 }
 
 .rail-list {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3130,8 +3140,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px;
-  min-height: calc(100vh - 118px);
+  padding: 14px 16px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .studio-toolbar {
@@ -3151,10 +3163,9 @@ body {
 }
 
 .studio-inspector {
-  padding: 14px;
-  position: sticky;
-  top: 72px;
-  max-height: calc(100vh - 104px);
+  padding: 16px;
+  height: 100%;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -3786,13 +3797,25 @@ body {
 }
 
 @media (max-width: 1160px) {
+  .workspace:has(.studio-shell) {
+    overflow-y: auto;
+    padding: 4px 8px 20px 2px;
+  }
   .studio-shell {
     grid-template-columns: 160px minmax(0, 1fr);
+    height: auto;
+    flex: none;
+  }
+  .studio-rail,
+  .studio-center {
+    height: auto;
+    overflow: visible;
   }
   .studio-inspector {
     grid-column: 1 / -1;
-    position: static;
+    height: auto;
     max-height: none;
+    overflow: visible;
   }
 }
 
