@@ -105,6 +105,7 @@ class LiquidGlassCardDrawable(
         if (strokeWidthDp > 0f) OndeeTheme.dpF(context, strokeWidthDp).coerceAtLeast(1f) else 0f
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val atmoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rimPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -115,6 +116,16 @@ class LiquidGlassCardDrawable(
     private val rimRect = RectF()
     private val sheenRect = RectF()
     private val clipPath = Path()
+    private var atmoPrimary: Int? = null
+    private var atmoSecondary: Int? = null
+
+    fun setAtmosphereTint(primaryColor: Int?, secondaryColor: Int? = null) {
+        if (atmoPrimary == primaryColor && atmoSecondary == secondaryColor) return
+        atmoPrimary = primaryColor
+        atmoSecondary = secondaryColor
+        rebuildShaders(bounds)
+        invalidateSelf()
+    }
 
     fun setAlertRim(color: Int?) {
         if (alertRimColor == color) return
@@ -173,6 +184,21 @@ class LiquidGlassCardDrawable(
                 Shader.TileMode.CLAMP,
             )
 
+        val ap = atmoPrimary
+        atmoPaint.shader =
+            if (ap != null) {
+                RadialGradient(
+                    r - w * 0.14f,
+                    t + h * 0.10f,
+                    maxOf(w, h) * 0.92f,
+                    intArrayOf(ap, atmoSecondary ?: 0x00000000, 0x00000000),
+                    floatArrayOf(0f, 0.54f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            } else {
+                null
+            }
+
         val alert = alertRimColor
         val rimColors =
             if (alert != null) {
@@ -210,6 +236,9 @@ class LiquidGlassCardDrawable(
         canvas.drawRoundRect(outerRect, radiusPx, radiusPx, fillPaint)
         canvas.save()
         canvas.clipPath(clipPath)
+        if (atmoPrimary != null) {
+            canvas.drawRect(outerRect, atmoPaint)
+        }
         canvas.drawRect(sheenRect, sheenPaint)
         canvas.restore()
         if (!borderless && strokePx > 0f) {
@@ -220,6 +249,7 @@ class LiquidGlassCardDrawable(
 
     override fun setAlpha(alpha: Int) {
         fillPaint.alpha = alpha
+        atmoPaint.alpha = alpha
         sheenPaint.alpha = alpha
         rimPaint.alpha = alpha
         invalidateSelf()

@@ -43,6 +43,13 @@
     <string name="weather_sun_moon">日月与月相</string>
     <string name="weather_humidity">湿度</string>
     <string name="weather_uv">紫外线</string>
+    <string name="weather_now">现在</string>
+    <string name="weather_hi_lo">最高 %1$d° · 最低 %2$d°</string>
+    <string name="weather_aqi_title">空气质量</string>
+    <string name="weather_sunrise">日出</string>
+    <string name="weather_sunset">日落</string>
+    <string name="weather_illum">照明 %1$d%%</string>
+    <string name="weather_hour_fmt">%1$s时</string>
     <string name="pomo_set_time">设置番茄钟时长</string>
     <string name="pomo_focus_min">专注时长</string>
     <string name="pomo_break_min">休息时长</string>

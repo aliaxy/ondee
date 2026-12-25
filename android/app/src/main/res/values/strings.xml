@@ -51,6 +51,13 @@
     <string name="weather_sun_moon">SUN &amp; MOON</string>
     <string name="weather_humidity">RH</string>
     <string name="weather_uv">UV</string>
+    <string name="weather_now">Now</string>
+    <string name="weather_hi_lo">H:%1$d°  L:%2$d°</string>
+    <string name="weather_aqi_title">Air Quality</string>
+    <string name="weather_sunrise">Sunrise</string>
+    <string name="weather_sunset">Sunset</string>
+    <string name="weather_illum">Illum %1$d%%</string>
+    <string name="weather_hour_fmt">%1$sh</string>
     <string name="pomo_set_time">Timer Duration</string>
     <string name="pomo_focus_min">Focus</string>
     <string name="pomo_break_min">Break</string>
