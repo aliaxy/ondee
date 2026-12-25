@@ -173,12 +173,10 @@ export function renderOverview(root, ctx) {
   `;
 
   root.querySelector("#ov-go-canvas")?.addEventListener("click", () => navigate("canvas"));
-  root
-    .querySelector("#ov-go-actions")
-    ?.addEventListener("click", () => navigate("integrations", { tab: "actions" }));
+  root.querySelector("#ov-go-actions")?.addEventListener("click", () => navigate("actions"));
   root
     .querySelector("#ov-go-push")
-    ?.addEventListener("click", () => navigate("integrations", { tab: "push" }));
+    ?.addEventListener("click", () => navigate("sources", { tab: "push" }));
   root.querySelector("#ov-go-devices")?.addEventListener("click", () => navigate("devices"));
   root
     .querySelector("#ov-approve-first")

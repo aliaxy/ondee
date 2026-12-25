@@ -108,4 +108,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ target }),
     }),
+  openAccessibility: () =>
+    requestJSON("/api/console/open-accessibility", {
+      method: "POST",
+    }),
 };

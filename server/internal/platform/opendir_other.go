@@ -4,6 +4,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"time"
 )
@@ -13,4 +14,9 @@ func OpenFolder(ctx context.Context, dir string) error {
 	runCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	return exec.CommandContext(runCtx, "xdg-open", dir).Run()
+}
+
+// OpenAccessibilitySettings is only applicable on macOS.
+func OpenAccessibilitySettings(_ context.Context) error {
+	return errors.New("accessibility settings shortcut is only available on macOS")
 }

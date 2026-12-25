@@ -1,13 +1,16 @@
 import { api } from "./js/api.js";
+import { renderAppearance } from "./js/appearance.js";
 import { patchCanvasPreview, renderCanvas } from "./js/canvas.js";
 import { renderDevices } from "./js/devices.js";
+import { initGlassOpticalEffects, initGlassSelectObserver } from "./js/glass-select.js";
 import { getLang, setLang, t } from "./js/i18n.js";
-import { renderIntegrations } from "./js/integrations.js";
+import { renderLauncher } from "./js/launcher.js";
 import { patchOverviewPulse, renderOverview } from "./js/overview.js";
 import { renderSettings } from "./js/settings.js";
+import { renderSources } from "./js/sources.js";
 import { getThemeDef, normalizeThemeId, THEMES } from "./js/themes.js";
 
-const ROUTES = ["overview", "canvas", "integrations", "devices", "settings"];
+const ROUTES = ["overview", "canvas", "appearance", "actions", "sources", "devices", "settings"];
 
 const state = {
   route: "overview",
@@ -26,7 +29,8 @@ const state = {
     selectedCardId: null,
     deviceMode: "lx04",
     catalogCat: "all",
-    integrationsTab: "actions",
+    sourcesTab: "weather",
+    settingsTab: "general",
     logLines: 200,
     diagnostics: null,
     logsData: null,
@@ -63,9 +67,9 @@ const el = {
   updateBannerClose: document.getElementById("update-banner-close"),
   workspace: document.getElementById("workspace"),
   navPending: document.getElementById("nav-pending-badge"),
-  navPush: document.getElementById("nav-push-badge"),
+  navSources: document.getElementById("nav-sources-badge"),
   navCanvasDirty: document.getElementById("nav-canvas-dirty"),
-  navIntegrationsDirty: document.getElementById("nav-integrations-dirty"),
+  navActionsDirty: document.getElementById("nav-actions-dirty"),
 };
 
 function deepClone(v) {
@@ -235,13 +239,13 @@ function updateSidebarChrome() {
 
   el.navPending.hidden = state.pending.length === 0;
   el.navPending.textContent = String(state.pending.length);
-  if (el.navPush) {
+  if (el.navSources) {
     const feedCount = state.pushItems.length + state.unreadNotifications;
-    el.navPush.hidden = feedCount === 0;
-    el.navPush.textContent = String(feedCount);
+    el.navSources.hidden = feedCount === 0;
+    el.navSources.textContent = String(feedCount);
   }
   if (el.navCanvasDirty) el.navCanvasDirty.hidden = !isCanvasDirty();
-  if (el.navIntegrationsDirty) el.navIntegrationsDirty.hidden = !isActionsDirty();
+  if (el.navActionsDirty) el.navActionsDirty.hidden = !isActionsDirty();
 
   document.querySelectorAll(".nav-item").forEach((a) => {
     a.classList.toggle("active", a.dataset.route === state.route);
@@ -275,29 +279,52 @@ function reconcilePreviewStream() {
 function routeFromHash() {
   const rawHash = (location.hash || "#/overview").replace(/^#\/?/, "");
   const [rawRoute, qs] = rawHash.split("?");
+  const params = qs ? new URLSearchParams(qs) : null;
+  const tab = params?.get("tab") || "";
+
   if (rawRoute === "home" || rawRoute === "monitor") return "canvas";
-  if (rawRoute === "launcher") {
-    state.uiState.integrationsTab = "actions";
-    return "integrations";
-  }
+  if (rawRoute === "launcher") return "actions";
   if (rawRoute === "push") {
-    state.uiState.integrationsTab = "push";
-    return "integrations";
+    state.uiState.sourcesTab = "push";
+    return "sources";
   }
-  if (rawRoute === "integrations" && qs) {
-    const params = new URLSearchParams(qs);
-    const tab = params.get("tab");
-    if (tab === "push" || tab === "actions") {
-      state.uiState.integrationsTab = tab;
+  if (rawRoute === "integrations") {
+    if (tab === "push" || tab === "notifications") {
+      state.uiState.sourcesTab = tab;
+      return "sources";
+    }
+    return "actions";
+  }
+  if (rawRoute === "sources" && ["weather", "media", "push", "notifications"].includes(tab)) {
+    state.uiState.sourcesTab = tab;
+  }
+  if (rawRoute === "settings") {
+    if (tab === "weather") {
+      state.uiState.sourcesTab = "weather";
+      return "sources";
+    }
+    if (tab === "standby") return "appearance";
+    if (["general", "sensors", "logs"].includes(tab)) {
+      state.uiState.settingsTab = tab;
     }
   }
   return ROUTES.includes(rawRoute) ? rawRoute : "overview";
 }
 
 function navigate(route, opts = {}) {
+  if (route === "integrations") {
+    if (opts.tab === "push" || opts.tab === "notifications") {
+      route = "sources";
+    } else {
+      route = "actions";
+    }
+  }
   if (!ROUTES.includes(route)) route = "overview";
-  if (route === "integrations" && opts.tab) {
-    state.uiState.integrationsTab = opts.tab;
+  if (route === "sources" && opts.tab) {
+    state.uiState.sourcesTab = opts.tab;
+  }
+  if (route === "settings" && opts.tab) {
+    state.uiState.settingsTab = opts.tab;
   }
   if (location.hash !== `#/${route}`) {
     location.hash = `#/${route}`;
@@ -421,6 +448,7 @@ function buildCanvasCtx() {
     unreadNotifications: state.unreadNotifications,
     status: state.status,
     uiState: state.uiState,
+    navigate,
     toast,
     rerender: renderActivePage,
     onRefresh: () => refreshServerState(true),
@@ -461,13 +489,45 @@ function renderActivePage() {
     case "canvas":
       renderCanvas(el.workspace, buildCanvasCtx());
       break;
-    case "integrations":
-      renderIntegrations(el.workspace, {
+    case "appearance":
+      renderAppearance(el.workspace, {
+        draft: state.draftConfig,
+        currentTheme: state.themePref,
+        onThemeChange: (theme) => {
+          const id = normalizeThemeId(theme);
+          applyTheme(id);
+          state.draftConfig.ui = { ...(state.draftConfig.ui || {}), theme: id };
+          renderActivePage();
+        },
+        onPanelThemeChange: (panelTheme) => {
+          const val = panelTheme ? normalizeThemeId(panelTheme) : "";
+          state.draftConfig.ui = { ...(state.draftConfig.ui || {}), panel_theme: val };
+          renderActivePage();
+        },
+        onSaveTheme: async ({ theme, panel_theme }) => {
+          const next = deepClone(state.savedConfig);
+          const normTheme = normalizeThemeId(theme);
+          const normPanel = panel_theme ? normalizeThemeId(panel_theme) : "";
+          next.ui = {
+            ...(next.ui || {}),
+            lang: getLang(),
+            theme: normTheme,
+            panel_theme: normPanel,
+          };
+          applyTheme(normTheme);
+          await saveDraftConfig(next);
+        },
+        onSaveStandby: async (standby) => {
+          const next = deepClone(state.savedConfig);
+          next.standby = standby;
+          await saveDraftConfig(next);
+        },
+      });
+      break;
+    case "actions":
+      renderLauncher(el.workspace, {
         draft: state.draftConfig,
         dirty: isActionsDirty() || isCanvasDirty(),
-        pushItems: state.pushItems,
-        notifications: state.notifications,
-        unreadNotifications: state.unreadNotifications,
         status: state.status,
         uiState: state.uiState,
         toast,
@@ -484,6 +544,29 @@ function renderActivePage() {
           state.draftConfig.pages = deepClone(state.savedConfig.pages);
           updateSidebarChrome();
           renderActivePage();
+        },
+      });
+      break;
+    case "sources":
+      renderSources(el.workspace, {
+        draft: state.draftConfig,
+        pushItems: state.pushItems,
+        notifications: state.notifications,
+        unreadNotifications: state.unreadNotifications,
+        status: state.status,
+        uiState: state.uiState,
+        toast,
+        rerender: renderActivePage,
+        onRefresh: () => refreshServerState(true),
+        onSaveWeather: async (weather) => {
+          const next = deepClone(state.savedConfig);
+          next.weather = weather;
+          await saveDraftConfig(next);
+        },
+        onSaveMedia: async (media) => {
+          const next = deepClone(state.savedConfig);
+          next.media = { ...(next.media || {}), lyrics_enabled: Boolean(media.lyrics_enabled) };
+          await saveDraftConfig(next);
         },
       });
       break;
@@ -504,7 +587,6 @@ function renderActivePage() {
         status: state.status,
         uiState: state.uiState,
         currentLang: getLang(),
-        currentTheme: state.themePref,
         onRefresh: () => refreshServerState(false),
         onCheckUpdates: () => runUpdateCheck(true),
         toast,
@@ -515,52 +597,16 @@ function renderActivePage() {
           translateStaticChrome();
           renderActivePage();
         },
-        onThemeChange: (theme) => {
-          const id = normalizeThemeId(theme);
-          applyTheme(id);
-          state.draftConfig.ui = { ...(state.draftConfig.ui || {}), theme: id };
-          renderActivePage();
-        },
-        onPanelThemeChange: (panelTheme) => {
-          const val = panelTheme ? normalizeThemeId(panelTheme) : "";
-          state.draftConfig.ui = { ...(state.draftConfig.ui || {}), panel_theme: val };
-          renderActivePage();
-        },
-        onSaveGeneral: async ({
-          host_name,
-          interval_ms,
-          ping_target,
-          lhm_url,
-          lang,
-          theme,
-          panel_theme,
-          lyrics_enabled,
-        }) => {
+        onSaveGeneral: async ({ host_name, interval_ms, ping_target, lhm_url, lang }) => {
           const next = deepClone(state.savedConfig);
           next.host_name = host_name;
           next.interval_ms = interval_ms;
           if (ping_target !== undefined) next.ping_target = ping_target;
           next.windows = { ...(next.windows || {}), lhm_url };
-          if (lyrics_enabled !== undefined) {
-            next.media = { ...(next.media || {}), lyrics_enabled: Boolean(lyrics_enabled) };
-          }
-          const normTheme = normalizeThemeId(theme);
-          const normPanel = panel_theme ? normalizeThemeId(panel_theme) : "";
-          next.ui = { lang, theme: normTheme, panel_theme: normPanel };
+          next.ui = { ...(next.ui || {}), lang, theme: state.themePref };
           setLang(lang);
-          applyTheme(normTheme);
           await saveDraftConfig(next);
           await loadDiagnosticsAndLogs();
-        },
-        onSaveWeather: async (weather) => {
-          const next = deepClone(state.savedConfig);
-          next.weather = weather;
-          await saveDraftConfig(next);
-        },
-        onSaveStandby: async (standby) => {
-          const next = deepClone(state.savedConfig);
-          next.standby = standby;
-          await saveDraftConfig(next);
         },
       });
       break;
@@ -578,6 +624,8 @@ function initEventsSSE() {
 // Bootstrap
 setLang(localStorage.getItem("ondee_lang") || "zh");
 applyTheme(state.themePref);
+initGlassSelectObserver();
+initGlassOpticalEffects();
 
 el.menuToggle?.addEventListener("click", () => el.sidebar.classList.toggle("open"));
 

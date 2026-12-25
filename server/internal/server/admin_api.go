@@ -74,6 +74,7 @@ func (a *App) adminHandler() http.Handler {
 		mux.HandleFunc("POST "+prefix+"/import/apply", a.handleConsoleImportApply)
 		mux.HandleFunc("GET "+prefix+"/update-check", a.handleConsoleUpdateCheck)
 		mux.HandleFunc("POST "+prefix+"/open-dir", a.handleConsoleOpenDir)
+		mux.HandleFunc("POST "+prefix+"/open-accessibility", a.handleConsoleOpenAccessibility)
 	}
 
 	// Zero-build embedded Web Console UI.
@@ -297,6 +298,14 @@ func (a *App) handleConsoleOpenDir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dir": a.configDir})
+}
+
+func (a *App) handleConsoleOpenAccessibility(w http.ResponseWriter, r *http.Request) {
+	if err := platform.OpenAccessibilitySettings(r.Context()); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *App) handleAdminPhotoCheck(w http.ResponseWriter, r *http.Request) {

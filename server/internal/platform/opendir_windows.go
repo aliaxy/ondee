@@ -4,6 +4,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"syscall"
 	"unsafe"
@@ -43,4 +44,9 @@ func OpenFolder(ctx context.Context, dir string) error {
 		return fmt.Errorf("ShellExecuteW open folder failed (%d): %w", r, callErr)
 	}
 	return nil
+}
+
+// OpenAccessibilitySettings is only applicable on macOS.
+func OpenAccessibilitySettings(_ context.Context) error {
+	return errors.New("accessibility settings shortcut is only available on macOS")
 }

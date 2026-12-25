@@ -1352,6 +1352,7 @@ function buildInspectorHTML({ card, page, draft, snap, sysPresets, pushItems, pr
         </div>
       </div>
       <div class="hint">${esc(t("home.weatherHint"))}</div>
+      <button type="button" class="btn small ghost" data-cv-jump-source="weather">${esc(t("canvas.jumpSource.weather"))}</button>
       ${accentsHTML}`;
   } else if (card.type === "push") {
     const activePills = (pushItems || [])
@@ -1375,6 +1376,7 @@ function buildInspectorHTML({ card, page, draft, snap, sysPresets, pushItems, pr
         <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" />
       </label>
       <div class="hint">${esc(t("home.pushIdHint"))}</div>
+      <button type="button" class="btn small ghost" data-cv-jump-source="push">${esc(t("canvas.jumpSource.push"))}</button>
       ${accentsHTML}`;
   } else if (card.type === "stats_quad") {
     const active = new Set(card.metrics || ["cpu", "gpu", "ram", "net"]);
@@ -1663,6 +1665,7 @@ function buildInspectorHTML({ card, page, draft, snap, sysPresets, pushItems, pr
           <button type="button" class="btn small" data-cv-media="next">⏭</button>
         </div>
       </div>
+      <button type="button" class="btn small ghost" data-cv-jump-source="media">${esc(t("canvas.jumpSource.media"))}</button>
       ${accentsHTML}`;
   } else if (card.type === "pomodoro") {
     body = `
@@ -1757,6 +1760,7 @@ function buildInspectorHTML({ card, page, draft, snap, sysPresets, pushItems, pr
         <button type="button" class="btn small danger" id="cv-notify-clear">${esc(t("notify.clearAll"))}</button>
       </div>
       <div class="hint" style="margin:0">${esc(t("canvas.notifyHint"))}</div>
+      <button type="button" class="btn small ghost" data-cv-jump-source="notifications">${esc(t("canvas.jumpSource.notifications"))}</button>
       ${accentsHTML}`;
   }
 
@@ -2536,5 +2540,10 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     } catch (err) {
       toast(err.message, true);
     }
+  });
+  root.querySelectorAll("[data-cv-jump-source]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ctx.navigate?.("sources", { tab: btn.dataset.cvJumpSource });
+    });
   });
 }
