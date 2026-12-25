@@ -74,6 +74,19 @@ export function renderSettings(root, ctx) {
             </select>
           </label>
         </div>
+        ${
+          status?.autostart_supported
+            ? `<div class="list-row" style="padding:10px 12px;margin-top:2px">
+                <div class="stack" style="gap:2px">
+                  <strong style="font-size:13px">${esc(t("topbar.autostart"))}</strong>
+                  <span class="hint" style="margin:0">${esc(t("settings.autostartHint"))}</span>
+                </div>
+                <label class="switch-inline">
+                  <input type="checkbox" id="st-autostart" ${status.autostart_enabled ? "checked" : ""} />
+                </label>
+              </div>`
+            : ""
+        }
       </section>
 
       <section class="card stack" style="gap:10px">
@@ -158,20 +171,24 @@ export function renderSettings(root, ctx) {
           </table>
         </div>
 
-        <div class="field" style="margin-top:6px">
-          <span>${esc(t("settings.hotkeyPerm"))}</span>
-          <div class="list-row" style="padding:10px 12px">
-            <div class="row-main">
-              <span class="badge ${diag?.accessibility_granted ? "ok" : "warn"}">${esc(t(diag?.accessibility_granted ? "settings.hotkeyGranted" : "settings.hotkeyMissing"))}</span>
-              <span class="hint" style="margin:0">${esc(diag?.accessibility_detail || "—")}</span>
-            </div>
-            ${
-              isDarwin
-                ? `<button type="button" class="btn small primary" id="st-open-accessibility">${esc(t("settings.openAccessibility"))}</button>`
-                : ""
-            }
-          </div>
-        </div>
+        ${
+          isDarwin || diag?.accessibility_supported
+            ? `<div class="field" style="margin-top:6px">
+                <span>${esc(t("settings.hotkeyPerm"))}</span>
+                <div class="list-row" style="padding:10px 12px">
+                  <div class="row-main">
+                    <span class="badge ${diag?.accessibility_granted ? "ok" : "warn"}">${esc(t(diag?.accessibility_granted ? "settings.hotkeyGranted" : "settings.hotkeyMissing"))}</span>
+                    <span class="hint" style="margin:0">${esc(diag?.accessibility_detail || "—")}</span>
+                  </div>
+                  ${
+                    isDarwin
+                      ? `<button type="button" class="btn small primary" id="st-open-accessibility">${esc(t("settings.openAccessibility"))}</button>`
+                      : ""
+                  }
+                </div>
+              </div>`
+            : ""
+        }
 
         ${
           isWindows
@@ -245,6 +262,17 @@ export function renderSettings(root, ctx) {
   });
 
   root.querySelector("#st-lang")?.addEventListener("change", (e) => onLangChange(e.target.value));
+  root.querySelector("#st-autostart")?.addEventListener("change", async (e) => {
+    const enabled = e.target.checked;
+    try {
+      await api.setAutostart(enabled);
+      if (status) status.autostart_enabled = enabled;
+      toast(t("common.saved"));
+    } catch (err) {
+      e.target.checked = !enabled;
+      toast(err.message, true);
+    }
+  });
   root.querySelector("#st-export-full")?.addEventListener("click", () => {
     downloadExportBundle({ mode: "full", toast });
   });

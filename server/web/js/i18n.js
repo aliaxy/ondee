@@ -28,6 +28,7 @@ const DICT = {
     "canvas.jumpSource.push": "管理 Webhook 推送源 →",
     "canvas.jumpSource.notifications": "管理通知中心 →",
     "topbar.autostart": "开机自启",
+    "settings.autostartHint": "登录桌面后静默启动 ondee 服务端，不弹出浏览器窗口。",
     "theme.dark": "深色",
     "theme.light": "浅色",
     "theme.system": "自动",
@@ -654,6 +655,8 @@ const DICT = {
     "canvas.jumpSource.push": "Manage Webhook Items →",
     "canvas.jumpSource.notifications": "Open Notification Center →",
     "topbar.autostart": "Launch at login",
+    "settings.autostartHint":
+      "Silently launch the ondee server on desktop login without opening a browser window.",
     "theme.dark": "Dark",
     "theme.light": "Light",
     "theme.system": "Auto",

@@ -20,6 +20,13 @@ function maskFingerprint(fp) {
   return `${fp.slice(0, 8)} •••••••••••••••• ${fp.slice(-8)}`;
 }
 
+function formatOSName(os) {
+  if (os === "darwin") return "macOS";
+  if (os === "windows") return "Windows";
+  if (os === "linux") return "Linux";
+  return os || "—";
+}
+
 function normalizedLanAddrs(status) {
   if (Array.isArray(status?.lan_addrs) && status.lan_addrs.length > 0) {
     return status.lan_addrs;
@@ -51,7 +58,8 @@ export function renderOverview(root, ctx) {
       : "";
 
   const cpuVal = snap ? `${Math.round(snap.cpu_percent || 0)}%` : "—";
-  const cpuSub = snap?.cpu_temp_c != null ? `${Math.round(snap.cpu_temp_c)}°C` : status?.os || "—";
+  const cpuSub =
+    snap?.cpu_temp_c != null ? `${Math.round(snap.cpu_temp_c)}°C` : formatOSName(status?.os);
   const gpuVal = snap?.gpu_percent != null ? `${Math.round(snap.gpu_percent)}%` : "—";
   const gpuSub =
     snap?.gpu_temp_c != null
@@ -100,7 +108,7 @@ export function renderOverview(root, ctx) {
       <div class="kpi-card">
         <div class="kpi-label">${esc(t("overview.host"))}</div>
         <div class="kpi-value" style="font-size:17px">${esc(status?.host_name || "—")}</div>
-        <div class="kpi-sub mono">${esc(status?.os || "—")} · ${esc(status?.version || "")}</div>
+        <div class="kpi-sub mono">${esc(formatOSName(status?.os))} · ${esc(status?.version || "")}</div>
       </div>
       <button type="button" class="kpi-card clickable" id="ov-kpi-panels">
         <div class="kpi-label">${esc(t("overview.panels"))}</div>
@@ -213,7 +221,7 @@ export function patchOverviewPulse(root, preview, status) {
   set("#ov-cpu", `${Math.round(snap.cpu_percent || 0)}%`);
   set(
     "#ov-cpu-sub",
-    snap.cpu_temp_c != null ? `${Math.round(snap.cpu_temp_c)}°C` : status?.os || "—",
+    snap.cpu_temp_c != null ? `${Math.round(snap.cpu_temp_c)}°C` : formatOSName(status?.os),
   );
   set("#ov-gpu", snap.gpu_percent != null ? `${Math.round(snap.gpu_percent)}%` : "—");
   set(

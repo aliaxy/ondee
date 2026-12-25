@@ -54,8 +54,6 @@ const el = {
   previewPill: document.getElementById("preview-pill"),
   toast: document.getElementById("toast"),
   toastText: document.getElementById("toast-text"),
-  autostartWrap: document.getElementById("autostart-wrap"),
-  autostartToggle: document.getElementById("autostart-toggle"),
   themePickerWrap: document.getElementById("theme-picker-wrap"),
   themePillBtn: document.getElementById("theme-pill-btn"),
   themePillDot: document.getElementById("theme-pill-dot"),
@@ -228,23 +226,23 @@ function translateStaticChrome() {
   updateSidebarChrome();
 }
 
+function formatOSName(os) {
+  if (os === "darwin") return "macOS";
+  if (os === "windows") return "Windows";
+  if (os === "linux") return "Linux";
+  return os || "—";
+}
+
 function updateSidebarChrome() {
   const st = state.status;
   el.statusDot.classList.toggle("online", Boolean(st));
-  el.sidebarOS.textContent = st?.os || "—";
+  el.sidebarOS.textContent = formatOSName(st?.os);
   el.sidebarHost.textContent = st?.host_name || "—";
   const count = st?.connected_clients ?? 0;
   el.sidebarClients.textContent =
     count > 0 ? t("common.clientsConnected", { n: count }) : t("common.noClients");
   el.sidebarVersion.textContent = st?.version || "";
   el.sidebarAddr.textContent = st?.console_addr || "127.0.0.1";
-
-  if (st?.autostart_supported) {
-    el.autostartWrap.hidden = false;
-    el.autostartToggle.checked = Boolean(st.autostart_enabled);
-  } else {
-    el.autostartWrap.hidden = true;
-  }
 
   el.navPending.hidden = state.pending.length === 0;
   el.navPending.textContent = String(state.pending.length);
@@ -663,17 +661,6 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeThemePopover();
-});
-
-el.autostartToggle.addEventListener("change", async (e) => {
-  const enabled = e.target.checked;
-  try {
-    await api.setAutostart(enabled);
-    toast(t("common.saved"));
-  } catch (err) {
-    e.target.checked = !enabled;
-    toast(err.message, true);
-  }
 });
 
 el.updateBannerClose?.addEventListener("click", () => {
