@@ -40,17 +40,28 @@ export function renderPush(root, ctx) {
   const { pushItems, status, draft, onRefresh, toast } = ctx;
   const items = pushItems || [];
   const addr = status?.console_addr || "127.0.0.1:9090";
-  const mountedIDs = new Set(
-    (draft?.home?.enabled !== false ? draft?.home?.cards || [] : [])
-      .filter((c) => c.type === "push" && c.push_id)
-      .map((c) => c.push_id),
-  );
+  const mountedPagesById = new Map();
+  for (const p of draft?.pages || []) {
+    for (const c of p.cards || []) {
+      if (c.type === "push" && c.push_id && !mountedPagesById.has(c.push_id)) {
+        mountedPagesById.set(c.push_id, p.title || p.id || t("push.mounted"));
+      }
+    }
+  }
 
   const curlSample = `curl -X POST "http://${addr}/api/push/ai_quota?ttl=300" \\\n  -H "Content-Type: application/json" \\\n  -d '{"kind":"ring","label":"AI Quota","value":"74","unit":"%","sub":"reset 2h","progress":0.74,"level":"ok","color":"#38BDF8"}'`;
 
   const rowsHTML =
     items.length === 0
-      ? `<div class="empty-state">${esc(t("push.empty"))}</div>`
+      ? `<div class="empty-state">
+          <div class="empty-state-icon" aria-hidden="true">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 3v9M6.5 8.5 10 12l3.5-3.5M4 15.5h12" />
+            </svg>
+          </div>
+          <div class="empty-state-title">${esc(t("push.empty"))}</div>
+          <div class="empty-state-sub">${esc(t("push.activeHint"))}</div>
+        </div>`
       : `
       <div style="overflow-x:auto">
         <table class="diag-table">
@@ -67,12 +78,12 @@ export function renderPush(root, ctx) {
           <tbody>
             ${items
               .map((it) => {
-                const mounted = mountedIDs.has(it.id);
+                const mountedPage = mountedPagesById.get(it.id);
                 return `
                   <tr>
                     <td class="mono" style="font-weight:650">
                       ${esc(it.id)}
-                      ${mounted ? `<span class="badge accent" style="margin-left:6px">Home</span>` : ""}
+                      ${mountedPage ? `<span class="badge accent" style="margin-left:6px">${esc(mountedPage)}</span>` : ""}
                     </td>
                     <td class="mono">${esc(it.widget?.kind || "—")}</td>
                     <td>

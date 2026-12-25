@@ -169,7 +169,15 @@ export function renderLauncher(root, ctx) {
 
   const listHTML =
     actions.length === 0
-      ? `<div class="hint">${esc(t("canvas.noSavedActions"))}</div>`
+      ? `<div class="empty-state">
+          <div class="empty-state-icon" aria-hidden="true">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M11 2.5 4.5 11h5l-1 6.5L15.5 9h-5l.5-6.5Z" />
+            </svg>
+          </div>
+          <div class="empty-state-title">${esc(t("canvas.noSavedActions"))}</div>
+          <div class="empty-state-sub">${esc(t("integrations.libraryHint"))}</div>
+        </div>`
       : actions
           .map((a, idx) => {
             const effIcon = a.icon || kindIconToken(a.kind || "app");
@@ -182,19 +190,16 @@ export function renderLauncher(root, ctx) {
                 : esc((a.label || "?").slice(0, 2).toUpperCase());
             const isPlaced = placedIds.has(a.id);
             const isMissing = missingIds.has(a.id);
-            const active =
-              idx === selIdx
-                ? 'style="border-color:var(--accent-2);background:var(--accent-soft)"'
-                : "";
+            const isSelected = idx === selIdx;
             return `
-              <div class="list-row" draggable="true" data-act-row="${idx}" ${active}>
+              <div class="list-row ${isSelected ? "selected" : ""}" draggable="true" data-act-row="${idx}">
                 <div class="row-main" style="cursor:pointer" data-sel-act="${idx}">
                   <div class="app-thumb ${isImg ? "app-thumb-img" : ""}">${iconHTML}</div>
                   <div style="min-width:0">
                     <div class="row-title">
                       <span>${esc(a.label)}</span>
                       <span class="badge small">${esc(t(`launcher.kind.${a.kind || "app"}`))}</span>
-                      <span class="badge small ${isPlaced ? "ok" : "warn"}">${esc(t(isPlaced ? "launcher.onCanvas" : "launcher.notPlaced"))}</span>
+                      ${isPlaced ? "" : `<span class="badge small warn">${esc(t("launcher.notPlaced"))}</span>`}
                       ${isMissing ? `<span class="badge small warn" title="${esc(t("bundle.warnMissing"))}">${esc(t("launcher.missingTarget"))}</span>` : ""}
                     </div>
                     <div class="row-sub mono">${esc(a.target)}</div>
@@ -203,7 +208,6 @@ export function renderLauncher(root, ctx) {
                 <div class="btn-group">
                   ${isPlaced ? "" : `<button type="button" class="btn small primary" data-row-place="${idx}">${esc(t("launcher.placeOnCanvas"))}</button>`}
                   <button type="button" class="btn small" data-row-test="${idx}">${esc(t("common.test"))}</button>
-                  <button type="button" class="btn small" data-sel-act="${idx}">${esc(t("common.edit"))}</button>
                   <button type="button" class="btn small danger" data-row-del="${idx}">${esc(t("common.delete"))}</button>
                 </div>
               </div>`;
@@ -301,7 +305,7 @@ export function renderLauncher(root, ctx) {
             <button type="button" class="btn small primary" id="lc-scan-btn">${esc(t(scanned ? "launcher.rescanApps" : "launcher.scanApps"))}</button>
             ${
               scanned
-                ? `<input type="search" id="lc-scan-search" value="${esc(uiState.scanQuery || "")}" placeholder="${esc(t("launcher.searchApps"))}" style="flex:1;min-width:140px;background:var(--bg-subtle);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 9px;font-size:12.5px" />`
+                ? `<input type="search" class="search-input" id="lc-scan-search" value="${esc(uiState.scanQuery || "")}" placeholder="${esc(t("launcher.searchApps"))}" />`
                 : ""
             }
           </div>
@@ -431,7 +435,20 @@ export function renderLauncher(root, ctx) {
     });
   });
   root.querySelectorAll("[data-row-del]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    let armTimer = null;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (btn.dataset.armed !== "1") {
+        btn.dataset.armed = "1";
+        btn.textContent = t("common.confirmShort");
+        clearTimeout(armTimer);
+        armTimer = setTimeout(() => {
+          btn.dataset.armed = "";
+          btn.textContent = t("common.delete");
+        }, 3000);
+        return;
+      }
+      clearTimeout(armTimer);
       const idx = Number(btn.dataset.rowDel);
       onMutate((d) => {
         d.actions.splice(idx, 1);
@@ -565,13 +582,28 @@ export function renderLauncher(root, ctx) {
       toast(err.message, true);
     }
   });
-  root.querySelector("#lc-edit-del")?.addEventListener("click", () => {
-    onMutate((d) => {
-      d.actions.splice(selIdx, 1);
+  const editDelBtn = root.querySelector("#lc-edit-del");
+  if (editDelBtn) {
+    let editDelTimer = null;
+    editDelBtn.addEventListener("click", () => {
+      if (editDelBtn.dataset.armed !== "1") {
+        editDelBtn.dataset.armed = "1";
+        editDelBtn.textContent = t("common.confirmShort");
+        clearTimeout(editDelTimer);
+        editDelTimer = setTimeout(() => {
+          editDelBtn.dataset.armed = "";
+          editDelBtn.textContent = t("common.delete");
+        }, 3000);
+        return;
+      }
+      clearTimeout(editDelTimer);
+      onMutate((d) => {
+        d.actions.splice(selIdx, 1);
+      });
+      uiState.selectedActionIdx = -1;
+      rerender();
     });
-    uiState.selectedActionIdx = -1;
-    rerender();
-  });
+  }
 
   // Add inspector bindings
   root.querySelectorAll("[data-add-tab]").forEach((btn) => {

@@ -1,3 +1,4 @@
+import { confirmGlassDialog } from "./confirm-modal.js";
 import { t } from "./i18n.js";
 
 function esc(s) {
@@ -35,7 +36,16 @@ export function renderDevices(root, ctx) {
 
   const pendingHTML =
     pending.length === 0
-      ? `<div class="hint">${esc(t("devices.noPending"))}</div>`
+      ? `<div class="empty-state">
+          <div class="empty-state-icon" aria-hidden="true">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="10" cy="10" r="6.5" />
+              <path d="M10 6.8v3.6l2.3 1.4" />
+            </svg>
+          </div>
+          <div class="empty-state-title">${esc(t("devices.noPending"))}</div>
+          <div class="empty-state-sub">${esc(t("devices.pendingEmptySub"))}</div>
+        </div>`
       : pending
           .map(
             (p) => `
@@ -57,7 +67,16 @@ export function renderDevices(root, ctx) {
 
   const devicesHTML =
     devices.length === 0
-      ? `<div class="hint">${esc(t("devices.noPaired"))}</div>`
+      ? `<div class="empty-state">
+          <div class="empty-state-icon" aria-hidden="true">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2.5" y="4.5" width="15" height="10" rx="2" />
+              <path d="M7 17h6M10 14.5V17" />
+            </svg>
+          </div>
+          <div class="empty-state-title">${esc(t("devices.noPaired"))}</div>
+          <div class="empty-state-sub">${esc(t("devices.pairedEmptySub"))}</div>
+        </div>`
       : devices
           .map((d) => {
             const onlineBadge = d.online
@@ -71,6 +90,9 @@ export function renderDevices(root, ctx) {
                   : "";
             const pageBadge =
               d.online && pageLabel ? `<span class="badge accent">${esc(pageLabel)}</span>` : "";
+            const verBadge = d.app_version
+              ? `<span class="badge small mono">v${esc(String(d.app_version).replace(/^v/i, ""))}</span>`
+              : "";
             return `
             <div class="list-row">
               <div class="row-main">
@@ -78,12 +100,13 @@ export function renderDevices(root, ctx) {
                   <div class="row-title">
                     <span>${esc(d.device_name || d.device_id)}</span>
                     ${onlineBadge}
+                    ${verBadge}
                     ${pageBadge}
                   </div>
                   <div class="row-sub">${esc(t("devices.lastSeen", { t: fmtTime(d.last_seen) }))}</div>
                 </div>
               </div>
-              <button type="button" class="btn small danger" data-revoke="${esc(d.device_id)}">${esc(t("common.revoke"))}</button>
+              <button type="button" class="btn small danger" data-revoke="${esc(d.device_id)}" data-revoke-name="${esc(d.device_name || d.device_id)}">${esc(t("common.revoke"))}</button>
             </div>`;
           })
           .join("");
@@ -142,7 +165,15 @@ export function renderDevices(root, ctx) {
     btn.addEventListener("click", () => onReject(btn.dataset.reject));
   });
   root.querySelectorAll("[data-revoke]").forEach((btn) => {
-    btn.addEventListener("click", () => onRevoke(btn.dataset.revoke));
+    btn.addEventListener("click", async () => {
+      const ok = await confirmGlassDialog({
+        title: t("devices.revokeTitle"),
+        message: t("devices.revokeMsg", { name: btn.dataset.revokeName || btn.dataset.revoke }),
+        confirmText: t("common.revoke"),
+        danger: true,
+      });
+      if (ok) onRevoke(btn.dataset.revoke);
+    });
   });
   root.querySelectorAll("[data-copy-addr]").forEach((btn) => {
     btn.addEventListener("click", async () => {

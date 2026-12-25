@@ -53,6 +53,7 @@ const el = {
   pageTitle: document.getElementById("page-title"),
   previewPill: document.getElementById("preview-pill"),
   toast: document.getElementById("toast"),
+  toastText: document.getElementById("toast-text"),
   autostartWrap: document.getElementById("autostart-wrap"),
   autostartToggle: document.getElementById("autostart-toggle"),
   themePickerWrap: document.getElementById("theme-picker-wrap"),
@@ -91,13 +92,21 @@ function isActionsDirty() {
 }
 
 function toast(msg, isError = false) {
-  el.toast.textContent = msg;
+  if (!el.toast) return;
+  if (el.toastText) {
+    el.toastText.textContent = msg;
+  } else {
+    el.toast.textContent = msg;
+  }
   el.toast.classList.toggle("error", Boolean(isError));
+  el.toast.hidden = !msg;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    el.toast.textContent = "";
-    el.toast.classList.remove("error");
-  }, 3200);
+  if (msg) {
+    toastTimer = setTimeout(() => {
+      el.toast.hidden = true;
+      el.toast.classList.remove("error");
+    }, 3200);
+  }
 }
 
 function applyTheme(pref) {

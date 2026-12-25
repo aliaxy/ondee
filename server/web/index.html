@@ -141,8 +141,6 @@
           </div>
 
           <div class="topbar-right">
-            <span class="toast" id="toast" role="status" aria-live="polite"></span>
-
             <label class="switch-inline" id="autostart-wrap" hidden>
               <input type="checkbox" id="autostart-toggle" />
               <span data-i18n="topbar.autostart">开机自启</span>
@@ -171,6 +169,11 @@
 
         <main class="workspace" id="workspace"></main>
       </div>
+    </div>
+
+    <div class="toast-float" id="toast" role="status" aria-live="polite" hidden>
+      <span class="toast-dot" aria-hidden="true"></span>
+      <span class="toast-text" id="toast-text"></span>
     </div>
 
     <script type="module" src="/app.js"></script>

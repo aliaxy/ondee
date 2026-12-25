@@ -1213,8 +1213,6 @@ export function renderCanvas(root, ctx) {
 
   const curCols = pageCols(page);
   const curRows = pageRows(page);
-  const allBorderless =
-    (page.cards || []).length > 0 && (page.cards || []).every((c) => Boolean(c.borderless));
 
   const deviceBtnsHTML = DEVICE_MODES.map(
     (m) =>
@@ -1247,7 +1245,7 @@ export function renderCanvas(root, ctx) {
           <span class="kpi-label">${esc(t("canvas.pagesRail"))}</span>
           <span class="badge small mono">${pages.length}/${MAX_PAGES}</span>
         </div>
-        <div class="rail-list">${railItemsHTML}</div>
+        <div class="rail-list" data-panel-theme="${esc(draft.ui?.panel_theme || draft.ui?.theme || "lueur")}">${railItemsHTML}</div>
         <button type="button" class="btn small primary rail-add-btn" id="cv-open-preset" ${pages.length >= MAX_PAGES ? "disabled" : ""}>
           ${esc(t("monitor.addPage"))}
         </button>
@@ -1259,14 +1257,13 @@ export function renderCanvas(root, ctx) {
 
       <section class="studio-center card">
         <div class="studio-toolbar">
-          <div class="btn-group">
+          <div class="studio-toolbar-left">
             <div class="seg-control">${deviceBtnsHTML}</div>
             <button type="button" class="btn small primary" id="cv-open-catalog">+ ${esc(t("home.addCard"))}</button>
             <button type="button" class="btn small mono" id="cv-open-grid" title="${esc(t("canvas.pageGrid"))}">⊞ ${curCols}×${curRows}</button>
-            <button type="button" class="btn small" id="cv-toggle-page-borderless" ${(page.cards || []).length === 0 ? "disabled" : ""}>${esc(allBorderless ? t("canvas.pageBorderlessOff") : t("canvas.pageBorderlessOn"))}</button>
-            <button type="button" class="btn small" id="cv-open-thresholds" title="${esc(t("monitor.thresholds"))}">⚙ ${esc(t("monitor.thresholds"))}</button>
+            <button type="button" class="btn small" id="cv-toolbar-more" aria-haspopup="menu" title="${esc(t("canvas.moreOptions"))}">···</button>
           </div>
-          <div class="btn-group">
+          <div class="studio-toolbar-right">
             ${dirty ? `<span class="badge warn">${esc(t("common.unsaved"))}</span>` : ""}
             <button type="button" class="btn small" id="cv-revert" ${dirty ? "" : "disabled"}>${esc(t("common.revert"))}</button>
             <button type="button" class="btn small primary" id="cv-save" ${dirty ? "" : "disabled"}>${esc(t("common.savePush"))}</button>
@@ -1974,26 +1971,69 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
     });
   });
 
-  root.querySelector("#cv-toggle-page-borderless")?.addEventListener("click", () => {
-    onMutate((d) => {
-      const target = d.pages[pageIdx];
-      if (!target || !Array.isArray(target.cards) || target.cards.length === 0) return;
-      const nextVal = !target.cards.every((c) => Boolean(c.borderless));
-      for (const c of target.cards) {
-        c.borderless = nextVal;
-      }
-    });
-  });
+  root.querySelector("#cv-toolbar-more")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    document.querySelector("#ondee-toolbar-menu")?.remove();
+    const curPage = draft.pages[pageIdx];
+    const hasCards = Boolean(curPage?.cards?.length);
+    const allBorderless = hasCards && curPage.cards.every((c) => Boolean(c.borderless));
+    const rect = e.currentTarget.getBoundingClientRect();
 
-  root.querySelector("#cv-open-thresholds")?.addEventListener("click", () => {
-    openThresholdsModal({
-      thresholds: draft.thresholds,
-      onSave: (nextTh) => {
-        onMutate((d) => {
-          d.thresholds = nextTh;
-        });
-      },
+    const menu = document.createElement("div");
+    menu.id = "ondee-toolbar-menu";
+    menu.className = "floating-menu";
+    menu.setAttribute("role", "menu");
+    menu.style.top = `${Math.min(window.innerHeight - 110, rect.bottom + 6)}px`;
+    menu.style.left = `${Math.min(window.innerWidth - 200, rect.left)}px`;
+    menu.innerHTML = `
+      <button type="button" class="floating-menu-item" data-tb-act="borderless" ${hasCards ? "" : "disabled"}>
+        ${esc(allBorderless ? t("canvas.pageBorderlessOff") : t("canvas.pageBorderlessOn"))}
+      </button>
+      <button type="button" class="floating-menu-item" data-tb-act="thresholds">
+        ${esc(t("monitor.thresholds"))}
+      </button>
+    `;
+
+    const dismiss = (ev) => {
+      if (!ev || !menu.contains(ev.target)) {
+        menu.remove();
+        window.removeEventListener("pointerdown", dismiss, true);
+        window.removeEventListener("keydown", onKey, true);
+      }
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") dismiss();
+    };
+    window.addEventListener("pointerdown", dismiss, true);
+    window.addEventListener("keydown", onKey, true);
+
+    menu.querySelectorAll("[data-tb-act]").forEach((item) => {
+      item.addEventListener("click", () => {
+        const act = item.dataset.tbAct;
+        dismiss();
+        if (act === "borderless") {
+          onMutate((d) => {
+            const target = d.pages[pageIdx];
+            if (!target || !Array.isArray(target.cards) || target.cards.length === 0) return;
+            const nextVal = !target.cards.every((c) => Boolean(c.borderless));
+            for (const c of target.cards) {
+              c.borderless = nextVal;
+            }
+          });
+        } else if (act === "thresholds") {
+          openThresholdsModal({
+            thresholds: draft.thresholds,
+            onSave: (nextTh) => {
+              onMutate((d) => {
+                d.thresholds = nextTh;
+              });
+            },
+          });
+        }
+      });
     });
+
+    document.body.appendChild(menu);
   });
 
   if (!selectedCard) return;

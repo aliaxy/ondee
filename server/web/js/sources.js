@@ -144,41 +144,52 @@ export function renderSources(root, ctx) {
         <input type="checkbox" id="wx-enabled" ${wx.enabled ? "checked" : ""} />
         <span>${esc(t("weather.enabled"))}</span>
       </label>
-      <div class="field">
-        <span>${esc(t("weather.searchLabel"))}</span>
-        <div class="btn-group" style="width:100%">
-          <input type="text" id="wx-search-q" value="${esc(uiState.weatherSearchQ || "")}" placeholder="${esc(t("weather.searchPlaceholder"))}" style="flex:1;min-width:200px" />
-          <button type="button" class="btn small" id="wx-search-btn">${esc(t("weather.searchBtn"))}</button>
+      <div class="stack ${wx.enabled ? "" : "form-group-muted"}" id="wx-fields" style="gap:12px">
+        <div class="field">
+          <span>${esc(t("weather.searchLabel"))}</span>
+          <div class="btn-group" style="width:100%">
+            <input type="text" id="wx-search-q" value="${esc(uiState.weatherSearchQ || "")}" placeholder="${esc(t("weather.searchPlaceholder"))}" style="flex:1;min-width:200px" ${wx.enabled ? "" : "disabled"} />
+            <button type="button" class="btn small" id="wx-search-btn" ${wx.enabled ? "" : "disabled"}>${esc(t("weather.searchBtn"))}</button>
+          </div>
         </div>
-      </div>
-      ${geoHTML}
-      <div class="grid-2">
-        <label class="field">
-          <span>${esc(t("weather.city"))}</span>
-          <input type="text" id="wx-city" value="${esc(wx.city || "")}" maxlength="64" />
-        </label>
-        <label class="field">
-          <span>${esc(t("weather.unit"))}</span>
-          <select id="wx-unit">
-            <option value="c" ${(wx.unit || "c") === "c" ? "selected" : ""}>°C (Celsius)</option>
-            <option value="f" ${wx.unit === "f" ? "selected" : ""}>°F (Fahrenheit)</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>${esc(t("weather.lat"))}</span>
-          <input type="number" id="wx-lat" step="0.0001" min="-90" max="90" value="${esc(wx.lat ?? 0)}" />
-        </label>
-        <label class="field">
-          <span>${esc(t("weather.lon"))}</span>
-          <input type="number" id="wx-lon" step="0.0001" min="-180" max="180" value="${esc(wx.lon ?? 0)}" />
-        </label>
-        <label class="field">
-          <span>${esc(t("weather.interval"))}</span>
-          <input type="number" id="wx-interval" min="15" max="60" value="${esc(wx.interval_min ?? 20)}" />
-        </label>
+        ${geoHTML}
+        <div class="grid-2">
+          <label class="field">
+            <span>${esc(t("weather.city"))}</span>
+            <input type="text" id="wx-city" value="${esc(wx.city || "")}" maxlength="64" ${wx.enabled ? "" : "disabled"} />
+          </label>
+          <label class="field">
+            <span>${esc(t("weather.unit"))}</span>
+            <select id="wx-unit" ${wx.enabled ? "" : "disabled"}>
+              <option value="c" ${(wx.unit || "c") === "c" ? "selected" : ""}>°C (Celsius)</option>
+              <option value="f" ${wx.unit === "f" ? "selected" : ""}>°F (Fahrenheit)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>${esc(t("weather.lat"))}</span>
+            <input type="number" id="wx-lat" step="0.0001" min="-90" max="90" value="${esc(wx.lat ?? 0)}" ${wx.enabled ? "" : "disabled"} />
+          </label>
+          <label class="field">
+            <span>${esc(t("weather.lon"))}</span>
+            <input type="number" id="wx-lon" step="0.0001" min="-180" max="180" value="${esc(wx.lon ?? 0)}" ${wx.enabled ? "" : "disabled"} />
+          </label>
+          <label class="field">
+            <span>${esc(t("weather.interval"))}</span>
+            <input type="number" id="wx-interval" min="15" max="60" value="${esc(wx.interval_min ?? 20)}" ${wx.enabled ? "" : "disabled"} />
+          </label>
+        </div>
       </div>
     </section>
   `;
+
+  body.querySelector("#wx-enabled")?.addEventListener("change", (e) => {
+    const on = e.target.checked;
+    const wrap = body.querySelector("#wx-fields");
+    wrap?.classList.toggle("form-group-muted", !on);
+    wrap?.querySelectorAll("input, select, button").forEach((ctrl) => {
+      ctrl.disabled = !on;
+    });
+  });
 
   const readWeatherForm = () => ({
     enabled: Boolean(body.querySelector("#wx-enabled")?.checked),
@@ -189,7 +200,7 @@ export function renderSources(root, ctx) {
     interval_min: Number(body.querySelector("#wx-interval")?.value) || 20,
   });
 
-  body.querySelector("#wx-search-btn")?.addEventListener("click", async () => {
+  const runWeatherSearch = async () => {
     const q = body.querySelector("#wx-search-q")?.value.trim() || "";
     uiState.weatherSearchQ = q;
     if (!q) return;
@@ -198,6 +209,14 @@ export function renderSources(root, ctx) {
       rerender();
     } catch (err) {
       toast(err.message, true);
+    }
+  };
+
+  body.querySelector("#wx-search-btn")?.addEventListener("click", runWeatherSearch);
+  body.querySelector("#wx-search-q")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runWeatherSearch();
     }
   });
 

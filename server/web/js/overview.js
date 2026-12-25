@@ -102,16 +102,16 @@ export function renderOverview(root, ctx) {
         <div class="kpi-value" style="font-size:17px">${esc(status?.host_name || "—")}</div>
         <div class="kpi-sub mono">${esc(status?.os || "—")} · ${esc(status?.version || "")}</div>
       </div>
-      <div class="kpi-card">
+      <button type="button" class="kpi-card clickable" id="ov-kpi-panels">
         <div class="kpi-label">${esc(t("overview.panels"))}</div>
         <div class="kpi-value">${esc(status?.connected_clients ?? 0)}</div>
         <div class="kpi-sub">${esc(t("overview.activeMetrics"))}: ${esc(status?.active_metrics_clients ?? 0)}</div>
-      </div>
-      <div class="kpi-card">
+      </button>
+      <button type="button" class="kpi-card clickable" id="ov-kpi-push">
         <div class="kpi-label">${esc(t("overview.pushCards"))}</div>
         <div class="kpi-value">${esc(status?.push_count ?? 0)}</div>
         <div class="kpi-sub mono">POST /api/push/{id}</div>
-      </div>
+      </button>
       <div class="kpi-card">
         <div class="kpi-label">${esc(t("overview.ports"))}</div>
         <div class="kpi-value mono" style="font-size:16px">:${esc(tlsPort)} / UDP ${esc(status?.udp_port ?? 9092)}</div>
@@ -132,10 +132,10 @@ export function renderOverview(root, ctx) {
         </div>
       </div>
       <div class="grid-4" id="ov-pulse-grid">
-        <div class="kpi-card"><div class="kpi-label">CPU</div><div class="kpi-value mono" id="ov-cpu">${esc(cpuVal)}</div><div class="kpi-sub mono" id="ov-cpu-sub">${esc(cpuSub)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">GPU</div><div class="kpi-value mono" id="ov-gpu">${esc(gpuVal)}</div><div class="kpi-sub mono" id="ov-gpu-sub">${esc(gpuSub)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">RAM</div><div class="kpi-value mono" id="ov-ram">${esc(ramVal)}</div><div class="kpi-sub mono" id="ov-ram-sub">${esc(ramSub)}</div></div>
-        <div class="kpi-card">
+        <div class="inset-tile"><div class="kpi-label">CPU</div><div class="kpi-value mono" id="ov-cpu">${esc(cpuVal)}</div><div class="kpi-sub mono" id="ov-cpu-sub">${esc(cpuSub)}</div></div>
+        <div class="inset-tile"><div class="kpi-label">GPU</div><div class="kpi-value mono" id="ov-gpu">${esc(gpuVal)}</div><div class="kpi-sub mono" id="ov-gpu-sub">${esc(gpuSub)}</div></div>
+        <div class="inset-tile"><div class="kpi-label">RAM</div><div class="kpi-value mono" id="ov-ram">${esc(ramVal)}</div><div class="kpi-sub mono" id="ov-ram-sub">${esc(ramSub)}</div></div>
+        <div class="inset-tile">
           <div class="kpi-label">NET</div>
           <div class="net-pair-kpi mono">
             <div class="net-pair-row"><span class="net-arrow-up">↑</span><span id="ov-net-tx">${esc(netTx)}</span></div>
@@ -178,6 +178,10 @@ export function renderOverview(root, ctx) {
     .querySelector("#ov-go-push")
     ?.addEventListener("click", () => navigate("sources", { tab: "push" }));
   root.querySelector("#ov-go-devices")?.addEventListener("click", () => navigate("devices"));
+  root.querySelector("#ov-kpi-panels")?.addEventListener("click", () => navigate("devices"));
+  root
+    .querySelector("#ov-kpi-push")
+    ?.addEventListener("click", () => navigate("sources", { tab: "push" }));
   root
     .querySelector("#ov-approve-first")
     ?.addEventListener("click", () => onApprove(pending[0].request_id));

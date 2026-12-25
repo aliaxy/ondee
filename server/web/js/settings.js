@@ -31,7 +31,9 @@ export function renderSettings(root, ctx) {
   const diag = uiState.diagnostics || null;
   const logsData = uiState.logsData || null;
   const logLines = uiState.logLines || 200;
-  const isDarwin = (diag?.os || status?.os) === "darwin";
+  const hostOS = diag?.os || status?.os || "";
+  const isDarwin = hostOS === "darwin";
+  const isWindows = hostOS === "windows";
 
   const tabsHTML = `
     <div class="sub-tabs" role="tablist">
@@ -171,15 +173,19 @@ export function renderSettings(root, ctx) {
           </div>
         </div>
 
-        <div class="field" style="margin-top:6px">
-          <span>${esc(t("settings.lhmLabel"))}</span>
-          <div class="btn-group" style="width:100%">
-            <input type="text" id="st-lhm-url" value="${esc(lhmVal)}" placeholder="http://127.0.0.1:8085/data.json" style="flex:1;min-width:220px" />
-            <button type="button" class="btn small" id="st-lhm-default">${esc(t("settings.lhmDefault"))}</button>
-            <button type="button" class="btn small" id="st-lhm-off">${esc(t("settings.lhmDisable"))}</button>
-            <button type="button" class="btn small primary" id="st-lhm-save">${esc(t("settings.lhmSave"))}</button>
-          </div>
-        </div>
+        ${
+          isWindows
+            ? `<div class="field" style="margin-top:6px">
+                <span>${esc(t("settings.lhmLabel"))}</span>
+                <div class="btn-group" style="width:100%">
+                  <input type="text" id="st-lhm-url" value="${esc(lhmVal)}" placeholder="http://127.0.0.1:8085/data.json" style="flex:1;min-width:220px" />
+                  <button type="button" class="btn small" id="st-lhm-default">${esc(t("settings.lhmDefault"))}</button>
+                  <button type="button" class="btn small" id="st-lhm-off">${esc(t("settings.lhmDisable"))}</button>
+                  <button type="button" class="btn small primary" id="st-lhm-save">${esc(t("settings.lhmSave"))}</button>
+                </div>
+              </div>`
+            : ""
+        }
       </section>`;
   } else {
     const logText =
@@ -187,21 +193,24 @@ export function renderSettings(root, ctx) {
         ? logsData.lines.join("\n")
         : t("settings.logsEmpty");
     bodyHTML = `
-      <section class="card stack" style="flex:1;min-height:0">
-        <div class="card-head" style="margin-bottom:0">
-          <div>
-            <h2>${esc(t("settings.logs"))}</h2>
-            <p class="hint mono">${esc(logsData?.path || diag?.log_path || "ondee.log")}</p>
+      <div class="logs-shell">
+        <section class="card stack" style="flex:1;min-height:0">
+          <div class="card-head" style="margin-bottom:0">
+            <div>
+              <h2>${esc(t("settings.logs"))}</h2>
+              <p class="hint mono">${esc(logsData?.path || diag?.log_path || "ondee.log")}</p>
+            </div>
+            <div class="btn-group">
+              <select id="st-log-lines" class="compact-select">
+                ${[100, 200, 500].map((n) => `<option value="${n}" ${logLines === n ? "selected" : ""}>${n} lines</option>`).join("")}
+              </select>
+              <button type="button" class="btn small" id="st-copy-logs">${esc(t("settings.copyLogs"))}</button>
+              <button type="button" class="btn small" id="st-refresh-logs">${esc(t("common.refresh"))}</button>
+            </div>
           </div>
-          <div class="btn-group">
-            <select id="st-log-lines" class="compact-select">
-              ${[100, 200, 500].map((n) => `<option value="${n}" ${logLines === n ? "selected" : ""}>${n} lines</option>`).join("")}
-            </select>
-            <button type="button" class="btn small" id="st-refresh-logs">${esc(t("common.refresh"))}</button>
-          </div>
-        </div>
-        <pre class="log-box mono" id="st-log-box">${esc(logText)}</pre>
-      </section>`;
+          <pre class="log-box mono" id="st-log-box">${esc(logText)}</pre>
+        </section>
+      </div>`;
   }
 
   root.innerHTML = `${tabsHTML}${bodyHTML}`;
@@ -305,6 +314,12 @@ export function renderSettings(root, ctx) {
 
   root.querySelector("#st-refresh-diag")?.addEventListener("click", refreshDiag);
   root.querySelector("#st-refresh-logs")?.addEventListener("click", refreshLogs);
+  root.querySelector("#st-copy-logs")?.addEventListener("click", async () => {
+    const text = logsData?.lines?.join("\n") || "";
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    toast(t("common.copied"));
+  });
   root.querySelector("#st-log-lines")?.addEventListener("change", (e) => {
     uiState.logLines = Number(e.target.value) || 200;
     refreshLogs();

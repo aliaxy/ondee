@@ -43,7 +43,6 @@ export function renderAppearance(root, ctx) {
             <input type="checkbox" id="ap-sync-panel-theme" ${syncTheme ? "checked" : ""} />
             <span>${esc(t("settings.syncPanelTheme"))}</span>
           </label>
-          <button type="button" class="btn small primary" id="ap-theme-save">${esc(t("common.savePush"))}</button>
         </div>
       </div>
 
@@ -113,29 +112,29 @@ export function renderAppearance(root, ctx) {
         <input type="checkbox" id="sb-night-enabled" ${night.enabled ? "checked" : ""} />
         <span>${esc(t("standby.nightEnabled"))}</span>
       </label>
-      <div class="grid-2">
+      <div class="grid-2 ${night.enabled ? "" : "form-group-muted"}" id="sb-night-fields">
         <label class="field">
           <span>${esc(t("standby.nightStart"))}</span>
-          <input type="time" id="sb-night-start" value="${esc(night.start || "23:00")}" />
+          <input type="time" id="sb-night-start" value="${esc(night.start || "23:00")}" ${night.enabled ? "" : "disabled"} />
         </label>
         <label class="field">
           <span>${esc(t("standby.nightEnd"))}</span>
-          <input type="time" id="sb-night-end" value="${esc(night.end || "07:00")}" />
+          <input type="time" id="sb-night-end" value="${esc(night.end || "07:00")}" ${night.enabled ? "" : "disabled"} />
         </label>
         <label class="field">
           <span>${esc(t("standby.nightMode"))}</span>
-          <select id="sb-night-mode">
+          <select id="sb-night-mode" ${night.enabled ? "" : "disabled"}>
             <option value="dim" ${(night.mode || "dim") === "dim" ? "selected" : ""}>${esc(t("standby.mode.dim"))}</option>
             <option value="sleep" ${night.mode === "sleep" ? "selected" : ""}>${esc(t("standby.mode.sleep"))}</option>
           </select>
         </label>
         <label class="field">
           <span>${esc(t("standby.brightness"))}: <strong class="mono" id="sb-bright-lbl">${esc(bright)}%</strong></span>
-          <input type="range" id="sb-night-bright" min="1" max="100" value="${esc(bright)}" />
+          <input type="range" id="sb-night-bright" min="1" max="100" value="${esc(bright)}" ${night.enabled ? "" : "disabled"} />
         </label>
         <label class="field" style="grid-column:1 / -1">
           <span>${esc(t("standby.nightTheme"))}</span>
-          <select id="sb-night-theme">
+          <select id="sb-night-theme" ${night.enabled ? "" : "disabled"}>
             <option value="" ${!night.theme ? "selected" : ""}>${esc(t("standby.nightTheme.unchanged"))}</option>
             ${NIGHT_THEME_IDS.map((tid) => {
               const th = THEMES.find((item) => item.id === tid);
@@ -149,20 +148,30 @@ export function renderAppearance(root, ctx) {
   `;
 
   root.querySelectorAll("[data-select-theme]").forEach((btn) => {
-    btn.addEventListener("click", () => onThemeChange?.(btn.dataset.selectTheme));
+    btn.addEventListener("click", () => {
+      const nextTheme = btn.dataset.selectTheme;
+      onThemeChange?.(nextTheme);
+      onSaveTheme?.({ theme: nextTheme, panel_theme: panelThemeRaw });
+    });
   });
   root.querySelector("#ap-sync-panel-theme")?.addEventListener("change", (e) => {
-    onPanelThemeChange?.(e.target.checked ? "" : activePanelTheme);
+    const nextPanel = e.target.checked ? "" : activePanelTheme;
+    onPanelThemeChange?.(nextPanel);
+    onSaveTheme?.({ theme: activeTheme, panel_theme: nextPanel });
   });
   root.querySelector("#ap-panel-theme")?.addEventListener("change", (e) => {
-    onPanelThemeChange?.(e.target.value);
+    const nextPanel = e.target.value;
+    onPanelThemeChange?.(nextPanel);
+    onSaveTheme?.({ theme: activeTheme, panel_theme: nextPanel });
   });
-  root.querySelector("#ap-theme-save")?.addEventListener("click", () => {
-    const synced = Boolean(root.querySelector("#ap-sync-panel-theme")?.checked ?? syncTheme);
-    const panelTheme = synced
-      ? ""
-      : root.querySelector("#ap-panel-theme")?.value || activePanelTheme;
-    onSaveTheme?.({ theme: activeTheme, panel_theme: panelTheme });
+
+  root.querySelector("#sb-night-enabled")?.addEventListener("change", (e) => {
+    const on = e.target.checked;
+    const fields = root.querySelector("#sb-night-fields");
+    fields?.classList.toggle("form-group-muted", !on);
+    fields?.querySelectorAll("input, select, button").forEach((ctrl) => {
+      ctrl.disabled = !on;
+    });
   });
 
   let selectedStandbyStyle = draft.standby?.style || "minimal";

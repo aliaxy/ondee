@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { confirmGlassDialog } from "./confirm-modal.js";
 import { t } from "./i18n.js";
 
 function esc(s) {
@@ -34,7 +35,16 @@ export function renderNotifications(root, ctx) {
 
   const rowsHTML =
     notifications.length === 0
-      ? `<div class="hint">${esc(t("notify.empty"))}</div>`
+      ? `<div class="empty-state">
+          <div class="empty-state-icon" aria-hidden="true">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5.5 13.5h9l-1.1-1.8V8.5a3.4 3.4 0 0 0-6.8 0v3.2L5.5 13.5Z" />
+              <path d="M8.5 16a1.6 1.6 0 0 0 3 0" />
+            </svg>
+          </div>
+          <div class="empty-state-title">${esc(t("notify.empty"))}</div>
+          <div class="empty-state-sub">${esc(t("notify.emptySub"))}</div>
+        </div>`
       : notifications
           .map((n) => {
             const lvlCls = n.level === "crit" ? "danger" : n.level === "warn" ? "warn" : "ok";
@@ -107,11 +117,21 @@ export function renderNotifications(root, ctx) {
           <button type="button" class="btn small primary" id="nf-send">${esc(t("notify.sendBtn"))}</button>
         </div>
 
-        <div class="stack" style="gap:6px;margin-top:6px">
-          <div class="kpi-label">curl (macOS / Linux)</div>
-          <pre class="code-box mono" style="margin:0;white-space:pre-wrap;font-size:11px">${esc(curlCmd)}</pre>
-          <div class="kpi-label" style="margin-top:4px">PowerShell (Windows)</div>
-          <pre class="code-box mono" style="margin:0;white-space:pre-wrap;font-size:11px">${esc(psCmd)}</pre>
+        <div class="stack" style="gap:10px;margin-top:6px">
+          <div class="code-box-wrap">
+            <div class="code-box-head">
+              <div class="kpi-label">curl (macOS / Linux)</div>
+              <button type="button" class="btn small ghost" id="nf-copy-curl">${esc(t("common.copy"))}</button>
+            </div>
+            <pre class="code-box mono">${esc(curlCmd)}</pre>
+          </div>
+          <div class="code-box-wrap">
+            <div class="code-box-head">
+              <div class="kpi-label">PowerShell (Windows)</div>
+              <button type="button" class="btn small ghost" id="nf-copy-ps">${esc(t("common.copy"))}</button>
+            </div>
+            <pre class="code-box mono">${esc(psCmd)}</pre>
+          </div>
         </div>
       </section>
     </div>
@@ -159,12 +179,29 @@ export function renderNotifications(root, ctx) {
   });
 
   root.querySelector("#nf-clear-all")?.addEventListener("click", async () => {
+    const ok = await confirmGlassDialog({
+      title: t("notify.clearTitle"),
+      message: t("notify.clearMsg", { n: notifications.length }),
+      confirmText: t("notify.clearAll"),
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.clearNotifications({});
       await onRefresh();
     } catch (err) {
       toast(err.message, true);
     }
+  });
+
+  root.querySelector("#nf-copy-curl")?.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(curlCmd);
+    toast(t("common.copied"));
+  });
+
+  root.querySelector("#nf-copy-ps")?.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(psCmd);
+    toast(t("common.copied"));
   });
 
   root.querySelectorAll("[data-nf-read]").forEach((btn) => {
