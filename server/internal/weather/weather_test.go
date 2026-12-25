@@ -99,3 +99,38 @@ func TestMapWMOCoverage(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildHourlyForecastOneHourStep(t *testing.T) {
+	raw := &openMeteoForecastResp{}
+	raw.Current.Time = "2026-12-25T18:00"
+	raw.Hourly.Time = []string{
+		"2026-12-25T17:00",
+		"2026-12-25T18:00",
+		"2026-12-25T19:00",
+		"2026-12-25T20:00",
+		"2026-12-25T21:00",
+		"2026-12-25T22:00",
+		"2026-12-25T23:00",
+		"2026-12-26T00:00",
+		"2026-12-26T01:00",
+		"2026-12-26T02:00",
+	}
+	raw.Hourly.Temperature2m = []float64{15, 14, 13.4, 12.6, 12, 11, 10.5, 10, 9.2, 9}
+	raw.Hourly.WeatherCode = []int{0, 61, 61, 3, 2, 0, 0, 0, 0, 0}
+	raw.Hourly.IsDay = []int{1, 1, 0, 0, 0, 0, 0, 0, 0, 0}
+	raw.Hourly.PrecipitationProbability = []int{10, 70, 60, 20, 0, 0, 0, 0, 0, 0}
+
+	got := buildHourlyForecast(raw)
+	if len(got) != 8 {
+		t.Fatalf("len(hourly) = %d, want 8", len(got))
+	}
+	wantTimes := []string{"18:00", "19:00", "20:00", "21:00", "22:00", "23:00", "00:00", "01:00"}
+	for i, wt := range wantTimes {
+		if got[i].Time != wt {
+			t.Fatalf("hourly[%d].Time = %q, want %q", i, got[i].Time, wt)
+		}
+	}
+	if got[0].Icon != "rain" || got[0].Pop != 70 || got[4].Icon != "moon" {
+		t.Fatalf("unexpected hourly entries: %+v", got)
+	}
+}

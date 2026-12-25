@@ -291,9 +291,9 @@ func buildHourlyForecast(raw *openMeteoForecastResp) []protocol.WeatherHour {
 			}
 		}
 	}
-	// Sample 6 upcoming slots at 2-hour intervals for a 10–12h outlook.
-	const maxSlots = 6
-	const step = 2
+	// Sample up to 8 upcoming slots at 1-hour intervals for an Apple Weather hourly strip.
+	const maxSlots = 8
+	const step = 1
 	out := make([]protocol.WeatherHour, 0, maxSlots)
 	for i := start; i < n && len(out) < maxSlots; i += step {
 		code := 0
