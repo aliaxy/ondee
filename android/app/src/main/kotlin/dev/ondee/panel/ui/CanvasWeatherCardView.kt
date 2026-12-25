@@ -153,9 +153,10 @@ class CanvasWeatherCardView(
                 leftMargin = OndeeTheme.dp(context, 6f)
             },
         )
+        val cond = localizeWeatherCondition(wx.condition, wx.icon)
         val meta =
             listOfNotNull(
-                    wx.condition.takeIf { it.isNotEmpty() },
+                    cond.takeIf { it.isNotEmpty() },
                     "↑${wx.hi.roundToInt()}° ↓${wx.lo.roundToInt()}°",
                 )
                 .joinToString(" · ")
@@ -280,10 +281,9 @@ class CanvasWeatherCardView(
 
     private fun bindOverview(widget: Widget, wx: WeatherInfo, customColor: Int?) {
         val cityLabel = widget.label.ifEmpty { wx.city.ifEmpty { "WEATHER" } }
-        val hiLo = context.getString(R.string.weather_hi_lo, wx.hi.roundToInt(), wx.lo.roundToInt())
 
         if (!wide && !tall && !hero) {
-            bindNarrowOverview(cityLabel, wx, customColor, hiLo)
+            bindNarrowOverview(cityLabel, wx, customColor)
             return
         }
 
@@ -302,7 +302,12 @@ class CanvasWeatherCardView(
                 topMargin = OndeeTheme.dp(context, 2f)
             },
         )
-        topRow.addView(leftCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        topRow.addView(
+            leftCol,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = OndeeTheme.dp(context, 8f)
+            },
+        )
 
         val rightCol =
             LinearLayout(context).apply {
@@ -314,10 +319,11 @@ class CanvasWeatherCardView(
             ImageView(context).apply { setImageDrawable(WeatherIconDrawable(wx.icon)) },
             LayoutParams(icoPx, icoPx),
         )
-        if (wx.condition.isNotEmpty()) {
+        val condTxt = localizeWeatherCondition(wx.condition, wx.icon)
+        if (condTxt.isNotEmpty()) {
             rightCol.addView(
                 makeText(
-                    wx.condition,
+                    condTxt,
                     OndeeTheme.TEXT_PRIMARY,
                     if (tall || hero) 14f else 12.5f,
                     Gravity.END,
@@ -334,9 +340,12 @@ class CanvasWeatherCardView(
                 wx.lo.roundToInt(),
                 if (tall || hero) 11.5f else 10.5f,
                 Gravity.END,
-            )
+            ),
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OndeeTheme.dp(context, 1.5f)
+            },
         )
-        topRow.addView(rightCol, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        topRow.addView(rightCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
         bodyContainer.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         bodyContainer.addView(makeDivider())
@@ -376,7 +385,8 @@ class CanvasWeatherCardView(
         foot.addView(metaTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         if (wx.aqi > 0) {
             val col = aqiColor(wx.aqi)
-            val lbl = wx.aqiLabel.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
+            val locAqi = localizeAqiLabel(wx.aqiLabel, compact = true)
+            val lbl = locAqi.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
             val chip =
                 makeText("AQI ${wx.aqi}$lbl", col, 10f, bold = true).apply {
                     background = OndeeTheme.tintedPillDrawable(context, col)
@@ -393,7 +403,6 @@ class CanvasWeatherCardView(
         cityLabel: String,
         wx: WeatherInfo,
         customColor: Int?,
-        hiLo: String,
     ) {
         bodyContainer.addView(makeLocationHeader(cityLabel))
         bodyContainer.addView(makeHeroTemp(wx.temp.roundToInt(), customColor, 34f))
@@ -404,10 +413,11 @@ class CanvasWeatherCardView(
                 gravity = Gravity.BOTTOM
             }
         val metaCol = LinearLayout(context).apply { orientation = VERTICAL }
-        if (wx.condition.isNotEmpty()) {
-            metaCol.addView(makeText(wx.condition, OndeeTheme.TEXT_PRIMARY, 11f, bold = true))
+        val condTxt = localizeWeatherCondition(wx.condition, wx.icon)
+        if (condTxt.isNotEmpty()) {
+            metaCol.addView(makeText(condTxt, OndeeTheme.TEXT_PRIMARY, 11.5f, bold = true))
         }
-        metaCol.addView(makeText(hiLo, OndeeTheme.TEXT_SECONDARY, 9.5f))
+        metaCol.addView(makeHiLoText(wx.hi.roundToInt(), wx.lo.roundToInt(), 9.5f, Gravity.START))
         bot.addView(metaCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         val icoPx = OndeeTheme.dp(context, 24f)
         bot.addView(
@@ -586,8 +596,9 @@ class CanvasWeatherCardView(
             )
         )
         if (wx.aqi > 0) {
+            val locGrade = localizeAqiLabel(wx.aqiLabel.ifEmpty { "Good" }, compact = false)
             heroRow.addView(
-                makeText(wx.aqiLabel.ifEmpty { "Good" }, col, 14f, bold = true),
+                makeText(locGrade, col, 14f, bold = true),
                 LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                     leftMargin = OndeeTheme.dp(context, 7f)
                     bottomMargin = OndeeTheme.dp(context, 2f)
@@ -597,16 +608,16 @@ class CanvasWeatherCardView(
         bodyContainer.addView(
             heroRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = OndeeTheme.dp(context, 2f)
+                topMargin = OndeeTheme.dp(context, 3f)
             },
         )
 
         val spectrum = AqiSpectrumBarView(context).apply { setAqi(wx.aqi) }
         bodyContainer.addView(
             spectrum,
-            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 14f)).apply {
-                topMargin = OndeeTheme.dp(context, 2f)
-                bottomMargin = OndeeTheme.dp(context, 5f)
+            LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 16f)).apply {
+                topMargin = OndeeTheme.dp(context, 4f)
+                bottomMargin = OndeeTheme.dp(context, 6f)
             },
         )
         bodyContainer.addView(makeDivider())
@@ -659,14 +670,14 @@ class CanvasWeatherCardView(
             gridWrap.addView(
                 row,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    if (r > 0) topMargin = OndeeTheme.dp(context, 4f)
+                    if (r > 0) topMargin = OndeeTheme.dp(context, 7f)
                 },
             )
         }
         bodyContainer.addView(
             gridWrap,
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = OndeeTheme.dp(context, 4f)
+                topMargin = OndeeTheme.dp(context, 6f)
             },
         )
     }
@@ -744,22 +755,22 @@ class CanvasWeatherCardView(
 
         val foot = LinearLayout(context).apply { orientation = HORIZONTAL }
         foot.addView(
-            makeMicroChip(
+            makeSunTimeChip(
                 "sunrise",
-                "${context.getString(R.string.weather_sunrise)} $sunrise",
+                context.getString(R.string.weather_sunrise),
+                sunrise,
                 Gravity.START,
                 solarGoldColor(),
-                10.5f,
             ),
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
         )
         foot.addView(
-            makeMicroChip(
+            makeSunTimeChip(
                 "sunset",
-                "${context.getString(R.string.weather_sunset)} $sunset",
+                context.getString(R.string.weather_sunset),
+                sunset,
                 Gravity.END,
                 sunsetCoralColor(),
-                10.5f,
             ),
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
         )
@@ -795,6 +806,7 @@ class CanvasWeatherCardView(
             setTextColor(customColor ?: OndeeTheme.TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            letterSpacing = -0.03f
             fontFeatureSettings = "tnum"
             includeFontPadding = false
             maxLines = 1
@@ -802,7 +814,7 @@ class CanvasWeatherCardView(
 
     private fun makeDivider(): View =
         View(context).apply {
-            setBackgroundColor(OndeeTheme.TRACK)
+            setBackgroundColor(OndeeTheme.withAlpha(OndeeTheme.TEXT_DIM, 0x38))
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 1f))
         }
 
@@ -863,10 +875,43 @@ class CanvasWeatherCardView(
         return makeText("", OndeeTheme.TEXT_SECONDARY, sp, grav, bold = true).apply { text = sb }
     }
 
+    private fun makeSunTimeChip(
+        glyphKind: String,
+        label: String,
+        timeStr: String,
+        grav: Int,
+        accentColor: Int,
+    ): LinearLayout {
+        val sz = OndeeTheme.dp(context, 11.5f)
+        return LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = grav or Gravity.CENTER_VERTICAL
+            addView(
+                ImageView(context).apply {
+                    setImageDrawable(WeatherMicroGlyphDrawable(glyphKind, accentColor))
+                },
+                LayoutParams(sz, sz),
+            )
+            addView(
+                makeText(label, OndeeTheme.TEXT_SECONDARY, 10f),
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 3.5f)
+                },
+            )
+            addView(
+                makeText(timeStr, accentColor, 10.5f, bold = true),
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 4f)
+                },
+            )
+        }
+    }
+
     private fun makeForecastHeaderSummary(wx: WeatherInfo): SpannableStringBuilder {
         val sb = SpannableStringBuilder()
-        if (wx.condition.isNotEmpty()) {
-            sb.append(wx.condition)
+        val condTxt = localizeWeatherCondition(wx.condition, wx.icon)
+        if (condTxt.isNotEmpty()) {
+            sb.append(condTxt)
             sb.append(" · ")
         }
         val hiStart = sb.length

@@ -5201,6 +5201,13 @@ dialog::backdrop {
   color: var(--p-text);
 }
 
+.lx04-screen[data-panel-theme] .mono {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
 .lx04-screen[data-panel-theme="aube"],
 .rail-list[data-panel-theme="aube"] {
   --p-bg:
@@ -5905,10 +5912,10 @@ dialog::backdrop {
 
 .lx04-screen[data-panel-theme] .lx04-aqi-spectrum-wrap {
   position: relative;
-  height: 11px;
+  height: 14px;
   display: flex;
   align-items: center;
-  margin: 2px 0 4px;
+  margin: 4px 0 6px;
 }
 
 .lx04-screen[data-panel-theme] .lx04-aqi-spectrum-wrap.compact {
@@ -5943,9 +5950,10 @@ dialog::backdrop {
 }
 
 .lx04-screen[data-panel-theme] .lx04-aqi-grid {
-  padding-top: 6px;
+  padding-top: 7px;
+  margin-top: 4px;
   border-top: 1px solid var(--p-track);
-  gap: 5px 12px;
+  gap: 6px 12px;
   padding-right: 4px;
 }
 

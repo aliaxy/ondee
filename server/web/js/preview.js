@@ -923,6 +923,61 @@ function buildSinusoidSunSVG(u24 = 0.62) {
   return `<svg class="lx04-sun-svg" viewBox="0 0 ${W} ${H}"><defs><linearGradient id="${idFill}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${warm}" stop-opacity="0.32"/><stop offset="100%" stop-color="${warm}" stop-opacity="0"/></linearGradient><clipPath id="${idClip}"><rect x="0" y="0" width="${W}" height="${horY}"/></clipPath></defs><path d="${fullPath}" fill="none" stroke="${nightCol}" stroke-width="1.8" stroke-linecap="round"/><g clip-path="url(#${idClip})"><path d="${fullPath} L${W - 6},${horY} L6,${horY} Z" fill="url(#${idFill})"/><path d="${fullPath}" fill="none" stroke="${warm}" stroke-width="2.2" stroke-linecap="round"/></g><line x1="2" y1="${horY}" x2="${W - 2}" y2="${horY}" stroke="${horCol}" stroke-width="1" stroke-dasharray="3 3"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7.5" fill="${isAbove ? warm : nightCol}" fill-opacity="0.26"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.8" fill="${isAbove ? warm : "#cbd5e1"}" stroke="#ffffff" stroke-width="1.2"/></svg>`;
 }
 
+function localizeWeatherCondition(raw, icon) {
+  const s = String(raw || "").trim();
+  if (!s || getLang() !== "zh") return s;
+  switch (s.toLowerCase()) {
+    case "clear":
+      return icon === "moon" ? "晴夜" : "晴朗";
+    case "partly cloudy":
+      return "多云";
+    case "cloudy":
+    case "overcast":
+      return "阴天";
+    case "fog":
+      return "有雾";
+    case "drizzle":
+      return "细雨";
+    case "rain":
+    case "light rain":
+    case "heavy rain":
+      return "降雨";
+    case "snow":
+    case "light snow":
+    case "heavy snow":
+      return "降雪";
+    case "storm":
+    case "thunderstorm":
+      return "雷暴";
+    default:
+      return s;
+  }
+}
+
+function localizeAqiLabel(raw, compact = false) {
+  const s = String(raw || "").trim();
+  if (!s || getLang() !== "zh") return s;
+  switch (s.toLowerCase()) {
+    case "good":
+      return "优";
+    case "moderate":
+    case "fair":
+      return "良";
+    case "sensitive":
+    case "poor":
+      return compact ? "轻度" : "轻度污染";
+    case "unhealthy":
+      return compact ? "中度" : "中度污染";
+    case "very unhealthy":
+    case "very poor":
+      return compact ? "重度" : "重度污染";
+    case "hazardous":
+      return compact ? "严重" : "严重污染";
+    default:
+      return s;
+  }
+}
+
 function weatherAtmoClass(mode, icon) {
   if (mode === "sun_moon") return "lx04-wx-atmo-dusk";
   const k = String(icon || "").toLowerCase();
@@ -1620,12 +1675,15 @@ function renderCanvasCardInner(c, ctx) {
     }
 
     if (isBalancedSplit) {
-      const condCity = [wInfo.condition, wInfo.city].filter(Boolean).join(" · ");
+      const condCity = [localizeWeatherCondition(wInfo.condition, wInfo.icon), wInfo.city]
+        .filter(Boolean)
+        .join(" · ");
       const rangeFeels = `${getLang() === "zh" ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}° · ↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}°`;
       const aqiCol = adaptAccentForTheme(
         wInfo.aqi <= 50 ? "#34d399" : wInfo.aqi <= 100 ? "#f5b041" : "#f06565",
         currentPreviewTheme,
       );
+      const aqiShort = localizeAqiLabel(wInfo.aqi_label, true);
       return {
         extraCls: "",
         html: `
@@ -1645,7 +1703,7 @@ function renderCanvasCardInner(c, ctx) {
             </div>
             <div class="lx04-clock-bal-bot">
               <span class="lx04-clock-wx-bot mono">${escapeHTML(rangeFeels)}</span>
-              ${wInfo.aqi > 0 ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}</span>` : ""}
+              ${wInfo.aqi > 0 ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}${aqiShort ? ` ${escapeHTML(aqiShort)}` : ""}</span>` : ""}
             </div>
             ${hostBarHTML}
           </div>`,
@@ -1654,7 +1712,9 @@ function renderCanvasCardInner(c, ctx) {
 
     let weatherHTML = "";
     if (wInfo) {
-      const condCity = [wInfo.condition, wInfo.city].filter(Boolean).join(" · ");
+      const condCity = [localizeWeatherCondition(wInfo.condition, wInfo.icon), wInfo.city]
+        .filter(Boolean)
+        .join(" · ");
       const rangeFeels = `↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}° · ${getLang() === "zh" ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}°`;
       const aqiCol = adaptAccentForTheme(
         wInfo.aqi <= 50 ? "#34d399" : wInfo.aqi <= 100 ? "#f5b041" : "#f06565",
@@ -1788,7 +1848,7 @@ function renderCanvasCardInner(c, ctx) {
               ${renderWeatherIconSVG(wInfo.icon, 20)}
               <span class="lx04-short-val mono">${Math.round(wInfo.temp)}°</span>
             </div>
-            <span class="lx04-sub mono">${escapeHTML(wInfo.condition || "")} · ↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}°</span>
+            <span class="lx04-sub mono">${escapeHTML(localizeWeatherCondition(wInfo.condition, wInfo.icon))} · ↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}°</span>
           </div>`,
       };
     }
@@ -1849,7 +1909,7 @@ function renderCanvasCardInner(c, ctx) {
             </div>
             <div class="lx04-wx-aqi-hero">
               <span class="lx04-wx-aqi-num mono">${aqi > 0 ? aqi : "—"}</span>
-              ${aqi > 0 ? `<span class="lx04-wx-aqi-grade" style="color:${aqiCol}">${escapeHTML(wInfo.aqi_label || "Good")}</span>` : ""}
+              ${aqi > 0 ? `<span class="lx04-wx-aqi-grade" style="color:${aqiCol}">${escapeHTML(localizeAqiLabel(wInfo.aqi_label || "Good", false))}</span>` : ""}
             </div>
             <div class="lx04-aqi-spectrum-wrap">
               <div class="lx04-aqi-spectrum"></div>
@@ -1895,7 +1955,7 @@ function renderCanvasCardInner(c, ctx) {
               <span class="lx04-wx-loc"><span style="color:${loCol};display:inline-flex">${renderWeatherMicroSVG("loc_pin", 10)}</span><span>${escapeHTML(c.title || wInfo.city || "FORECAST")}</span></span>
               <span class="lx04-wx-fc-now mono">${Math.round(wInfo.temp)}°</span>
             </span>
-            <span class="lx04-wx-fc-hl mono">${escapeHTML(wInfo.condition || "")} · <b style="color:${hiCol}">↑${Math.round(wInfo.hi)}°</b> <b style="color:${loCol}">↓${Math.round(wInfo.lo)}°</b></span>
+            <span class="lx04-wx-fc-hl mono">${escapeHTML(localizeWeatherCondition(wInfo.condition, wInfo.icon))} · <b style="color:${hiCol}">↑${Math.round(wInfo.hi)}°</b> <b style="color:${loCol}">↓${Math.round(wInfo.lo)}°</b></span>
           </div>
           ${
             hours.length > 0
@@ -1910,6 +1970,7 @@ function renderCanvasCardInner(c, ctx) {
     }
 
     const cityLabel = c.title || wInfo.city || "WEATHER";
+    const locCond = localizeWeatherCondition(wInfo.condition, wInfo.icon);
     const hiLoHTML = isZh
       ? `<span style="color:${hiCol}">最高 ${Math.round(wInfo.hi)}°</span> · <span style="color:${loCol}">最低 ${Math.round(wInfo.lo)}°</span>`
       : `<span style="color:${hiCol}">H:${Math.round(wInfo.hi)}°</span> <span style="color:${loCol}">L:${Math.round(wInfo.lo)}°</span>`;
@@ -1926,7 +1987,7 @@ function renderCanvasCardInner(c, ctx) {
           </div>
           <div class="lx04-wx-ov-narrow-bot">
             <div>
-              <div class="lx04-wx-ov-cond">${escapeHTML(wInfo.condition || "")}</div>
+              <div class="lx04-wx-ov-cond">${escapeHTML(locCond)}</div>
               <div class="lx04-wx-ov-hl mono">${hiLoHTML}</div>
             </div>
             ${renderWeatherIconSVG(wInfo.icon, 26)}
@@ -1934,9 +1995,10 @@ function renderCanvasCardInner(c, ctx) {
       };
     }
     const aqiCol = aqiColorFor(wInfo.aqi || 0);
+    const locAqiCompact = localizeAqiLabel(wInfo.aqi_label, true);
     const aqiChip =
       wInfo.aqi > 0
-        ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}${wInfo.aqi_label ? ` ${escapeHTML(wInfo.aqi_label)}` : ""}</span>`
+        ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}${locAqiCompact ? ` ${escapeHTML(locAqiCompact)}` : ""}</span>`
         : "";
     const feelsHTML = `<span>${isZh ? "体感" : "Feels"} <b class="lx04-wx-foot-val">${Math.round(wInfo.feels_like)}°</b>${wInfo.humidity ? ` · ${isZh ? "湿度" : "RH"} <b style="color:${rhCol}">${wInfo.humidity}%</b>` : ""}</span>`;
     return {
@@ -1949,7 +2011,7 @@ function renderCanvasCardInner(c, ctx) {
           </div>
           <div class="lx04-wx-ov-right">
             ${renderWeatherIconSVG(wInfo.icon, isHero ? 46 : isTall ? 40 : 34)}
-            <div class="lx04-wx-ov-cond">${escapeHTML(wInfo.condition || "")}</div>
+            <div class="lx04-wx-ov-cond">${escapeHTML(locCond)}</div>
             <div class="lx04-wx-ov-hl mono">${hiLoHTML}</div>
           </div>
         </div>

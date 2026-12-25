@@ -428,7 +428,8 @@ class ClockCardView(
         } else if (!narrow && !short) {
             weatherStack.visibility = VISIBLE
             val topParts = ArrayList<String>(3)
-            if (wx.condition.isNotEmpty()) topParts.add(wx.condition)
+            val condTxt = localizeWeatherCondition(wx.condition, wx.icon)
+            if (condTxt.isNotEmpty()) topParts.add(condTxt)
             if (wx.city.isNotEmpty()) topParts.add(wx.city)
             if (wx.aqi > 0) topParts.add("AQI ${wx.aqi}")
             val topTxt = topParts.joinToString(" · ")
@@ -443,7 +444,8 @@ class ClockCardView(
 
     private fun bindBalancedWeather(wx: dev.ondee.panel.protocol.WeatherInfo) {
         val topParts = ArrayList<String>(2)
-        if (wx.condition.isNotEmpty()) topParts.add(wx.condition)
+        val condTxt = localizeWeatherCondition(wx.condition, wx.icon)
+        if (condTxt.isNotEmpty()) topParts.add(condTxt)
         if (wx.city.isNotEmpty()) topParts.add(wx.city)
         val topTxt = topParts.joinToString(" · ")
         if (weatherTopView.text.toString() != topTxt) weatherTopView.text = topTxt
@@ -451,8 +453,8 @@ class ClockCardView(
         val botTxt = "$feels · ↑${wx.hi.roundToInt()}° ↓${wx.lo.roundToInt()}°"
         if (weatherBotView.text.toString() != botTxt) weatherBotView.text = botTxt
         if (wx.aqi > 0) {
-            val aqiTxt =
-                if (wx.aqiLabel.isNotEmpty()) "AQI ${wx.aqi} ${wx.aqiLabel}" else "AQI ${wx.aqi}"
+            val locAqi = localizeAqiLabel(wx.aqiLabel, compact = true)
+            val aqiTxt = if (locAqi.isNotEmpty()) "AQI ${wx.aqi} $locAqi" else "AQI ${wx.aqi}"
             if (aqiBadgeView.text.toString() != aqiTxt) aqiBadgeView.text = aqiTxt
             aqiBadgeView.visibility = VISIBLE
         } else {

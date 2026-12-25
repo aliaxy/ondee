@@ -12,9 +12,55 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.view.View
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+
+/**
+ * Localizes canonical Open-Meteo English weather condition tokens when system locale is Chinese.
+ */
+internal fun localizeWeatherCondition(raw: String, icon: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    if (Locale.getDefault().language != Locale.CHINESE.language) return trimmed
+    return when (trimmed.lowercase()) {
+        "clear" -> if (icon.equals("moon", ignoreCase = true)) "晴夜" else "晴朗"
+        "partly cloudy" -> "多云"
+        "cloudy",
+        "overcast" -> "阴天"
+        "fog" -> "有雾"
+        "drizzle" -> "细雨"
+        "rain",
+        "light rain",
+        "heavy rain" -> "降雨"
+        "snow",
+        "light snow",
+        "heavy snow" -> "降雪"
+        "storm",
+        "thunderstorm" -> "雷暴"
+        else -> trimmed
+    }
+}
+
+/** Localizes US EPA AQI grade labels into concise Chinese when system locale is Chinese. */
+internal fun localizeAqiLabel(raw: String, compact: Boolean = false): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    if (Locale.getDefault().language != Locale.CHINESE.language) return trimmed
+    return when (trimmed.lowercase()) {
+        "good" -> "优"
+        "moderate",
+        "fair" -> "良"
+        "sensitive",
+        "poor" -> if (compact) "轻度" else "轻度污染"
+        "unhealthy" -> if (compact) "中度" else "中度污染"
+        "very unhealthy",
+        "very poor" -> if (compact) "重度" else "重度污染"
+        "hazardous" -> if (compact) "严重" else "严重污染"
+        else -> trimmed
+    }
+}
 
 /**
  * Returns restrained (14%-22% alpha) primary & secondary sky atmosphere wash colors corresponding
