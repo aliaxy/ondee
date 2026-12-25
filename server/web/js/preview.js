@@ -785,16 +785,152 @@ function computeMoonPhase(date = new Date()) {
   const illum = Math.round(((1 - Math.cos(2 * Math.PI * phase)) / 2) * 100);
   const idx = Math.floor((phase * 8 + 0.5) % 8);
   const phases = [
-    { emoji: "🌑", zh: "新月", en: "New Moon" },
-    { emoji: "🌒", zh: "蛾眉月", en: "Waxing Crescent" },
-    { emoji: "🌓", zh: "上弦月", en: "First Quarter" },
-    { emoji: "🌔", zh: "盈凸月", en: "Waxing Gibbous" },
-    { emoji: "🌕", zh: "满月", en: "Full Moon" },
-    { emoji: "🌖", zh: "亏凸月", en: "Waning Gibbous" },
-    { emoji: "🌗", zh: "下弦月", en: "Last Quarter" },
-    { emoji: "🌘", zh: "残月", en: "Waning Crescent" },
+    { zh: "新月", en: "New Moon" },
+    { zh: "蛾眉月", en: "Waxing Crescent" },
+    { zh: "上弦月", en: "First Quarter" },
+    { zh: "盈凸月", en: "Waxing Gibbous" },
+    { zh: "满月", en: "Full Moon" },
+    { zh: "亏凸月", en: "Waning Gibbous" },
+    { zh: "下弦月", en: "Last Quarter" },
+    { zh: "残月", en: "Waning Crescent" },
   ];
-  return { ...phases[idx], illum };
+  return { ...phases[idx], phase, illum };
+}
+
+function parseWeatherHHMM(raw) {
+  const parts = String(raw || "").split(":");
+  if (parts.length < 2) return null;
+  const h = Number.parseInt(parts[0].trim(), 10);
+  const m = Number.parseInt(parts[1].trim(), 10);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+function computeSolarCycle(sunrise, sunset) {
+  const sr = parseWeatherHHMM(sunrise) ?? 390;
+  const ss = parseWeatherHHMM(sunset) ?? 1080;
+  if (ss <= sr) return { u24: 0.58, nextIsSunrise: false };
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  if (nowMin >= sr && nowMin <= ss) {
+    return { u24: 0.25 + ((nowMin - sr) / (ss - sr)) * 0.5, nextIsSunrise: false };
+  }
+  if (nowMin < sr) {
+    return { u24: (nowMin / Math.max(sr, 1)) * 0.25, nextIsSunrise: true };
+  }
+  return { u24: 0.75 + ((nowMin - ss) / Math.max(1440 - ss, 1)) * 0.25, nextIsSunrise: true };
+}
+
+function renderWeatherMicroSVG(kind, size = 10) {
+  if (kind === "loc_pin") {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 3 3 10.5l7.2 2.7L13 20.5 21 3Z"/></svg>`;
+  }
+  if (kind === "wind") {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9.6 4.6A2 2 0 1 1 11 8H3m9.6 11.4A2 2 0 1 0 14 16H3m14.7-8.4A2.5 2.5 0 1 1 19.5 12H3"/></svg>`;
+  }
+  const up = kind === "sunrise";
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 ${up ? "3v6m-3-3 3-3 3 3" : "9V3m-3 3 3 3 3-3"}"/><path d="M5 18a7 7 0 0 1 14 0"/><path d="M2 18h20"/></svg>`;
+}
+
+function renderMoonDiscSVG(phase = 0.37, size = 24) {
+  const light = getThemeDef(currentPreviewTheme).mode === "light";
+  const lit = light ? "#6366f1" : "#f8e7b5";
+  const dark = light ? "rgba(15, 23, 42, 0.14)" : "rgba(148, 163, 184, 0.2)";
+  const rim = light ? "rgba(79, 70, 229, 0.38)" : "rgba(248, 231, 181, 0.44)";
+  const r = 10;
+  const cx = 12;
+  const cy = 12;
+  const norm = ((phase % 1) + 1) % 1;
+  const waxing = norm <= 0.5;
+  const k = Math.cos(norm * Math.PI * 2);
+  const rx = Math.abs(k) * r;
+  let litPath = "";
+  if (norm < 0.02 || norm > 0.98) {
+    litPath = "";
+  } else if (Math.abs(norm - 0.5) < 0.02) {
+    litPath = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${lit}"/>`;
+  } else if (waxing) {
+    const termSweep = k > 0 ? 0 : 1;
+    litPath = `<path d="M ${cx} ${cy - r} A ${r} ${r} 0 0 1 ${cx} ${cy + r} A ${rx.toFixed(2)} ${r} 0 0 ${termSweep} ${cx} ${cy - r} Z" fill="${lit}"/>`;
+  } else {
+    const termSweep = k > 0 ? 1 : 0;
+    litPath = `<path d="M ${cx} ${cy - r} A ${r} ${r} 0 0 0 ${cx} ${cy + r} A ${rx.toFixed(2)} ${r} 0 0 ${termSweep} ${cx} ${cy - r} Z" fill="${lit}"/>`;
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${dark}" stroke="${rim}" stroke-width="1"/>${litPath}</svg>`;
+}
+
+function buildForecastCurveSVG(temps) {
+  if (!temps || temps.length < 2) return "";
+  const W = 240;
+  const H = 20;
+  const padX = W / (temps.length * 2);
+  const padY = 4;
+  const minT = Math.min(...temps);
+  const maxT = Math.max(...temps);
+  const span = Math.max(maxT - minT, 1);
+  const step = (W - padX * 2) / Math.max(temps.length - 1, 1);
+  const pts = temps.map((val, i) => ({
+    x: padX + i * step,
+    y: H - padY - ((val - minT) / span) * (H - padY * 2),
+  }));
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  for (let i = 1; i < pts.length; i += 1) {
+    const p0 = pts[i - 1];
+    const p1 = pts[i];
+    const mx = ((p0.x + p1.x) / 2).toFixed(1);
+    d += ` C${mx},${p0.y.toFixed(1)} ${mx},${p1.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`;
+  }
+  sparkGradSeq += 1;
+  const gradId = `fcg${sparkGradSeq}`;
+  const light = getThemeDef(currentPreviewTheme).mode === "light";
+  const c1 = light ? "#0284c7" : "#7dd3fc";
+  const c2 = light ? "#d97706" : "#fbbf24";
+  const dots = pts
+    .map((p, i) =>
+      i === 0
+        ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.2" fill="${c1}" fill-opacity="0.26"/><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.3" fill="${c1}"/>`
+        : `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="1.8" fill="${c1}" fill-opacity="0.85"/>`,
+    )
+    .join("");
+  return `<svg class="lx04-wx-fc-curve" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${c1}"/><stop offset="55%" stop-color="${c2}"/><stop offset="100%" stop-color="${c1}"/></linearGradient></defs><path d="${d}" fill="none" stroke="url(#${gradId})" stroke-width="1.8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>${dots}</svg>`;
+}
+
+function buildSinusoidSunSVG(u24 = 0.62) {
+  const W = 220;
+  const H = 44;
+  const horY = 27;
+  const amp = 16;
+  const pts = [];
+  for (let i = 0; i <= 48; i += 1) {
+    const u = i / 48;
+    const x = 6 + u * (W - 12);
+    const y = horY - -Math.cos(u * Math.PI * 2) * amp;
+    pts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  const fullPath = pts.join(" ");
+  const clamped = Math.max(0, Math.min(1, u24));
+  const sx = 6 + clamped * (W - 12);
+  const sy = horY - -Math.cos(clamped * Math.PI * 2) * amp;
+  const isAbove = sy <= horY;
+
+  sparkGradSeq += 1;
+  const idFill = `sunW${sparkGradSeq}`;
+  const idClip = `sunC${sparkGradSeq}`;
+  const light = getThemeDef(currentPreviewTheme).mode === "light";
+  const warm = light ? "#d97706" : "#fbbf24";
+  const nightCol = light ? "rgba(71, 85, 105, 0.42)" : "rgba(148, 163, 184, 0.42)";
+  const horCol = light ? "rgba(15, 23, 42, 0.2)" : "rgba(226, 232, 240, 0.24)";
+  return `<svg class="lx04-sun-svg" viewBox="0 0 ${W} ${H}"><defs><linearGradient id="${idFill}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${warm}" stop-opacity="0.32"/><stop offset="100%" stop-color="${warm}" stop-opacity="0"/></linearGradient><clipPath id="${idClip}"><rect x="0" y="0" width="${W}" height="${horY}"/></clipPath></defs><path d="${fullPath}" fill="none" stroke="${nightCol}" stroke-width="1.8" stroke-linecap="round"/><g clip-path="url(#${idClip})"><path d="${fullPath} L${W - 6},${horY} L6,${horY} Z" fill="url(#${idFill})"/><path d="${fullPath}" fill="none" stroke="${warm}" stroke-width="2.2" stroke-linecap="round"/></g><line x1="2" y1="${horY}" x2="${W - 2}" y2="${horY}" stroke="${horCol}" stroke-width="1" stroke-dasharray="3 3"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7.5" fill="${isAbove ? warm : nightCol}" fill-opacity="0.26"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.8" fill="${isAbove ? warm : "#cbd5e1"}" stroke="#ffffff" stroke-width="1.2"/></svg>`;
+}
+
+function weatherAtmoClass(mode, icon) {
+  if (mode === "sun_moon") return "lx04-wx-atmo-dusk";
+  const k = String(icon || "").toLowerCase();
+  if (k === "sun" || k === "partly_cloudy") return "lx04-wx-atmo-sun";
+  if (k === "rain" || k === "storm") return "lx04-wx-atmo-rain";
+  if (k === "moon") return "lx04-wx-atmo-moon";
+  if (k === "snow") return "lx04-wx-atmo-snow";
+  return "lx04-wx-atmo-cloud";
 }
 
 export function renderSystemIconSVG(iconOrTarget, size = 18) {
@@ -1553,54 +1689,69 @@ function renderCanvasCardInner(c, ctx) {
   if (c.type === "weather") {
     const mode = c.weather_mode || "overview";
     const wInfo = weather;
+    const isZh = getLang() === "zh";
+    const atmoCls = weatherAtmoClass(mode, wInfo?.icon);
+    const fmtHour = (rawTime, isNow) => {
+      if (isNow) return isZh ? "现在" : "Now";
+      const hh = String(rawTime || "").slice(0, 2);
+      return hh ? (isZh ? `${hh}时` : `${hh}h`) : String(rawTime || "");
+    };
+    const aqiColorFor = (aqiVal) =>
+      adaptAccentForTheme(
+        aqiVal <= 50
+          ? "#34d399"
+          : aqiVal <= 100
+            ? "#facc15"
+            : aqiVal <= 150
+              ? "#fb923c"
+              : "#f43f5e",
+        currentPreviewTheme,
+      );
+
     if (isShort) {
       if (mode === "sun_moon") {
         const moon = computeMoonPhase();
         const sr = wInfo?.sunrise || "06:30";
         const ss = wInfo?.sunset || "18:00";
-        const sunAccent = adaptAccentForTheme("#fbbf24", currentPreviewTheme);
         return {
-          extraCls: "compact-row",
+          extraCls: `compact-row ${atmoCls}`,
           html: `
             <div class="lx04-wx-strip mono">
-              <span class="lx04-inline-ico">${renderWeatherIconSVG("sun", 12)}<span>${escapeHTML(sr)}</span></span>
-              <span class="lx04-inline-ico">${renderWeatherIconSVG("moon", 12)}<span>${escapeHTML(ss)}</span></span>
-              <span class="lx04-meta-pill" style="--pill-accent:${sunAccent}">${escapeHTML(moon.illum)}%</span>
+              <span class="lx04-inline-ico">${renderWeatherMicroSVG("sunrise", 11)}<span>${escapeHTML(sr)}</span></span>
+              <span class="lx04-inline-ico">${renderWeatherMicroSVG("sunset", 11)}<span>${escapeHTML(ss)}</span></span>
+              <span class="lx04-inline-ico">${renderMoonDiscSVG(moon.phase, 15)}<b>${escapeHTML(moon.illum)}%</b></span>
             </div>`,
         };
       }
       if (!wInfo) {
         return {
-          extraCls: "compact-row",
+          extraCls: `compact-row ${atmoCls}`,
           html: `<div class="lx04-wx-strip"><span>${escapeHTML(c.title || "WEATHER")}</span><span class="lx04-sub">—</span></div>`,
         };
       }
-      const uSym = wInfo.unit === "f" ? "°F" : "°C";
       if (mode === "aqi") {
         const aqi = wInfo.aqi || 0;
-        const aqiCol = adaptAccentForTheme(
-          aqi <= 50 ? "#34d399" : aqi <= 100 ? "#f5b041" : aqi <= 150 ? "#fb923c" : "#f06565",
-          currentPreviewTheme,
-        );
+        const aqiCol = aqiColorFor(aqi);
+        const pct = Math.max(4, Math.min(96, (aqi / 300) * 100));
         return {
-          extraCls: "compact-row",
+          extraCls: `compact-row ${atmoCls}`,
           html: `
             <div class="lx04-wx-strip mono">
-              <span class="lx04-meta-pill" style="--pill-accent:${aqiCol}">AQI ${aqi > 0 ? aqi : "—"}</span>
+              <span class="lx04-wx-aqi-short-num" style="color:${aqiCol}">AQI ${aqi > 0 ? aqi : "—"}</span>
+              <div class="lx04-aqi-spectrum-wrap compact"><div class="lx04-aqi-spectrum"></div>${aqi > 0 ? `<div class="lx04-aqi-marker" style="left:${pct}%"></div>` : ""}</div>
               <span class="lx04-sub">PM2.5 <b>${wInfo.pm25 != null ? Number(wInfo.pm25).toFixed(1) : "—"}</b></span>
-              ${isWide ? `<span class="lx04-sub">PM10 <b>${wInfo.pm10 != null ? Number(wInfo.pm10).toFixed(1) : "—"}</b></span>` : ""}
             </div>`,
         };
       }
       if (mode === "forecast") {
-        const hours = (wInfo.hourly || []).slice(0, isWide ? 6 : 3);
+        const hours = (wInfo.hourly || []).slice(0, isWide ? 6 : 4);
         const hHtml =
           hours.length > 0
             ? hours
                 .map(
                   (h, idx) => `
-                    <div class="lx04-wx-strip-h ${idx === 0 ? "is-today" : ""}">
-                      <span class="mono">${escapeHTML(String(h.time || "").slice(0, 2))}h</span>
+                    <div class="lx04-wx-strip-h ${idx === 0 ? "is-now" : ""}">
+                      <span class="mono">${escapeHTML(fmtHour(h.time, idx === 0))}</span>
                       ${renderWeatherIconSVG(h.icon, 13)}
                       <b class="mono">${Math.round(h.temp)}°</b>
                     </div>`,
@@ -1608,139 +1759,181 @@ function renderCanvasCardInner(c, ctx) {
                 .join("")
             : `<span class="lx04-sub">—</span>`;
         return {
-          extraCls: "compact-row",
+          extraCls: `compact-row ${atmoCls}`,
           html: `<div class="lx04-wx-strip"><div class="lx04-wx-strip-hours">${hHtml}</div></div>`,
         };
       }
       return {
-        extraCls: "compact-row",
+        extraCls: `compact-row ${atmoCls}`,
         html: `
           <div class="lx04-wx-strip">
             <div class="lx04-wx-strip-left">
               ${renderWeatherIconSVG(wInfo.icon, 20)}
-              <span class="lx04-short-val mono">${Math.round(wInfo.temp)}<span class="lx04-unit">${uSym}</span></span>
+              <span class="lx04-short-val mono">${Math.round(wInfo.temp)}°</span>
             </div>
             <span class="lx04-sub mono">${escapeHTML(wInfo.condition || "")} · ↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}°</span>
           </div>`,
       };
     }
+
     if (mode === "sun_moon") {
       const moon = computeMoonPhase();
       const sr = wInfo?.sunrise || "06:30";
       const ss = wInfo?.sunset || "18:00";
-      const sunAccent = adaptAccentForTheme("#f59e0b", currentPreviewTheme);
-      const sunDotCol = adaptAccentForTheme("#fbbf24", currentPreviewTheme);
-      const sem = getThemeDef(currentPreviewTheme).semantic;
-      sparkGradSeq += 1;
-      const sunGradId = `sunArc${sparkGradSeq}`;
+      const solar = computeSolarCycle(sr, ss);
+      const nextKind = solar.nextIsSunrise ? "sunrise" : "sunset";
+      const nextLbl = solar.nextIsSunrise ? (isZh ? "日出" : "Sunrise") : isZh ? "日落" : "Sunset";
+      const nextTime = solar.nextIsSunrise ? sr : ss;
       return {
-        extraCls: "",
+        extraCls: atmoCls,
         html: `
-          <div class="lx04-head">
-            <span>${escapeHTML(c.title || t("canvas.item.weather_sun_moon"))}</span>
-            <span class="lx04-meta-pill mono" style="--pill-accent:${sunAccent}">${escapeHTML(moon.illum)}%</span>
-          </div>
-          <div class="lx04-sunmoon-arc">
-            <svg viewBox="0 0 140 42" class="lx04-sun-svg">
-              <defs>
-                <linearGradient id="${sunGradId}" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="${sunDotCol}" stop-opacity="0.28"/>
-                  <stop offset="100%" stop-color="${sunDotCol}" stop-opacity="0"/>
-                </linearGradient>
-              </defs>
-              <line x1="8" y1="34" x2="132" y2="34" stroke="${sem.track}" stroke-width="1"/>
-              <path d="M12,34 Q46,4 82,16 L82,34 Z" fill="url(#${sunGradId})"/>
-              <path d="M12,34 Q46,4 82,16" fill="none" stroke="${sunAccent}" stroke-width="2" stroke-linecap="round"/>
-              <path d="M82,16 Q106,23 128,34" fill="none" stroke="${sunAccent}" stroke-opacity="0.45" stroke-width="1.6" stroke-dasharray="3 3" stroke-linecap="round"/>
-              <circle cx="82" cy="16" r="7.5" fill="${sunDotCol}" fill-opacity="0.22"/>
-              <circle cx="82" cy="16" r="4" fill="${sunDotCol}"/>
-            </svg>
-            <div class="lx04-sunmoon-times mono">
-              <span class="lx04-inline-ico">${renderWeatherIconSVG("sun", 11)}<span>${escapeHTML(sr)}</span></span>
-              <span class="lx04-inline-ico">${renderWeatherIconSVG("moon", 11)}<span>${escapeHTML(ss)}</span></span>
+          <div class="lx04-wx-sm-top">
+            <div>
+              <div class="lx04-wx-sm-lbl">${renderWeatherMicroSVG(nextKind, 10)}<span>${nextLbl}</span></div>
+              <div class="lx04-wx-sm-time mono">${escapeHTML(nextTime)}</div>
+            </div>
+            <div class="lx04-wx-sm-moon">
+              <div class="lx04-wx-sm-moon-meta">
+                <span class="lx04-wx-sm-moon-name">${escapeHTML(isZh ? moon.zh : moon.en)}</span>
+                <span class="lx04-wx-sm-moon-pct mono">${isZh ? `照明 ${moon.illum}%` : `Illum ${moon.illum}%`}</span>
+              </div>
+              ${renderMoonDiscSVG(moon.phase, 24)}
             </div>
           </div>
-          <div class="lx04-sunmoon-foot">
-            <span class="lx04-moon-badge lx04-inline-ico">${renderWeatherIconSVG("moon", 12)}<span>${escapeHTML(getLang() === "zh" ? moon.zh : moon.en)}</span></span>
+          <div class="lx04-sunmoon-arc">${buildSinusoidSunSVG(solar.u24)}</div>
+          <div class="lx04-sunmoon-times mono">
+            <span class="lx04-inline-ico">${renderWeatherMicroSVG("sunrise", 10)}<span>${isZh ? "日出" : "Rise"}</span><b>${escapeHTML(sr)}</b></span>
+            <span class="lx04-inline-ico">${renderWeatherMicroSVG("sunset", 10)}<span>${isZh ? "日落" : "Set"}</span><b>${escapeHTML(ss)}</b></span>
           </div>`,
       };
     }
+
     if (!wInfo) {
       return {
-        extraCls: "",
+        extraCls: atmoCls,
         html: `<div class="lx04-head"><span>${escapeHTML(c.title || "WEATHER")}</span></div><div class="lx04-sub" style="margin:auto">—</div>`,
       };
     }
-    const uSym = wInfo.unit === "f" ? "°F" : "°C";
+
     if (mode === "aqi") {
       const aqi = wInfo.aqi || 0;
-      const aqiCol = adaptAccentForTheme(
-        aqi <= 50 ? "#34d399" : aqi <= 100 ? "#f5b041" : aqi <= 150 ? "#fb923c" : "#f06565",
-        currentPreviewTheme,
-      );
-      const pct = Math.min(100, Math.round((aqi / 200) * 100));
+      const aqiCol = aqiColorFor(aqi);
+      const pct = Math.max(4, Math.min(96, (aqi / 300) * 100));
       return {
-        extraCls: "",
+        extraCls: atmoCls,
         html: `
-          <div class="lx04-head">
-            <span>${escapeHTML(c.title || wInfo.city || "AQI")}</span>
-            <span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">${aqi > 0 ? `${aqi} · ${escapeHTML(wInfo.aqi_label || "Good")}` : "N/A"}</span>
+          <div>
+            <div class="lx04-wx-aqi-eyebrow">
+              <span class="lx04-inline-ico">${renderWeatherMicroSVG("wind", 11)}<span>${escapeHTML(c.title || (isZh ? "空气质量" : "Air Quality"))}</span></span>
+              <span>${escapeHTML(wInfo.city || "")}</span>
+            </div>
+            <div class="lx04-wx-aqi-hero">
+              <span class="lx04-wx-aqi-num mono">${aqi > 0 ? aqi : "—"}</span>
+              ${aqi > 0 ? `<span class="lx04-wx-aqi-grade" style="color:${aqiCol}">${escapeHTML(wInfo.aqi_label || "Good")}</span>` : ""}
+            </div>
+            <div class="lx04-aqi-spectrum-wrap">
+              <div class="lx04-aqi-spectrum"></div>
+              ${aqi > 0 ? `<div class="lx04-aqi-marker" style="left:${pct}%"></div>` : ""}
+            </div>
           </div>
-          <div class="lx04-bar" style="margin:5px 0"><div class="lx04-bar-fill" style="width:${pct}%;--bar-color:${aqiCol}"></div></div>
           <div class="lx04-aqi-grid mono">
-            <div class="lx04-aqi-cell"><span>PM2.5</span><b>${wInfo.pm25 != null ? Number(wInfo.pm25).toFixed(1) : "—"}</b></div>
-            <div class="lx04-aqi-cell"><span>PM10</span><b>${wInfo.pm10 != null ? Number(wInfo.pm10).toFixed(1) : "—"}</b></div>
-            <div class="lx04-aqi-cell"><span>RH</span><b>${wInfo.humidity ? `${wInfo.humidity}%` : "—"}</b></div>
-            <div class="lx04-aqi-cell"><span>UV</span><b>${wInfo.uv_index != null ? Number(wInfo.uv_index).toFixed(1) : "—"}</b></div>
+            <div class="lx04-aqi-kv"><span>PM2.5</span><b>${wInfo.pm25 != null ? Number(wInfo.pm25).toFixed(1) : "—"}</b></div>
+            <div class="lx04-aqi-kv"><span>PM10</span><b>${wInfo.pm10 != null ? Number(wInfo.pm10).toFixed(1) : "—"}</b></div>
+            <div class="lx04-aqi-kv"><span>${isZh ? "湿度" : "RH"}</span><b>${wInfo.humidity ? `${wInfo.humidity}%` : "—"}</b></div>
+            <div class="lx04-aqi-kv"><span>${isZh ? "紫外线" : "UV"}</span><b>${wInfo.uv_index != null ? Number(wInfo.uv_index).toFixed(1) : "—"}</b></div>
           </div>`,
       };
     }
+
     if (mode === "forecast") {
-      const hours = (wInfo.hourly || []).slice(0, isHero ? 7 : isWide ? 5 : 3);
-      const hrHTML =
-        hours.length > 0
-          ? hours
-              .map(
-                (h, idx) => `
-                  <div class="lx04-wx-h ${idx === 0 ? "is-today" : ""}">
-                    <span class="mono">${escapeHTML(String(h.time || "").slice(0, 2))}h</span>
-                    ${renderWeatherIconSVG(h.icon, 16)}
-                    <b class="mono">${Math.round(h.temp)}°</b>
-                  </div>`,
-              )
-              .join("")
-          : `<div class="lx04-sub">Forecast pending…</div>`;
-      const fcAccent = adaptAccentForTheme("#38bdf8", currentPreviewTheme);
+      const maxN = isHero ? 8 : isWide ? 6 : 4;
+      const hours = (wInfo.hourly || []).slice(0, maxN);
+      const colsHTML = hours
+        .map(
+          (h, idx) => `
+            <div class="lx04-wx-fc-col ${idx === 0 ? "is-now" : ""}">
+              <span class="lx04-wx-fc-time mono">${escapeHTML(fmtHour(h.time, idx === 0))}</span>
+              <div class="lx04-wx-fc-ico">
+                ${renderWeatherIconSVG(h.icon, 16)}
+                ${h.pop >= 20 ? `<span class="lx04-wx-fc-pop mono">${h.pop}%</span>` : ""}
+              </div>
+            </div>`,
+        )
+        .join("");
+      const tempsHTML = hours
+        .map((h) => `<span class="lx04-wx-fc-temp mono">${Math.round(h.temp)}°</span>`)
+        .join("");
+      const curveSVG = buildForecastCurveSVG(hours.map((h) => Number(h.temp) || 0));
       return {
-        extraCls: "",
+        extraCls: atmoCls,
         html: `
-          <div class="lx04-head">
-            <span>${escapeHTML(c.title || wInfo.city || "FORECAST")}</span>
-            <span class="lx04-meta-pill mono" style="--pill-accent:${fcAccent}">${Math.round(wInfo.temp)}${uSym} · ${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span>
+          <div class="lx04-wx-fc-head">
+            <span class="lx04-wx-fc-head-left">
+              <span class="lx04-wx-loc">${renderWeatherMicroSVG("loc_pin", 9)}<span>${escapeHTML(c.title || wInfo.city || "FORECAST")}</span></span>
+              <span class="lx04-wx-fc-now mono">${Math.round(wInfo.temp)}°</span>
+            </span>
+            <span class="lx04-wx-fc-hl mono">${escapeHTML(wInfo.condition || "")} · ↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}°</span>
           </div>
-          <div class="lx04-wx-hours">${hrHTML}</div>`,
+          ${
+            hours.length > 0
+              ? `<div class="lx04-wx-fc-body">
+                  <div class="lx04-wx-fc-cols" style="--fc-n:${hours.length}">${colsHTML}</div>
+                  <div class="lx04-wx-fc-curve-zone">${curveSVG}</div>
+                  <div class="lx04-wx-fc-temps" style="--fc-n:${hours.length}">${tempsHTML}</div>
+                </div>`
+              : `<div class="lx04-sub" style="margin:auto">Forecast pending…</div>`
+          }`,
       };
     }
-    const aqiCol = adaptAccentForTheme(
-      wInfo.aqi <= 50 ? "#34d399" : "#f5b041",
-      currentPreviewTheme,
-    );
-    const aqiPill =
+
+    const cityLabel = c.title || wInfo.city || "WEATHER";
+    const hiLo = isZh
+      ? `最高 ${Math.round(wInfo.hi)}° · 最低 ${Math.round(wInfo.lo)}°`
+      : `H:${Math.round(wInfo.hi)}° L:${Math.round(wInfo.lo)}°`;
+    const tempStyle = accent
+      ? `color:${escapeHTML(adaptAccentForTheme(accent, currentPreviewTheme))}`
+      : "";
+    if (isNarrow && !isTall && !isHero) {
+      return {
+        extraCls: atmoCls,
+        html: `
+          <div>
+            <div class="lx04-wx-loc">${renderWeatherMicroSVG("loc_pin", 9)}<span>${escapeHTML(cityLabel)}</span></div>
+            <div class="lx04-wx-ov-temp narrow mono" style="${tempStyle}">${Math.round(wInfo.temp)}°</div>
+          </div>
+          <div class="lx04-wx-ov-narrow-bot">
+            <div>
+              <div class="lx04-wx-ov-cond">${escapeHTML(wInfo.condition || "")}</div>
+              <div class="lx04-wx-ov-hl mono">${escapeHTML(hiLo)}</div>
+            </div>
+            ${renderWeatherIconSVG(wInfo.icon, 24)}
+          </div>`,
+      };
+    }
+    const aqiCol = aqiColorFor(wInfo.aqi || 0);
+    const aqiChip =
       wInfo.aqi > 0
-        ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}</span>`
-        : `<span class="lx04-sub">${escapeHTML(wInfo.condition || "")}</span>`;
+        ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}${wInfo.aqi_label ? ` ${escapeHTML(wInfo.aqi_label)}` : ""}</span>`
+        : "";
+    const feelsStr = `${isZh ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}°${wInfo.humidity ? ` · ${isZh ? "湿度" : "RH"} ${wInfo.humidity}%` : ""}`;
     return {
-      extraCls: "",
+      extraCls: atmoCls,
       html: `
-        <div class="lx04-head">
-          <span>${escapeHTML(c.title || wInfo.city || "WEATHER")}</span>
-          ${aqiPill}
+        <div class="lx04-wx-ov-top">
+          <div>
+            <div class="lx04-wx-loc">${renderWeatherMicroSVG("loc_pin", 9)}<span>${escapeHTML(cityLabel)}</span></div>
+            <div class="lx04-wx-ov-temp mono" style="${tempStyle}">${Math.round(wInfo.temp)}°</div>
+          </div>
+          <div class="lx04-wx-ov-right">
+            ${renderWeatherIconSVG(wInfo.icon, isHero ? 44 : isTall ? 38 : 30)}
+            <div class="lx04-wx-ov-cond">${escapeHTML(wInfo.condition || "")}</div>
+            <div class="lx04-wx-ov-hl mono">${escapeHTML(hiLo)}</div>
+          </div>
         </div>
-        <div class="lx04-wx-main ${isNarrow ? "" : "split"}">
-          <span class="lx04-val mono">${Math.round(wInfo.temp)}<span class="lx04-unit">${uSym}</span></span>
-          ${renderWeatherIconSVG(wInfo.icon, isNarrow ? 24 : 34)}
-        </div>
-        <div class="lx04-sub mono">↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}° · ${getLang() === "zh" ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}°${wInfo.humidity ? ` · ${wInfo.humidity}%` : ""}</div>`,
+        <div class="lx04-wx-ov-foot mono">
+          <span>${escapeHTML(feelsStr)}</span>
+          ${aqiChip}
+        </div>`,
     };
   }
 

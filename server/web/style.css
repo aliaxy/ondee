@@ -5624,39 +5624,382 @@ dialog::backdrop {
   box-shadow: inset 0 1px 0 var(--p-spec);
 }
 
-/* Weather Overview Split, Forecast Highlight, AQI Frosted Cells */
-.lx04-screen[data-panel-theme] .lx04-wx-main.split {
-  justify-content: space-between;
-  width: 100%;
+/* Apple Weather Sky Atmosphere Washes + 4-Mode Optical Glass Cards */
+.lx04-screen[data-panel-theme] .lx04-slot.lx04-wx-atmo-sun {
+  background:
+    radial-gradient(
+      85% 95% at 88% 8%,
+      rgba(251, 191, 36, 0.18) 0%,
+      rgba(56, 189, 248, 0.11) 48%,
+      transparent 82%
+    ),
+    var(--p-card);
 }
 
-.lx04-screen[data-panel-theme] .lx04-wx-h {
-  background: var(--p-card-elev);
-  border: 1px solid var(--p-border);
-  border-radius: 9px;
-  color: var(--p-muted);
+.lx04-screen[data-panel-theme] .lx04-slot.lx04-wx-atmo-rain {
+  background:
+    radial-gradient(
+      90% 95% at 82% 10%,
+      rgba(56, 189, 248, 0.2) 0%,
+      rgba(71, 85, 105, 0.14) 55%,
+      transparent 86%
+    ),
+    var(--p-card);
 }
 
-.lx04-screen[data-panel-theme] .lx04-wx-h b,
-.lx04-screen[data-panel-theme] .lx04-wx-strip-h b {
+.lx04-screen[data-panel-theme] .lx04-slot.lx04-wx-atmo-moon {
+  background:
+    radial-gradient(
+      90% 95% at 85% 10%,
+      rgba(129, 140, 248, 0.22) 0%,
+      rgba(56, 189, 248, 0.08) 54%,
+      transparent 85%
+    ),
+    var(--p-card);
+}
+
+.lx04-screen[data-panel-theme] .lx04-slot.lx04-wx-atmo-snow {
+  background:
+    radial-gradient(
+      90% 95% at 85% 10%,
+      rgba(186, 230, 253, 0.22) 0%,
+      rgba(148, 163, 184, 0.1) 55%,
+      transparent 86%
+    ),
+    var(--p-card);
+}
+
+.lx04-screen[data-panel-theme] .lx04-slot.lx04-wx-atmo-dusk {
+  background:
+    radial-gradient(
+      90% 95% at 80% 15%,
+      rgba(245, 158, 11, 0.18) 0%,
+      rgba(99, 102, 241, 0.12) 56%,
+      transparent 86%
+    ),
+    var(--p-card);
+}
+
+.lx04-screen[data-panel-theme] .lx04-slot.lx04-wx-atmo-cloud {
+  background:
+    radial-gradient(
+      90% 95% at 82% 10%,
+      rgba(148, 163, 184, 0.16) 0%,
+      rgba(56, 189, 248, 0.08) 55%,
+      transparent 86%
+    ),
+    var(--p-card);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-loc {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--p-text);
 }
 
-.lx04-screen[data-panel-theme] .lx04-wx-h.is-today,
-.lx04-screen[data-panel-theme] .lx04-wx-strip-h.is-today {
-  border-color: color-mix(in srgb, var(--p-accent) 55%, var(--p-border));
-  background: color-mix(in srgb, var(--p-accent) 14%, var(--p-card-elev));
+.lx04-screen[data-panel-theme] .lx04-wx-ov-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px;
 }
 
-.lx04-screen[data-panel-theme] .lx04-aqi-cell {
-  background: var(--p-card-elev);
-  border: 1px solid var(--p-border);
-  border-radius: 7px;
-  padding: 3px 6px;
+.lx04-screen[data-panel-theme] .lx04-wx-ov-temp {
+  font-size: 38px;
+  font-weight: 300;
+  line-height: 0.96;
+  letter-spacing: -1.2px;
+  color: var(--p-text);
+  margin-top: 3px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-ov-temp.narrow {
+  font-size: 32px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-ov-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-ov-cond {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--p-text);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-ov-hl {
+  font-size: 9.5px;
   color: var(--p-muted);
 }
 
-.lx04-screen[data-panel-theme] .lx04-aqi-cell b {
+.lx04-screen[data-panel-theme] .lx04-wx-ov-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 5px;
+  border-top: 1px solid var(--p-track);
+  font-size: 9.5px;
+  color: var(--p-muted);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-ov-narrow-bot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--p-track);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-head-left {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-now {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--p-text);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-hl {
+  font-size: 9.5px;
+  color: var(--p-muted);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-top: 4px;
+  min-height: 0;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-cols,
+.lx04-screen[data-panel-theme] .lx04-wx-fc-temps {
+  display: grid;
+  grid-template-columns: repeat(var(--fc-n, 6), minmax(0, 1fr));
+  gap: 2px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 1px;
+  border-radius: 7px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-col.is-now,
+.lx04-screen[data-panel-theme] .lx04-wx-strip-h.is-now {
+  background: color-mix(in srgb, var(--p-accent) 14%, transparent);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-time {
+  font-size: 9px;
+  color: var(--p-muted);
+  line-height: 1;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-col.is-now .lx04-wx-fc-time {
+  color: var(--p-text);
+  font-weight: 700;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-ico {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-pop {
+  font-size: 7.5px;
+  font-weight: 700;
+  color: #38bdf8;
+  line-height: 1;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-curve-zone {
+  width: 100%;
+  height: 18px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-curve {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-fc-temp {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--p-text);
+  line-height: 1;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-aqi-eyebrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--p-muted);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-aqi-hero {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 1px 0 3px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-aqi-num {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--p-text);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-aqi-grade {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-aqi-short-num {
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lx04-screen[data-panel-theme] .lx04-aqi-spectrum-wrap {
+  position: relative;
+  height: 10px;
+  display: flex;
+  align-items: center;
+  margin: 2px 0 5px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-aqi-spectrum-wrap.compact {
+  flex: 1;
+  margin: 0 4px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-aqi-spectrum {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #34d399 0%,
+    #facc15 24%,
+    #fb923c 48%,
+    #f43f5e 74%,
+    #a855f7 100%
+  );
+}
+
+.lx04-screen[data-panel-theme] .lx04-aqi-marker {
+  position: absolute;
+  top: 50%;
+  width: 8.5px;
+  height: 8.5px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.8px solid #0b1322;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.3);
+  transform: translate(-50%, -50%);
+}
+
+.lx04-screen[data-panel-theme] .lx04-aqi-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 9.5px;
+  color: var(--p-dim);
+}
+
+.lx04-screen[data-panel-theme] .lx04-aqi-kv b {
+  color: var(--p-text);
+  font-size: 10px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-sm-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-sm-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--p-muted);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-sm-time {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.05;
+  color: var(--p-text);
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-sm-moon {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-sm-moon-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-sm-moon-name {
+  font-size: 9.5px;
+  font-weight: 650;
+  color: var(--p-text);
+  line-height: 1.1;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-sm-moon-pct {
+  font-size: 8.5px;
+  color: var(--p-muted);
+}
+
+.lx04-screen[data-panel-theme] .lx04-sunmoon-times b {
+  color: var(--p-text);
+  font-weight: 650;
+}
+
+.lx04-screen[data-panel-theme] .lx04-wx-strip-h b {
   color: var(--p-text);
 }
 
@@ -5970,6 +6313,17 @@ dialog::backdrop {
   background: var(--p-card-elev);
   border-color: var(--p-border);
   color: var(--p-text);
+}
+
+.lx04-screen[data-panel-theme="aube"] .lx04-wx-fc-pop,
+.lx04-screen[data-panel-theme="bruine"] .lx04-wx-fc-pop {
+  color: #0284c7;
+}
+
+.lx04-screen[data-panel-theme="aube"] .lx04-aqi-marker,
+.lx04-screen[data-panel-theme="bruine"] .lx04-aqi-marker {
+  border-color: rgba(15, 23, 42, 0.72);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
 }
 
 .lx04-screen[data-panel-theme="aube"] .lx04-vol-btn.muted,
