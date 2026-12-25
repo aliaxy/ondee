@@ -119,7 +119,7 @@ class CanvasActionGridCardView(
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
         val pad = OndeeTheme.dp(context, if (compact) 6f else 8f)
         setPadding(pad, pad, pad, pad)
     }
@@ -380,13 +380,18 @@ class CanvasActionTileCardView(
         lastIconKey = iconKey
         when {
             iconKey.startsWith("sys:") -> {
-                val tint = accent ?: OndeeTheme.ACCENT_SKY
-                iconView.setPadding(0, 0, 0, 0)
+                val tint = accent ?: OndeeTheme.ACCENT_MOON
+                val pad = OndeeTheme.dp(context, if (short) 4f else 8f)
+                iconView.setPadding(pad, pad, pad, pad)
+                iconView.background =
+                    OndeeTheme.iconWellDrawable(context, tint, radiusDp = if (short) 8f else 11f)
                 iconView.setImageDrawable(SystemIconDrawable(iconKey.removePrefix("sys:"), tint))
                 iconView.visibility = VISIBLE
                 monogramView.visibility = GONE
             }
             iconKey.isNotEmpty() -> {
+                iconView.background = null
+                iconView.setPadding(0, 0, 0, 0)
                 iconView.setImageDrawable(null)
                 iconView.visibility = GONE
                 monogramView.visibility = VISIBLE
@@ -399,6 +404,7 @@ class CanvasActionTileCardView(
                 }
             }
             else -> {
+                iconView.background = null
                 iconView.setImageDrawable(null)
                 iconView.visibility = GONE
                 monogramView.visibility = VISIBLE

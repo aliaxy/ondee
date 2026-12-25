@@ -12,6 +12,7 @@ import android.text.style.SuperscriptSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -36,13 +37,14 @@ class ClockCardView(
     private val short: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val cardBackground =
-        OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
     private val borderlessBackground =
-        OndeeTheme.roundedCardDrawable(
+        OndeeTheme.glassCardDrawable(
             context,
-            radiusDp = if (compact) 9f else 11f,
-            strokeWidthDp = 0f,
+            radiusDp = if (compact) 13f else 14f,
+            borderless = true,
         )
+    private val balancedMode = !short && !narrow && !hero
     private val timeView: TextView
     private val dateView: TextView
     private val weatherRow: LinearLayout
@@ -52,6 +54,8 @@ class ClockCardView(
     private val weatherStack: LinearLayout
     private val weatherTopView: TextView
     private val weatherBotView: TextView
+    private val aqiBadgeView: TextView
+    private val bottomBarRow: LinearLayout
     private val hostBarView: TextView
     private val subView: TextView
     private val hhFmt = SimpleDateFormat("HH", Locale.getDefault())
@@ -70,8 +74,8 @@ class ClockCardView(
         orientation = if (short) HORIZONTAL else VERTICAL
         gravity = Gravity.CENTER_VERTICAL
         background = cardBackground
-        val padH = OndeeTheme.dp(context, if (short) 9f else if (compact) 11f else 14f)
-        val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 8f else 10f)
+        val padH = OndeeTheme.dp(context, if (short) 10f else if (compact) 12f else 15f)
+        val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 9f else 11f)
         setPadding(padH, padV, padH, padV)
 
         timeView =
@@ -81,39 +85,48 @@ class ClockCardView(
                     TypedValue.COMPLEX_UNIT_SP,
                     when {
                         short && narrow -> 20f
-                        short -> 28f
-                        hero && compact -> 60f
-                        hero -> 74f
-                        narrow -> 25f
+                        short -> 25f
+                        hero && compact -> 58f
+                        hero -> 72f
+                        narrow -> 26f
                         tall && compact -> 48f
                         tall -> 56f
-                        compact -> 38f
-                        else -> 46f
+                        compact -> 42f
+                        else -> 48f
                     },
                 )
-                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
                 includeFontPadding = false
                 maxLines = 1
             }
         dateView =
             TextView(context).apply {
-                setTextColor(OndeeTheme.TEXT_PRIMARY)
-                alpha = 0.85f
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (narrow) 10.5f else if (compact) 13f else 14.5f,
+                    if (narrow) 10.5f else if (compact) 12f else 13.5f,
                 )
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
         weatherRow =
             LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = if (balancedMode) VERTICAL else HORIZONTAL
+                gravity = if (balancedMode) Gravity.END or Gravity.TOP else Gravity.CENTER_VERTICAL
                 visibility = GONE
             }
-        val iconPx = OndeeTheme.dp(context, if (tall) 28f else if (narrow) 16f else 22f)
+        val iconPx =
+            OndeeTheme.dp(
+                context,
+                when {
+                    tall && !balancedMode -> 28f
+                    balancedMode -> 26f
+                    narrow -> 16f
+                    else -> 22f
+                },
+            )
         weatherIconView =
             ImageView(context).apply {
                 setImageDrawable(weatherIconDrawable)
@@ -123,7 +136,12 @@ class ClockCardView(
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (tall) 24f else if (narrow) 14f else 20f,
+                    when {
+                        balancedMode -> 28f
+                        tall -> 24f
+                        narrow -> 14f
+                        else -> 20f
+                    },
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
@@ -137,43 +155,104 @@ class ClockCardView(
             }
         weatherTopView =
             TextView(context).apply {
-                setTextColor(OndeeTheme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 12f else 10.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (balancedMode) 12f else if (tall) 12f else 11f,
+                )
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = if (balancedMode) Gravity.END else Gravity.START
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
         weatherBotView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 11f else 9.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tall) 11.5f else 11f)
                 fontFeatureSettings = "tnum"
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
-        weatherStack.addView(weatherTopView)
-        weatherStack.addView(weatherBotView)
-
-        weatherRow.addView(weatherIconView, LayoutParams(iconPx, iconPx))
-        weatherRow.addView(
-            weatherTextView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = OndeeTheme.dp(context, if (narrow) 4f else 6f)
-            },
-        )
-        weatherRow.addView(
-            weatherStack,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = OndeeTheme.dp(context, 8f)
-            },
-        )
+        aqiBadgeView =
+            TextView(context).apply {
+                setTextColor(OndeeTheme.BADGE_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                background = OndeeTheme.pillBadgeDrawable(context)
+                val bh = OndeeTheme.dp(context, 7f)
+                val bv = OndeeTheme.dp(context, 2f)
+                setPadding(bh, bv, bh, bv)
+                maxLines = 1
+                visibility = GONE
+            }
+        bottomBarRow =
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                visibility = GONE
+            }
+        if (balancedMode) {
+            val tempRow =
+                LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                }
+            tempRow.addView(weatherIconView, LayoutParams(iconPx, iconPx))
+            tempRow.addView(
+                weatherTextView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 5f)
+                },
+            )
+            weatherRow.addView(
+                tempRow,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            weatherRow.addView(
+                weatherTopView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = OndeeTheme.dp(context, 3f)
+                },
+            )
+            bottomBarRow.addView(weatherBotView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            bottomBarRow.addView(
+                aqiBadgeView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 6f)
+                },
+            )
+        } else {
+            weatherStack.addView(weatherTopView)
+            weatherStack.addView(weatherBotView)
+            weatherRow.addView(weatherIconView, LayoutParams(iconPx, iconPx))
+            weatherRow.addView(
+                weatherTextView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, if (narrow) 4f else 6f)
+                },
+            )
+            weatherRow.addView(
+                weatherStack,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 8f)
+                },
+            )
+        }
         hostBarView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 9.5f else 10.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 11f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                if (hero) {
+                    background = OndeeTheme.glassPillDrawable(context, 999f)
+                    val ph = OndeeTheme.dp(context, 11f)
+                    val pv = OndeeTheme.dp(context, 3.5f)
+                    setPadding(ph, pv, ph, pv)
+                }
                 visibility = GONE
             }
         subView =
@@ -196,7 +275,7 @@ class ClockCardView(
             dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             weatherRow.gravity = Gravity.END or Gravity.CENTER_VERTICAL
             weatherStack.visibility = GONE
-            weatherTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            weatherTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             rightCol.addView(
                 dateView,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
@@ -211,6 +290,48 @@ class ClockCardView(
                 rightCol,
                 LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                     leftMargin = OndeeTheme.dp(context, 6f)
+                },
+            )
+        } else if (balancedMode) {
+            val topSplit =
+                LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.TOP
+                }
+            val leftCol = LinearLayout(context).apply { orientation = VERTICAL }
+            leftCol.addView(
+                timeView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            )
+            leftCol.addView(
+                dateView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = OndeeTheme.dp(context, 5f)
+                },
+            )
+            topSplit.addView(leftCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            topSplit.addView(
+                weatherRow,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 8f)
+                },
+            )
+            addView(topSplit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(View(context), LayoutParams(1, 0, 1f))
+            addView(
+                bottomBarRow,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+            )
+            addView(
+                hostBarView,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = OndeeTheme.dp(context, 4f)
+                },
+            )
+            addView(
+                subView,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = OndeeTheme.dp(context, 2f)
                 },
             )
         } else {
@@ -229,9 +350,14 @@ class ClockCardView(
             )
             addView(
                 hostBarView,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = OndeeTheme.dp(context, 5f)
-                },
+                LayoutParams(
+                        if (hero) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT,
+                        LayoutParams.WRAP_CONTENT,
+                    )
+                    .apply {
+                        if (hero) gravity = Gravity.CENTER_HORIZONTAL
+                        topMargin = OndeeTheme.dp(context, if (hero) 10f else 5f)
+                    },
             )
             addView(
                 subView,
@@ -251,7 +377,7 @@ class ClockCardView(
             val hGrav = if (wantCenter) Gravity.CENTER_HORIZONTAL else Gravity.START
             gravity = if (wantCenter) Gravity.CENTER else Gravity.CENTER_VERTICAL
             timeView.gravity = hGrav
-            if (!short) {
+            if (!short && !balancedMode) {
                 dateView.gravity = hGrav
                 weatherRow.gravity =
                     if (wantCenter) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
@@ -260,36 +386,14 @@ class ClockCardView(
             subView.gravity = hGrav
         }
         if (narrow && !short) {
-            timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wantsSeconds) 21f else 25f)
+            timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wantsSeconds) 21f else 26f)
         }
         background = if (widget.borderless) borderlessBackground else cardBackground
 
         val customColor = OndeeTheme.parseColorOrNull(widget.color)
         timeView.setTextColor(customColor ?: OndeeTheme.TEXT_PRIMARY)
 
-        val wx = widget.weather
-        if (wx != null) {
-            weatherRow.visibility = VISIBLE
-            weatherIconDrawable.setIcon(wx.icon)
-            val tempStr = "${wx.temp.roundToInt()}°"
-            if (weatherTextView.text.toString() != tempStr) weatherTextView.text = tempStr
-            if (!narrow && !short) {
-                weatherStack.visibility = VISIBLE
-                val topParts = ArrayList<String>(3)
-                if (wx.condition.isNotEmpty()) topParts.add(wx.condition)
-                if (wx.city.isNotEmpty()) topParts.add(wx.city)
-                if (wx.aqi > 0) topParts.add("AQI ${wx.aqi}")
-                val topTxt = topParts.joinToString(" · ")
-                if (weatherTopView.text.toString() != topTxt) weatherTopView.text = topTxt
-                val feels = context.getString(R.string.weather_feels, wx.feelsLike.roundToInt())
-                val botTxt = "↑${wx.hi.roundToInt()}° ↓${wx.lo.roundToInt()}° · $feels"
-                if (weatherBotView.text.toString() != botTxt) weatherBotView.text = botTxt
-            } else {
-                weatherStack.visibility = GONE
-            }
-        } else {
-            weatherRow.visibility = GONE
-        }
+        bindWeather(widget.weather)
 
         if (widget.showHostBar && widget.kvItems.isNotEmpty()) {
             val barTxt = widget.kvItems.joinToString("  ·  ") { "${it.key} ${it.value}" }
@@ -305,14 +409,63 @@ class ClockCardView(
         } else {
             subView.visibility = GONE
         }
+        lastTimeKey = ""
         tickClock(Date())
+    }
+
+    private fun bindWeather(wx: dev.ondee.panel.protocol.WeatherInfo?) {
+        if (wx == null) {
+            weatherRow.visibility = GONE
+            bottomBarRow.visibility = GONE
+            return
+        }
+        weatherRow.visibility = VISIBLE
+        weatherIconDrawable.setIcon(wx.icon)
+        val tempStr = "${wx.temp.roundToInt()}°"
+        if (weatherTextView.text.toString() != tempStr) weatherTextView.text = tempStr
+        if (balancedMode) {
+            bindBalancedWeather(wx)
+        } else if (!narrow && !short) {
+            weatherStack.visibility = VISIBLE
+            val topParts = ArrayList<String>(3)
+            if (wx.condition.isNotEmpty()) topParts.add(wx.condition)
+            if (wx.city.isNotEmpty()) topParts.add(wx.city)
+            if (wx.aqi > 0) topParts.add("AQI ${wx.aqi}")
+            val topTxt = topParts.joinToString(" · ")
+            if (weatherTopView.text.toString() != topTxt) weatherTopView.text = topTxt
+            val feels = context.getString(R.string.weather_feels, wx.feelsLike.roundToInt())
+            val botTxt = "↑${wx.hi.roundToInt()}° ↓${wx.lo.roundToInt()}° · $feels"
+            if (weatherBotView.text.toString() != botTxt) weatherBotView.text = botTxt
+        } else {
+            weatherStack.visibility = GONE
+        }
+    }
+
+    private fun bindBalancedWeather(wx: dev.ondee.panel.protocol.WeatherInfo) {
+        val topParts = ArrayList<String>(2)
+        if (wx.condition.isNotEmpty()) topParts.add(wx.condition)
+        if (wx.city.isNotEmpty()) topParts.add(wx.city)
+        val topTxt = topParts.joinToString(" · ")
+        if (weatherTopView.text.toString() != topTxt) weatherTopView.text = topTxt
+        val feels = context.getString(R.string.weather_feels, wx.feelsLike.roundToInt())
+        val botTxt = "$feels · ↑${wx.hi.roundToInt()}° ↓${wx.lo.roundToInt()}°"
+        if (weatherBotView.text.toString() != botTxt) weatherBotView.text = botTxt
+        if (wx.aqi > 0) {
+            val aqiTxt =
+                if (wx.aqiLabel.isNotEmpty()) "AQI ${wx.aqi} ${wx.aqiLabel}" else "AQI ${wx.aqi}"
+            if (aqiBadgeView.text.toString() != aqiTxt) aqiBadgeView.text = aqiTxt
+            aqiBadgeView.visibility = VISIBLE
+        } else {
+            aqiBadgeView.visibility = GONE
+        }
+        bottomBarRow.visibility = VISIBLE
     }
 
     fun tickClock(now: Date) {
         val hh = hhFmt.format(now)
         val mm = mmFmt.format(now)
         val ss = if (wantsSeconds) ssFmt.format(now) else ""
-        val key = "$hh:$mm:$ss:$heroTypography"
+        val key = "$hh:$mm:$ss:$heroTypography:${timeView.currentTextColor}"
         if (lastTimeKey != key) {
             lastTimeKey = key
             timeView.text = buildFormattedTime(hh, mm, ss, heroTypography)
@@ -335,7 +488,7 @@ class ClockCardView(
         val colonStart = sb.length
         sb.append(":")
         sb.setSpan(
-            ForegroundColorSpan(COLON_DIM),
+            ForegroundColorSpan(OndeeTheme.withAlpha(timeView.currentTextColor, 0x7A)),
             colonStart,
             colonStart + 1,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -347,23 +500,19 @@ class ClockCardView(
             sb.append(ss)
             sb.setSpan(SuperscriptSpan(), secStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             sb.setSpan(
-                RelativeSizeSpan(0.42f),
+                RelativeSizeSpan(0.38f),
                 secStart,
                 sb.length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
             sb.setSpan(
-                ForegroundColorSpan(OndeeTheme.TEXT_SECONDARY),
+                ForegroundColorSpan(OndeeTheme.ACCENT_MOON),
                 secStart,
                 sb.length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
         }
         return sb
-    }
-
-    companion object {
-        private const val COLON_DIM = 0x77EDF2F9
     }
 }
 
@@ -512,6 +661,7 @@ class StatsQuadCardView(
     private val hero: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
     private val titleView: TextView
+    private val cellDots = ArrayList<View>(4)
     private val cellLabels = ArrayList<TextView>(4)
     private val cellValues = ArrayList<TextView>(4)
     private val cellSubs = ArrayList<TextView>(4)
@@ -520,7 +670,7 @@ class StatsQuadCardView(
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
         val pad =
             OndeeTheme.dp(context, if (short) 5f else if (narrow) 6f else if (compact) 7f else 9f)
         setPadding(pad, pad, pad, pad)
@@ -535,40 +685,36 @@ class StatsQuadCardView(
             }
         addView(titleView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        val gap = OndeeTheme.dp(context, if (short || narrow) 4f else if (compact) 5f else 6f)
+        val gap = OndeeTheme.dp(context, if (short || narrow) 4f else if (compact) 5.5f else 6.5f)
         val rowCount = if (short) 1 else 2
         val colCount = if (short) 4 else 2
         val stackCell = narrow || short
+        val dotSize = OndeeTheme.dp(context, if (stackCell) 4.5f else 5.5f)
         for (rowIdx in 0 until rowCount) {
-            val row =
-                LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                }
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
             for (colIdx in 0 until colCount) {
                 val cell =
                     LinearLayout(context).apply {
                         orientation = VERTICAL
                         gravity = Gravity.CENTER_VERTICAL
                         background =
-                            OndeeTheme.roundedCardDrawable(
-                                context = context,
-                                fillColor = OndeeTheme.SURFACE_ELEVATED,
-                                strokeColor = OndeeTheme.BORDER,
-                                radiusDp = if (short) 8f else 11f,
-                                strokeWidthDp = 0.8f,
-                            )
+                            OndeeTheme.subTileDrawable(context, radiusDp = if (short) 8f else 10f)
                         val cpH =
                             OndeeTheme.dp(
                                 context,
-                                if (short || narrow) 5f else if (compact) 8f else 10f,
+                                if (short || narrow) 5.5f else if (compact) 8.5f else 10f,
                             )
-                        val cpV = OndeeTheme.dp(context, if (short || narrow) 3f else 5f)
+                        val cpV = OndeeTheme.dp(context, if (short || narrow) 3.5f else 6f)
                         setPadding(cpH, cpV, cpH, cpV)
                     }
                 val topRow =
                     LinearLayout(context).apply {
                         orientation = if (stackCell) VERTICAL else HORIZONTAL
                         gravity = if (stackCell) Gravity.START else Gravity.CENTER_VERTICAL
+                    }
+                val dot =
+                    View(context).apply {
+                        background = OndeeTheme.circleDrawable(OndeeTheme.ACCENT_MOON)
                     }
                 val lbl =
                     TextView(context).apply {
@@ -577,35 +723,15 @@ class StatsQuadCardView(
                             TypedValue.COMPLEX_UNIT_SP,
                             when {
                                 stackCell -> 8.5f
-                                hero -> 13f
-                                tall -> 12f
-                                compact -> 10.5f
-                                else -> 11.5f
+                                hero -> 12.5f
+                                tall -> 11.5f
+                                compact -> 9.5f
+                                else -> 11f
                             },
                         )
                         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                         includeFontPadding = false
                         maxLines = 1
-                    }
-                val value =
-                    TextView(context).apply {
-                        setTextColor(OndeeTheme.TEXT_PRIMARY)
-                        setTextSize(
-                            TypedValue.COMPLEX_UNIT_SP,
-                            when {
-                                stackCell -> 12f
-                                hero -> 24f
-                                tall -> 19f
-                                compact -> 14f
-                                else -> 16f
-                            },
-                        )
-                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                        fontFeatureSettings = "tnum"
-                        includeFontPadding = false
-                        gravity = if (stackCell) Gravity.START else Gravity.END
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
                     }
                 val sub =
                     TextView(context).apply {
@@ -617,10 +743,43 @@ class StatsQuadCardView(
                         ellipsize = TextUtils.TruncateAt.END
                         visibility = GONE
                     }
+                val value =
+                    TextView(context).apply {
+                        setTextColor(OndeeTheme.TEXT_PRIMARY)
+                        setTextSize(
+                            TypedValue.COMPLEX_UNIT_SP,
+                            when {
+                                stackCell -> 12.5f
+                                hero -> 24f
+                                tall -> 19f
+                                compact -> 15.5f
+                                else -> 17f
+                            },
+                        )
+                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                        fontFeatureSettings = "tnum"
+                        includeFontPadding = false
+                        gravity = if (stackCell) Gravity.START else Gravity.END
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
                 val bar = MetricProgressBar(context)
 
                 if (stackCell) {
-                    topRow.addView(lbl)
+                    val lblLine =
+                        LinearLayout(context).apply {
+                            orientation = HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(dot, LayoutParams(dotSize, dotSize))
+                            addView(
+                                lbl,
+                                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+                                    .apply {
+                                        leftMargin = OndeeTheme.dp(context, 3.5f)
+                                    },
+                            )
+                        }
+                    topRow.addView(lblLine)
                     topRow.addView(
                         value,
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -628,7 +787,19 @@ class StatsQuadCardView(
                         },
                     )
                 } else {
-                    topRow.addView(lbl)
+                    topRow.addView(dot, LayoutParams(dotSize, dotSize))
+                    topRow.addView(
+                        lbl,
+                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                            leftMargin = OndeeTheme.dp(context, 4f)
+                        },
+                    )
+                    topRow.addView(
+                        sub,
+                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                            leftMargin = OndeeTheme.dp(context, 4f)
+                        },
+                    )
                     topRow.addView(value, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
                 }
                 cell.addView(
@@ -636,16 +807,14 @@ class StatsQuadCardView(
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
                 )
                 cell.addView(
-                    sub,
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                        topMargin = OndeeTheme.dp(context, 1.5f)
-                    },
-                )
-                cell.addView(
                     bar,
-                    LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(context, 2.5f)).apply {
-                        topMargin = OndeeTheme.dp(context, 3.5f)
-                    },
+                    LayoutParams(
+                            LayoutParams.MATCH_PARENT,
+                            OndeeTheme.dp(context, if (stackCell) 3.5f else 5f),
+                        )
+                        .apply {
+                            topMargin = OndeeTheme.dp(context, if (stackCell) 3.5f else 6f)
+                        },
                 )
                 row.addView(
                     cell,
@@ -654,6 +823,7 @@ class StatsQuadCardView(
                     },
                 )
                 cells.add(cell)
+                cellDots.add(dot)
                 cellLabels.add(lbl)
                 cellValues.add(value)
                 cellSubs.add(sub)
@@ -687,6 +857,7 @@ class StatsQuadCardView(
                 if (showSub && cellSubs[i].text.toString() != tile.sub) cellSubs[i].text = tile.sub
                 val semantic = OndeeTheme.parseColorOrNull(tile.color)
                 val accent = semantic ?: OndeeTheme.levelColor(tile.level)
+                cellDots[i].background = OndeeTheme.circleDrawable(accent)
                 cellLabels[i].setTextColor(semantic ?: OndeeTheme.TEXT_SECONDARY)
                 val valCol =
                     if (tile.level == dev.ondee.panel.protocol.MetricLevel.OK) {
@@ -696,13 +867,8 @@ class StatsQuadCardView(
                     }
                 cellValues[i].setTextColor(valCol)
                 val prog = tile.progress
-                if (prog != null) {
-                    cellBars[i].visibility = VISIBLE
-                    cellBars[i].setProgress(prog.coerceAtLeast(0.05f), accent)
-                } else {
-                    cellBars[i].visibility = VISIBLE
-                    cellBars[i].setProgress(0.32f, accent)
-                }
+                cellBars[i].visibility = VISIBLE
+                cellBars[i].setProgress((prog ?: 0.32f).coerceAtLeast(0.05f), accent)
             } else {
                 cells[i].visibility = INVISIBLE
             }
@@ -731,7 +897,7 @@ class HostCardView(
     init {
         orientation = if (short) HORIZONTAL else VERTICAL
         if (short) gravity = Gravity.CENTER_VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
         val padH =
             OndeeTheme.dp(
                 context,
@@ -793,11 +959,6 @@ class HostCardView(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
-        val titleRow =
-            LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
         nameView =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
@@ -858,38 +1019,30 @@ class HostCardView(
                 },
             )
         } else {
-            head.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            head.addView(nameView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             head.addView(
                 osView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 5f)
+                },
+            )
+            head.addView(
+                batPillView,
                 LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                     leftMargin = OndeeTheme.dp(context, 4f)
                 },
             )
             addView(head, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            titleRow.addView(nameView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            titleRow.addView(
-                batPillView,
-                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    leftMargin = OndeeTheme.dp(context, 6f)
-                },
-            )
-            addView(
-                titleRow,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = OndeeTheme.dp(context, 3f)
-                },
-            )
-
             kvContainer =
                 LinearLayout(context).apply {
-                    orientation = VERTICAL
+                    orientation = if (hero || tall) HORIZONTAL else VERTICAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
             addView(
                 kvContainer,
                 LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                    topMargin = OndeeTheme.dp(context, 4f)
+                    topMargin = OndeeTheme.dp(context, if (hero) 8f else 5f)
                 },
             )
         }
@@ -953,9 +1106,24 @@ class HostCardView(
 
     private fun renderKvGrid(visible: List<dev.ondee.panel.protocol.KVItem>) {
         val cols = if (narrow || visible.size <= 4) 1 else 2
-        val rowCount = (visible.size + cols - 1) / cols
         val tight = narrow || (!hero && cols == 2)
-        val colGap = OndeeTheme.dp(context, if (hero) 18f else if (tall) 12f else 8f)
+        if ((hero || tall) && cols == 2) {
+            val mid = (visible.size + 1) / 2
+            val leftItems = visible.subList(0, mid)
+            val rightItems = visible.subList(mid, visible.size)
+            val trayGap = OndeeTheme.dp(context, if (hero) 10f else 7f)
+            kvContainer.addView(
+                buildKvTray(leftItems, tight = tight),
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f),
+            )
+            kvContainer.addView(
+                buildKvTray(rightItems, tight = tight),
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = trayGap },
+            )
+            return
+        }
+        val rowCount = (visible.size + cols - 1) / cols
+        val colGap = OndeeTheme.dp(context, if (tall) 12f else 10f)
         for (r in 0 until rowCount) {
             val row =
                 LinearLayout(context).apply {
@@ -972,7 +1140,40 @@ class HostCardView(
                 )
             }
             kvContainer.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            if (r < rowCount - 1) {
+                kvContainer.addView(
+                    View(context).apply { setBackgroundColor(OndeeTheme.TRACK) },
+                    LayoutParams(LayoutParams.MATCH_PARENT, 1),
+                )
+            }
         }
+    }
+
+    private fun buildKvTray(
+        items: List<dev.ondee.panel.protocol.KVItem>,
+        tight: Boolean,
+    ): LinearLayout {
+        val tray =
+            LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = OndeeTheme.subTileDrawable(context, radiusDp = 10f)
+                val ph = OndeeTheme.dp(context, if (hero) 10f else 8f)
+                val pv = OndeeTheme.dp(context, if (hero) 6f else 4f)
+                setPadding(ph, pv, ph, pv)
+            }
+        for ((idx, item) in items.withIndex()) {
+            tray.addView(
+                buildKvCell(item, tight = tight),
+                LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f),
+            )
+            if (idx < items.lastIndex) {
+                tray.addView(
+                    View(context).apply { setBackgroundColor(OndeeTheme.TRACK) },
+                    LayoutParams(LayoutParams.MATCH_PARENT, 1),
+                )
+            }
+        }
+        return tray
     }
 
     private fun buildKvCell(item: dev.ondee.panel.protocol.KVItem?, tight: Boolean): LinearLayout {
@@ -985,38 +1186,45 @@ class HostCardView(
         val kColor = OndeeTheme.parseColorOrDefault(item.color, OndeeTheme.ACCENT_SKY)
         val keySp =
             when {
-                hero -> 12f
-                tall -> 10.5f
+                hero -> 11f
+                tall -> 10f
                 narrow -> 8.5f
-                else -> 9.5f
+                else -> 9f
             }
         val valSp =
             when {
-                hero -> 13.5f
-                tall -> 12f
+                hero -> 12f
+                tall -> 11f
                 narrow -> 9.5f
-                else -> 10.5f
+                else -> 10f
             }
+        val dotSz = OndeeTheme.dp(context, if (hero) 5f else 4.5f)
+        val dot = View(context).apply { background = OndeeTheme.circleDrawable(kColor) }
         val kView =
             TextView(context).apply {
                 text = item.key
                 setTextColor(kColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, keySp)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                minWidth = OndeeTheme.dp(context, if (hero) 40f else if (tall) 35f else 30f)
                 maxLines = 1
             }
         val vView =
             TextView(context).apply {
                 text = compactHostText(item.value, tight = tight)
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
-                alpha = 0.9f
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, valSp)
                 fontFeatureSettings = "tnum"
-                maxLines = if (tall || hero) 2 else 1
+                gravity = Gravity.END
+                maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
-        cell.addView(kView)
+        cell.addView(dot, LayoutParams(dotSz, dotSz))
+        cell.addView(
+            kView,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = OndeeTheme.dp(context, 4f)
+            },
+        )
         cell.addView(
             vView,
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -1064,15 +1272,14 @@ class VolumeCardView(
     private val plusBtn: TextView
     private val muteIcon: ImageView
     private val muteBtn: FrameLayout
-    private var muteNormalBg: Drawable =
-        OndeeTheme.glassTileDrawable(context, accentColor = null, pressed = false, radiusDp = 8f)
+    private var muteNormalBg: Drawable = OndeeTheme.glassPillDrawable(context, radiusDp = 999f)
     private var accentColor: Int = OndeeTheme.ACCENT_SKY
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (compact) 10f else 12f)
-        val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 7f else 9f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
+        val padH = OndeeTheme.dp(context, if (compact) 11f else 13f)
+        val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 9f else 11f)
         setPadding(padH, padV, padH, padV)
 
         labelView =
@@ -1089,11 +1296,11 @@ class VolumeCardView(
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
                     when {
-                        short -> 11.5f
-                        hero -> 42f
-                        tall -> 32f
-                        compact -> 21f
-                        else -> 25f
+                        short -> 12f
+                        hero -> 44f
+                        tall -> 34f
+                        compact -> 26f
+                        else -> 30f
                     },
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -1179,19 +1386,12 @@ class VolumeCardView(
         symbol: String,
         onClick: () -> Unit,
     ): TextView {
-        val normalBg =
-            OndeeTheme.glassTileDrawable(
-                context,
-                accentColor = null,
-                pressed = false,
-                radiusDp = 8f,
-            )
+        val normalBg = OndeeTheme.glassPillDrawable(context, radiusDp = 999f)
         val pressedBg =
-            OndeeTheme.glassTileDrawable(
+            OndeeTheme.glassPillDrawable(
                 context,
-                accentColor = OndeeTheme.ACCENT_SKY,
-                pressed = true,
-                radiusDp = 8f,
+                radiusDp = 999f,
+                accentColor = OndeeTheme.ACCENT_MOON,
             )
         return TextView(context).apply {
             text = symbol
@@ -1230,11 +1430,10 @@ class VolumeCardView(
     ): FrameLayout {
         val iconPx = OndeeTheme.dp(context, if (compact) 16f else 20f)
         val pressedBg =
-            OndeeTheme.glassTileDrawable(
+            OndeeTheme.glassPillDrawable(
                 context,
+                radiusDp = 999f,
                 accentColor = OndeeTheme.LEVEL_WARN,
-                pressed = true,
-                radiusDp = 8f,
             )
         return FrameLayout(context).apply {
             background = muteNormalBg
@@ -1301,11 +1500,10 @@ class VolumeCardView(
             )
         )
         muteNormalBg =
-            OndeeTheme.glassTileDrawable(
+            OndeeTheme.glassPillDrawable(
                 context = context,
+                radiusDp = 999f,
                 accentColor = if (muted) OndeeTheme.LEVEL_WARN else null,
-                pressed = false,
-                radiusDp = 8f,
             )
         muteBtn.background = muteNormalBg
     }

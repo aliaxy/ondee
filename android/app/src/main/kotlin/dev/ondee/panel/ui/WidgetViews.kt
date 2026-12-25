@@ -1238,11 +1238,12 @@ class ActionTileView(
                 visibility = GONE
             }
         if (action.icon.startsWith("sys:")) {
-            val iconPad = OndeeTheme.dp(context, if (ultraCompact) 2f else if (dense) 4f else 6f)
+            val tint = accentColor ?: OndeeTheme.ACCENT_MOON
+            val iconPad = OndeeTheme.dp(context, if (ultraCompact) 3f else if (dense) 5f else 8f)
             iconImage.setPadding(iconPad, iconPad, iconPad, iconPad)
-            iconImage.setImageDrawable(
-                SystemIconDrawable(action.icon, accentColor ?: OndeeTheme.ACCENT_MOON)
-            )
+            iconImage.background =
+                OndeeTheme.iconWellDrawable(context, tint, radiusDp = if (dense) 8f else 10f)
+            iconImage.setImageDrawable(SystemIconDrawable(action.icon, tint))
             iconImage.visibility = VISIBLE
             monogramView.visibility = GONE
         }

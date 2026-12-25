@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -55,7 +54,11 @@ class CanvasMediaCardView(
     private val durationView: TextView
     private val timeRow: LinearLayout
     private val lyricsView: MediaLyricsView
-    private val playDrawable = MediaIconDrawable("play", 0xFF0B0E14.toInt())
+    private val playDrawable =
+        MediaIconDrawable(
+            "play",
+            if (OndeeTheme.isLight) 0xFFFFFFFF.toInt() else 0xFF0B0E14.toInt(),
+        )
     private var accentColor = OndeeTheme.ACCENT_SKY
     private var ambientTint: Int? = null
     private var isBorderless: Boolean = false
@@ -149,8 +152,9 @@ class CanvasMediaCardView(
         lyricsView =
             MediaLyricsView(
                     context = context,
-                    lineSlots = if (wide && tall) 5 else 3,
+                    lineSlots = if (wide) 5 else 3,
                     compact = compact,
+                    trayStyle = wide,
                 )
                 .apply { visibility = GONE }
 
@@ -307,8 +311,8 @@ class CanvasMediaCardView(
 
     private fun makeTimeText(context: Context, grav: Int): TextView =
         TextView(context).apply {
-            setTextColor(OndeeTheme.TEXT_DIM)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
             fontFeatureSettings = "tnum"
             gravity = grav
             maxLines = 1
@@ -370,29 +374,15 @@ class CanvasMediaCardView(
     ): FrameLayout {
         val normalBg =
             if (hero) {
-                OndeeTheme.roundedCardDrawable(
-                    context,
-                    fillColor = OndeeTheme.TEXT_PRIMARY,
-                    strokeColor = OndeeTheme.TEXT_PRIMARY,
-                    radiusDp = 999f,
-                    strokeWidthDp = 0f,
-                )
+                OndeeTheme.primaryPillDrawable(context, 999f)
             } else {
-                OndeeTheme.roundedCardDrawable(
-                    context,
-                    fillColor = OndeeTheme.SURFACE_ELEVATED,
-                    strokeColor = OndeeTheme.BORDER_ACTIVE,
-                    radiusDp = 999f,
-                    strokeWidthDp = 0.8f,
-                )
+                OndeeTheme.glassPillDrawable(context, 999f)
             }
         val pressedBg =
-            OndeeTheme.roundedCardDrawable(
+            OndeeTheme.glassPillDrawable(
                 context,
-                fillColor = if (hero) OndeeTheme.ACCENT_MOON else OndeeTheme.SURFACE_PRESSED,
-                strokeColor = OndeeTheme.ACCENT_SKY,
                 radiusDp = 999f,
-                strokeWidthDp = 1f,
+                accentColor = OndeeTheme.ACCENT_MOON,
             )
         val iv = ImageView(context).apply { setImageDrawable(drawable) }
         return FrameLayout(context).apply {
@@ -533,30 +523,31 @@ class CanvasMediaCardView(
     }
 
     private fun applyAmbientBackground(tint: Int?) {
-        val topColor =
-            if (tint != null) {
-                OndeeTheme.blendColor(OndeeTheme.SURFACE, tint, 0.28f)
-            } else {
-                0xFF192236.toInt()
-            }
-        val borderColor =
-            if (tint != null) {
-                OndeeTheme.blendColor(OndeeTheme.BORDER, tint, 0.35f)
-            } else {
-                OndeeTheme.BORDER
-            }
-        background =
-            GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(topColor, OndeeTheme.SURFACE),
+        val radius = if (compact) 13f else 14f
+        if (tint == null || OndeeTheme.isLight) {
+            background =
+                OndeeTheme.glassCardDrawable(
+                    context = context,
+                    radiusDp = radius,
+                    borderless = isBorderless,
+                    alertRimColor = if (tint != null && !isBorderless) tint else null,
                 )
-                .apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = OndeeTheme.dpF(context, if (compact) 9f else 11f)
-                    if (!isBorderless) {
-                        setStroke(OndeeTheme.dp(context, 1f).coerceAtLeast(1), borderColor)
-                    }
-                }
+            return
+        }
+        val p = OndeeTheme.current
+        val tintedPalette =
+            p.copy(
+                surfaceTop = OndeeTheme.blendColor(p.surfaceTop, tint, 0.22f),
+                surfaceBottom = OndeeTheme.blendColor(p.surfaceBottom, tint, 0.10f),
+            )
+        background =
+            LiquidGlassCardDrawable(
+                context = context,
+                palette = tintedPalette,
+                radiusDp = radius,
+                strokeWidthDp = 1f,
+                borderless = isBorderless,
+            )
     }
 
     private fun sampleDominantColor(bmp: Bitmap): Int {

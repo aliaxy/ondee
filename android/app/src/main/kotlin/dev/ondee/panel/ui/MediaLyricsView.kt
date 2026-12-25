@@ -41,6 +41,7 @@ class MediaLyricsView(
     context: Context,
     private val lineSlots: Int = 3,
     compact: Boolean = true,
+    private val trayStyle: Boolean = false,
 ) : LinearLayout(context) {
     private val rows: List<TextView>
     private val centerSlot: Int = lineSlots / 2
@@ -50,6 +51,12 @@ class MediaLyricsView(
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER_VERTICAL
+        if (trayStyle) {
+            background = OndeeTheme.subTileDrawable(context, radiusDp = 9f)
+            val ph = OndeeTheme.dp(context, 9f)
+            val pv = OndeeTheme.dp(context, 7f)
+            setPadding(ph, pv, ph, pv)
+        }
         val list = ArrayList<TextView>(lineSlots)
         for (i in 0 until lineSlots) {
             val isCenter = i == centerSlot
@@ -72,11 +79,11 @@ class MediaLyricsView(
                         )
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    gravity = Gravity.CENTER_HORIZONTAL
+                    gravity = if (trayStyle) Gravity.START else Gravity.CENTER_HORIZONTAL
                 }
             val lp =
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    if (i > 0) topMargin = OndeeTheme.dp(context, if (compact) 2.5f else 4f)
+                    if (i > 0) topMargin = OndeeTheme.dp(context, if (compact) 3f else 4.5f)
                 }
             addView(tv, lp)
             list.add(tv)

@@ -3,8 +3,10 @@ package dev.ondee.panel.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
@@ -268,9 +270,9 @@ class CanvasWeatherCardView(
         val moon = computeMoonPhase()
         val sr = wx?.sunrise?.ifEmpty { "06:30" } ?: "06:30"
         val ss = wx?.sunset?.ifEmpty { "18:00" } ?: "18:00"
-        row.addView(makeShortText("☀ $sr", OndeeTheme.TEXT_SECONDARY, 10.5f))
+        row.addView(makeIconTimeChip("sun", sr, Gravity.START))
         row.addView(
-            makeShortText("☾ $ss", OndeeTheme.TEXT_SECONDARY, 10.5f, Gravity.CENTER),
+            makeIconTimeChip("moon", ss, Gravity.CENTER),
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
         )
         val pill =
@@ -357,16 +359,16 @@ class CanvasWeatherCardView(
         val mid =
             LinearLayout(context).apply {
                 orientation = HORIZONTAL
-                gravity = if (wide) Gravity.CENTER_VERTICAL else Gravity.CENTER
+                gravity = Gravity.CENTER_VERTICAL
             }
         val iconPx =
             OndeeTheme.dp(
                 context,
                 when {
                     hero -> 52f
-                    tall -> 42f
-                    wide -> 32f
-                    else -> 24f
+                    tall -> 44f
+                    wide -> 36f
+                    else -> 26f
                 },
             )
         val iconView =
@@ -382,9 +384,9 @@ class CanvasWeatherCardView(
                     TypedValue.COMPLEX_UNIT_SP,
                     when {
                         hero -> 54f
-                        tall -> 42f
-                        wide -> 32f
-                        else -> 23f
+                        tall -> 44f
+                        wide -> 36f
+                        else -> 25f
                     },
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -392,13 +394,19 @@ class CanvasWeatherCardView(
                 includeFontPadding = false
                 maxLines = 1
             }
-        mid.addView(iconView, LayoutParams(iconPx, iconPx))
-        mid.addView(
-            tempView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = OndeeTheme.dp(context, if (wide) 8f else 5f)
-            },
-        )
+        if (wide) {
+            mid.addView(tempView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            mid.addView(iconView, LayoutParams(iconPx, iconPx))
+        } else {
+            mid.gravity = Gravity.CENTER
+            mid.addView(iconView, LayoutParams(iconPx, iconPx))
+            mid.addView(
+                tempView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 5f)
+                },
+            )
+        }
         bodyContainer.addView(mid, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         val feels = context.getString(R.string.weather_feels, wx.feelsLike.roundToInt())
@@ -456,18 +464,21 @@ class CanvasWeatherCardView(
         val gap = OndeeTheme.dp(context, 4f)
         val iconPx = OndeeTheme.dp(context, 16f)
         for ((idx, h) in hours.withIndex()) {
+            val isFirst = idx == 0
             val col =
                 LinearLayout(context).apply {
                     orientation = VERTICAL
                     gravity = Gravity.CENTER
                     background =
-                        OndeeTheme.roundedCardDrawable(
-                            context,
-                            fillColor = OndeeTheme.SURFACE_ELEVATED,
-                            strokeColor = OndeeTheme.BORDER,
-                            radiusDp = 7f,
-                            strokeWidthDp = 0.6f,
-                        )
+                        if (isFirst) {
+                            OndeeTheme.glassPillDrawable(
+                                context,
+                                radiusDp = 9f,
+                                accentColor = OndeeTheme.ACCENT_MOON,
+                            )
+                        } else {
+                            OndeeTheme.subTileDrawable(context, radiusDp = 9f)
+                        }
                     val pv = OndeeTheme.dp(context, 4f)
                     setPadding(OndeeTheme.dp(context, 2f), pv, OndeeTheme.dp(context, 2f), pv)
                 }
@@ -475,8 +486,9 @@ class CanvasWeatherCardView(
             val tView =
                 TextView(context).apply {
                     text = hrLbl
-                    setTextColor(OndeeTheme.TEXT_SECONDARY)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+                    setTextColor(if (isFirst) OndeeTheme.ACCENT_MOON else OndeeTheme.TEXT_SECONDARY)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    if (isFirst) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     fontFeatureSettings = "tnum"
                     maxLines = 1
                 }
@@ -609,23 +621,14 @@ class CanvasWeatherCardView(
         bodyContainer.addView(arc, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         val timesRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        val srView =
-            TextView(context).apply {
-                text = "☀ $sunrise"
-                setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-                fontFeatureSettings = "tnum"
-            }
-        val ssView =
-            TextView(context).apply {
-                text = "☾ $sunset"
-                setTextColor(OndeeTheme.TEXT_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-                fontFeatureSettings = "tnum"
-                gravity = Gravity.END
-            }
-        timesRow.addView(srView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        timesRow.addView(ssView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        timesRow.addView(
+            makeIconTimeChip("sun", sunrise, Gravity.START),
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
+        )
+        timesRow.addView(
+            makeIconTimeChip("moon", sunset, Gravity.END),
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f),
+        )
         bodyContainer.addView(
             timesRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
@@ -635,9 +638,9 @@ class CanvasWeatherCardView(
             if (Locale.getDefault().language == Locale.CHINESE.language) moon.zh else moon.en
         val moonRow =
             TextView(context).apply {
-                text = "${moon.symbol} $moonName · ${moon.illumPct}%"
+                text = "$moonName · ${moon.illumPct}%"
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 gravity = Gravity.CENTER_HORIZONTAL
                 maxLines = 1
@@ -650,6 +653,30 @@ class CanvasWeatherCardView(
         )
     }
 
+    private fun makeIconTimeChip(iconKey: String, timeStr: String, grav: Int): LinearLayout {
+        val sz = OndeeTheme.dp(context, 12f)
+        val icon = ImageView(context).apply { setImageDrawable(WeatherIconDrawable(iconKey)) }
+        val tv =
+            TextView(context).apply {
+                text = timeStr
+                setTextColor(OndeeTheme.TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                fontFeatureSettings = "tnum"
+                maxLines = 1
+            }
+        return LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = grav or Gravity.CENTER_VERTICAL
+            addView(icon, LayoutParams(sz, sz))
+            addView(
+                tv,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = OndeeTheme.dp(context, 3.5f)
+                },
+            )
+        }
+    }
+
     private fun aqiColor(aqi: Int): Int =
         when {
             aqi <= 0 -> OndeeTheme.TEXT_DIM
@@ -660,29 +687,46 @@ class CanvasWeatherCardView(
         }
 }
 
-/** Zero-allocation pure-Canvas sunrise-to-sunset daylight arc with live sun position marker. */
+/** Zero-allocation pure-Canvas daylight arc with warm elapsed gradient fill & live sun marker. */
 private class SunArcView(context: Context) : View(context) {
     private var progress = 0.5f
     private val horizonPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OndeeTheme.BORDER
+            color = OndeeTheme.TRACK
             strokeWidth = OndeeTheme.dpF(context, 1f)
             style = Paint.Style.STROKE
+            pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
         }
-    private val arcPaint =
+    private val trackArcPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OndeeTheme.TRACK
+            strokeWidth = OndeeTheme.dpF(context, 2f)
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+    private val elapsedArcPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = OndeeTheme.LEVEL_WARN
-            strokeWidth = OndeeTheme.dpF(context, 1.8f)
+            strokeWidth = OndeeTheme.dpF(context, 2.4f)
             style = Paint.Style.STROKE
-            pathEffect = DashPathEffect(floatArrayOf(6f, 4f), 0f)
+            strokeCap = Paint.Cap.ROUND
+        }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val haloPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OndeeTheme.withAlpha(OndeeTheme.LEVEL_WARN, 0x42)
+            style = Paint.Style.FILL
         }
     private val sunPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFBBF24.toInt()
+            color = OndeeTheme.LEVEL_WARN
             style = Paint.Style.FILL
         }
     private val arcPath = Path()
+    private val elapsedPath = Path()
+    private val fillPath = Path()
     private val sunRadius = OndeeTheme.dpF(context, 4.5f)
+    private var lastFillH = 0f
 
     fun setDayProgress(p: Float) {
         progress = p.coerceIn(0f, 1f)
@@ -704,12 +748,41 @@ private class SunArcView(context: Context) : View(context) {
         arcPath.reset()
         arcPath.moveTo(x0, baseY)
         arcPath.quadTo(cx, cy, x2, baseY)
-        canvas.drawPath(arcPath, arcPaint)
+        canvas.drawPath(arcPath, trackArcPaint)
 
         val t = progress
+        if (lastFillH != h) {
+            lastFillH = h
+            fillPaint.shader =
+                LinearGradient(
+                    0f,
+                    pad,
+                    0f,
+                    baseY,
+                    intArrayOf(OndeeTheme.withAlpha(OndeeTheme.LEVEL_WARN, 0x4D), 0x00000000),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+        }
         val omt = 1f - t
         val sx = omt * omt * x0 + 2f * omt * t * cx + t * t * x2
         val sy = omt * omt * baseY + 2f * omt * t * cy + t * t * baseY
+        val subCx = omt * x0 + t * cx
+        val subCy = omt * baseY + t * cy
+
+        if (t > 0.01f) {
+            elapsedPath.reset()
+            elapsedPath.moveTo(x0, baseY)
+            elapsedPath.quadTo(subCx, subCy, sx, sy)
+            fillPath.reset()
+            fillPath.moveTo(x0, baseY)
+            fillPath.quadTo(subCx, subCy, sx, sy)
+            fillPath.lineTo(sx, baseY)
+            fillPath.close()
+            canvas.drawPath(fillPath, fillPaint)
+            canvas.drawPath(elapsedPath, elapsedArcPaint)
+        }
+        canvas.drawCircle(sx, sy, sunRadius * 1.7f, haloPaint)
         canvas.drawCircle(sx, sy, sunRadius, sunPaint)
     }
 }
