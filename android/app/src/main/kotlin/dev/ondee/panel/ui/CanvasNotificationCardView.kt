@@ -188,18 +188,9 @@ class CanvasNotificationCardView(
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 alpha = if (item.read) 0.52f else 1f
-                background =
-                    OndeeTheme.roundedCardDrawable(
-                        context = context,
-                        fillColor = OndeeTheme.SURFACE_ELEVATED,
-                        strokeColor =
-                            if (item.read) OndeeTheme.BORDER
-                            else OndeeTheme.blendColor(OndeeTheme.BORDER, levelColor, 0.35f),
-                        radiusDp = 7f,
-                        strokeWidthDp = 0.8f,
-                    )
-                val rh = OndeeTheme.dp(context, 7f)
-                val rv = OndeeTheme.dp(context, 5f)
+                background = OndeeTheme.subTileDrawable(context, radiusDp = 8.5f)
+                val rh = OndeeTheme.dp(context, 8f)
+                val rv = OndeeTheme.dp(context, 6f)
                 setPadding(rh, rv, rh, rv)
                 isClickable = true
                 setOnClickListener {
@@ -215,16 +206,23 @@ class CanvasNotificationCardView(
                 }
             }
 
-        val dot =
+        val stripe =
             View(context).apply {
                 background =
-                    OndeeTheme.circleDrawable(if (item.read) OndeeTheme.TEXT_DIM else levelColor)
+                    OndeeTheme.roundedCardDrawable(
+                        context = context,
+                        fillColor = if (item.read) OndeeTheme.TEXT_DIM else levelColor,
+                        strokeColor = if (item.read) OndeeTheme.TEXT_DIM else levelColor,
+                        radiusDp = 999f,
+                        strokeWidthDp = 0f,
+                    )
             }
-        val dotPx = OndeeTheme.dp(context, 6f)
+        val stripeW = OndeeTheme.dp(context, 2.8f)
+        val stripeH = OndeeTheme.dp(context, if (item.body.isNotEmpty()) 26f else 14f)
         row.addView(
-            dot,
-            LayoutParams(dotPx, dotPx).apply {
-                rightMargin = OndeeTheme.dp(context, 6f)
+            stripe,
+            LayoutParams(stripeW, stripeH).apply {
+                rightMargin = OndeeTheme.dp(context, 7f)
             },
         )
 
@@ -270,7 +268,7 @@ class CanvasNotificationCardView(
                 TextView(context).apply {
                     text = item.body
                     setTextColor(OndeeTheme.TEXT_SECONDARY)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 11.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10.5f else 11.5f)
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
                 }

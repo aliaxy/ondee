@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -22,6 +23,7 @@ class CanvasNoteCardView(
     private val onToggleLine: (String, Int) -> Unit = { _, _ -> },
 ) : LinearLayout(context), WidgetBindable {
     private val titleView: TextView
+    private val accentDash: View
     private val plainBodyView: TextView
     private val checklistScroll: ScrollView
     private val checklistCol: LinearLayout
@@ -31,7 +33,7 @@ class CanvasNoteCardView(
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
         val padH = OndeeTheme.dp(context, if (compact) 10f else 13f)
         val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
@@ -63,7 +65,27 @@ class CanvasNoteCardView(
                 )
             }
 
+        accentDash =
+            View(context).apply {
+                background =
+                    OndeeTheme.roundedCardDrawable(
+                        context = context,
+                        fillColor = OndeeTheme.ACCENT_MOON,
+                        strokeColor = OndeeTheme.ACCENT_MOON,
+                        radiusDp = 999f,
+                        strokeWidthDp = 0f,
+                    )
+                alpha = 0.78f
+                visibility = GONE
+            }
         addView(titleView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(
+            accentDash,
+            LayoutParams(OndeeTheme.dp(context, 24f), OndeeTheme.dp(context, 2.5f)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = OndeeTheme.dp(context, 6f)
+            },
+        )
         addView(
             plainBodyView,
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -107,6 +129,8 @@ class CanvasNoteCardView(
             }
         val lines = widget.body.split('\n')
         val hasChecklist = lines.any { parseChecklistLine(it) != null }
+        accentDash.visibility =
+            if (!hasChecklist && center && widget.label.isEmpty() && !short) VISIBLE else GONE
         if (!hasChecklist) {
             checklistScroll.visibility = GONE
             plainBodyView.visibility = VISIBLE
@@ -165,14 +189,7 @@ class CanvasNoteCardView(
             LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background =
-                    OndeeTheme.roundedCardDrawable(
-                        context,
-                        fillColor = OndeeTheme.SURFACE_ELEVATED,
-                        strokeColor = OndeeTheme.BORDER,
-                        radiusDp = 6f,
-                        strokeWidthDp = 0.6f,
-                    )
+                background = OndeeTheme.subTileDrawable(context, radiusDp = 8f)
                 val ph = OndeeTheme.dp(context, 7f)
                 val pv = OndeeTheme.dp(context, if (short) 3f else 4.5f)
                 setPadding(ph, pv, ph, pv)

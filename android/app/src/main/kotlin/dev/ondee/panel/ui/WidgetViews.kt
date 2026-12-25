@@ -3,8 +3,10 @@ package dev.ondee.panel.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
@@ -27,7 +29,7 @@ import dev.ondee.panel.protocol.MonitorTemplate
 import dev.ondee.panel.protocol.Widget
 import dev.ondee.panel.protocol.WidgetKind
 
-/** Zero-allocation Canvas horizontal rounded progress bar. */
+/** Zero-allocation Canvas horizontal rounded capsule progress bar with gradient + endpoint pip. */
 class MetricProgressBar(context: Context) : View(context) {
     private val trackPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -39,14 +41,25 @@ class MetricProgressBar(context: Context) : View(context) {
             color = OndeeTheme.LEVEL_OK
             style = Paint.Style.FILL
         }
+    private val pipPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE6FFFFFF.toInt()
+            style = Paint.Style.FILL
+        }
+    private val pipMinH = OndeeTheme.dpF(context, 6f)
     private val rect = RectF()
     private var progress = 0f
+    private var activeColor = OndeeTheme.LEVEL_OK
+    private var lastShaderW = 0f
+    private var lastShaderColor = 0
 
     fun setProgress(value: Float, color: Int) {
         val clamped = value.coerceIn(0f, 1f)
-        if (progress == clamped && fillPaint.color == color) return
+        if (progress == clamped && activeColor == color) return
         progress = clamped
+        activeColor = color
         fillPaint.color = color
+        lastShaderColor = 0
         invalidate()
     }
 
@@ -59,8 +72,26 @@ class MetricProgressBar(context: Context) : View(context) {
         canvas.drawRoundRect(rect, r, r, trackPaint)
         if (progress > 0f) {
             val fillW = (w * progress).coerceAtLeast(h.coerceAtMost(w))
+            if (lastShaderW != fillW || lastShaderColor != activeColor) {
+                lastShaderW = fillW
+                lastShaderColor = activeColor
+                val hi = OndeeTheme.blendColor(activeColor, 0xFFFFFFFF.toInt(), 0.24f)
+                fillPaint.shader =
+                    LinearGradient(
+                        0f,
+                        0f,
+                        fillW,
+                        0f,
+                        intArrayOf(activeColor, hi),
+                        null,
+                        Shader.TileMode.CLAMP,
+                    )
+            }
             rect.set(0f, 0f, fillW, h)
             canvas.drawRoundRect(rect, r, r, fillPaint)
+            if (h >= pipMinH && fillW >= h * 1.4f) {
+                canvas.drawCircle(fillW - r, h * 0.5f, (h * 0.27f).coerceAtLeast(1.8f), pipPaint)
+            }
         }
     }
 }
@@ -79,6 +110,9 @@ class MetricCardView(
     private val short: Boolean = false,
     private val narrow: Boolean = false,
 ) : LinearLayout(context), WidgetBindable {
+    private val glassBg =
+        OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
+    private val statusDot: View
     private val labelView: TextView
     private val subView: TextView
     private val valueView: TextView
@@ -88,11 +122,18 @@ class MetricCardView(
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (narrow) 8f else if (compact) 10f else 14f)
+        background = glassBg
+        val padH = OndeeTheme.dp(context, if (narrow) 8f else if (compact) 10.5f else 14f)
         val padV =
-            OndeeTheme.dp(context, if (short) 5f else if (narrow) 6f else if (compact) 8f else 11f)
+            OndeeTheme.dp(
+                context,
+                if (short) 5f else if (narrow) 6.5f else if (compact) 8.5f else 11f,
+            )
         setPadding(padH, padV, padH, padV)
+
+        statusDot =
+            View(context).apply { background = OndeeTheme.circleDrawable(OndeeTheme.ACCENT_MOON) }
+        val dotSz = OndeeTheme.dp(context, if (short || narrow) 5f else 6f)
 
         labelView =
             TextView(context).apply {
@@ -177,6 +218,10 @@ class MetricCardView(
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
+            topRow.addView(
+                statusDot,
+                LayoutParams(dotSz, dotSz).apply { rightMargin = OndeeTheme.dp(context, 4.5f) },
+            )
             topRow.addView(labelView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             topRow.addView(
                 valueView,
@@ -201,6 +246,10 @@ class MetricCardView(
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
+            header.addView(
+                statusDot,
+                LayoutParams(dotSz, dotSz).apply { rightMargin = OndeeTheme.dp(context, 5f) },
+            )
             header.addView(
                 labelView,
                 LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
@@ -252,7 +301,7 @@ class MetricCardView(
                 progressBar,
                 LayoutParams(
                         LayoutParams.MATCH_PARENT,
-                        OndeeTheme.dp(context, if (narrow) 5f else if (compact) 6f else 7f),
+                        OndeeTheme.dp(context, if (narrow) 6f else if (compact) 7.5f else 8.5f),
                     )
                     .apply {
                         topMargin =
@@ -296,6 +345,7 @@ class MetricCardView(
         if (valueView.currentTextColor != valueColor) {
             valueView.setTextColor(valueColor)
         }
+        applyAlertVisuals(widget)
 
         val p = widget.progress
         if (p != null && widget.available) {
@@ -313,6 +363,23 @@ class MetricCardView(
         } else {
             progressBar.visibility = GONE
         }
+    }
+
+    private fun applyAlertVisuals(widget: Widget) {
+        val alertRim =
+            when {
+                !widget.available -> null
+                widget.level == MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
+                widget.level == MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
+                else -> null
+            }
+        glassBg.setAlertRim(alertRim)
+        val dotColor =
+            alertRim ?: OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.ACCENT_MOON)
+        statusDot.background = OndeeTheme.circleDrawable(dotColor)
+        labelView.setTextColor(
+            alertRim ?: OndeeTheme.parseColorOrNull(widget.color) ?: OndeeTheme.TEXT_SECONDARY
+        )
     }
 }
 
@@ -342,8 +409,8 @@ class StorageRamCardView(
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (dense) 7f else if (compact) 10f else 13f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
+        val padH = OndeeTheme.dp(context, if (dense) 7f else if (compact) 10.5f else 13f)
         val padV = OndeeTheme.dp(context, if (dense) 5f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
 
@@ -593,7 +660,7 @@ class StatPairCardView(
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
         val padH = OndeeTheme.dp(context, if (narrow) 8f else if (compact) 11f else 14f)
         val padV = OndeeTheme.dp(context, if (narrow) 6f else if (compact) 8f else 11f)
         setPadding(padH, padV, padH, padV)
@@ -704,26 +771,33 @@ class StatPairCardView(
             LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                if (!short) {
+                    background = OndeeTheme.subTileDrawable(context, radiusDp = 9f)
+                    val ph = OndeeTheme.dp(context, if (narrow) 6f else 9f)
+                    val pv = OndeeTheme.dp(context, if (narrow) 5f else 6.5f)
+                    setPadding(ph, pv, ph, pv)
+                }
             }
         val tag =
             TextView(context).apply {
                 setTextColor(arrowColor)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (narrow) 14f else if (compact) 17f else 21f,
+                    if (narrow) 11f else if (compact) 11.5f else 13.5f,
                 )
-                typeface = Typeface.DEFAULT_BOLD
-                minWidth = OndeeTheme.dp(context, if (narrow) 15f else 20f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                minWidth = OndeeTheme.dp(context, if (narrow) 18f else 24f)
             }
         val value =
             TextView(context).apply {
                 setTextColor(OndeeTheme.TEXT_PRIMARY)
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    if (narrow) 15f else if (compact) 18.5f else 22f,
+                    if (narrow) 14f else if (compact) 16.5f else 19f,
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 fontFeatureSettings = "tnum"
+                gravity = Gravity.END
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
@@ -788,8 +862,8 @@ class TextCardView(
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (compact) 10f else 14f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
+        val padH = OndeeTheme.dp(context, if (compact) 11f else 14f)
         val padV = OndeeTheme.dp(context, if (short) 5f else if (compact) 8f else 11f)
         setPadding(padH, padV, padH, padV)
 

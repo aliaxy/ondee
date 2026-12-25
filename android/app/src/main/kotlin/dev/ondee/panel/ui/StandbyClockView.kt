@@ -3,9 +3,13 @@ package dev.ondee.panel.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -55,6 +59,23 @@ class FlipClockCanvasView(context: Context) : View(context) {
             style = Paint.Style.FILL
         }
 
+    private val topSheenPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x0BFFFFFF
+            style = Paint.Style.FILL
+        }
+    private val botShadePaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x38000000
+            style = Paint.Style.FILL
+        }
+    private val notchPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x30FFFFFF
+            style = Paint.Style.FILL
+        }
+    private val clipPath = Path()
+    private val halfRect = RectF()
     private val rectLeft = RectF()
     private val rectRight = RectF()
     private val cornerPx = OndeeTheme.dpF(context, 12f)
@@ -106,10 +127,35 @@ class FlipClockCanvasView(context: Context) : View(context) {
 
     private fun drawTile(canvas: Canvas, rect: RectF, text: String, baseline: Float) {
         canvas.drawRoundRect(rect, cornerPx, cornerPx, cardPaint)
+        val midY = rect.centerY()
+        clipPath.reset()
+        clipPath.addRoundRect(rect, cornerPx, cornerPx, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(clipPath)
+        halfRect.set(rect.left, rect.top, rect.right, midY)
+        canvas.drawRect(halfRect, topSheenPaint)
+        halfRect.set(rect.left, midY, rect.right, rect.bottom)
+        canvas.drawRect(halfRect, botShadePaint)
+        canvas.restore()
         canvas.drawRoundRect(rect, cornerPx, cornerPx, borderPaint)
         canvas.drawText(text, rect.centerX(), baseline, digitPaint)
-        val midY = rect.centerY()
         canvas.drawLine(rect.left + 1f, midY, rect.right - 1f, midY, hingePaint)
+        val notchW = OndeeTheme.dpF(context, 3f)
+        val notchH = OndeeTheme.dpF(context, 6f)
+        canvas.drawRect(
+            rect.left + 1f,
+            midY - notchH * 0.5f,
+            rect.left + 1f + notchW,
+            midY + notchH * 0.5f,
+            notchPaint,
+        )
+        canvas.drawRect(
+            rect.right - 1f - notchW,
+            midY - notchH * 0.5f,
+            rect.right - 1f,
+            midY + notchH * 0.5f,
+            notchPaint,
+        )
     }
 }
 
@@ -184,6 +230,18 @@ class StandbyClockView(
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
+                background =
+                    GlassPillDrawable(
+                        context = context,
+                        topFill = 0x0CFFFFFF,
+                        bottomFill = 0x08FFFFFF,
+                        strokeColor = 0x29B4C8E6,
+                        radiusDp = 999f,
+                        strokeWidthDp = 0.85f,
+                    )
+                val ph = OndeeTheme.dp(context, 12f)
+                val pv = OndeeTheme.dp(context, 4f)
+                setPadding(ph, pv, ph, pv)
                 visibility = GONE
             }
         val iconPx = OndeeTheme.dp(context, 20f)
@@ -338,7 +396,16 @@ class StandbyClockView(
         val hh = hhFmt.format(now)
         val mm = mmFmt.format(now)
         val hhmm = "$hh:$mm"
-        if (digitalTimeView.text.toString() != hhmm) digitalTimeView.text = hhmm
+        if (digitalTimeView.text.toString() != hhmm) {
+            val sb = SpannableStringBuilder(hhmm)
+            sb.setSpan(
+                ForegroundColorSpan(OndeeTheme.withAlpha(OndeeTheme.STANDBY_TIME, 0x73)),
+                hh.length,
+                hh.length + 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            digitalTimeView.text = sb
+        }
         flipClockView.setTimeParts(hh, mm)
         val dStr = dateFmt.format(now)
         if (dateView.text.toString() != dStr) dateView.text = dStr

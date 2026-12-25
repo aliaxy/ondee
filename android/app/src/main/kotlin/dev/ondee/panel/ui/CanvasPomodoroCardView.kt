@@ -45,7 +45,7 @@ class CanvasPomodoroCardView(
     init {
         orientation = if (short) HORIZONTAL else VERTICAL
         if (short) gravity = Gravity.CENTER_VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
         val padH = OndeeTheme.dp(context, if (short || narrow) 8f else if (compact) 10f else 13f)
         val padV = OndeeTheme.dp(context, if (short) 4f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
@@ -91,9 +91,9 @@ class CanvasPomodoroCardView(
                         short -> 21f
                         hero -> 62f
                         tall -> 46f
-                        narrow -> 24f
-                        compact -> 32f
-                        else -> 38f
+                        narrow -> 26f
+                        compact -> 34f
+                        else -> 40f
                     },
                 )
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -188,9 +188,9 @@ class CanvasPomodoroCardView(
         iconPx: Int,
         onClick: () -> Unit,
     ): FrameLayout {
-        val normalBg = OndeeTheme.glassTileDrawable(context, null, pressed = false, radiusDp = 7f)
+        val normalBg = OndeeTheme.glassPillDrawable(context, radiusDp = 999f)
         val pressedBg =
-            OndeeTheme.glassTileDrawable(context, focusColor, pressed = true, radiusDp = 7f)
+            OndeeTheme.glassPillDrawable(context, radiusDp = 999f, accentColor = focusColor)
         val iv = ImageView(context).apply { setImageDrawable(drawable) }
         return FrameLayout(context).apply {
             background = normalBg

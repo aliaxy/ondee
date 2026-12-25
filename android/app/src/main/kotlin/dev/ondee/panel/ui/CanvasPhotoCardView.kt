@@ -24,6 +24,7 @@ class CanvasPhotoCardView(
     private val onRequestPhoto: (String, (Bitmap?) -> Unit) -> Unit,
 ) : FrameLayout(context), WidgetBindable {
     private val imageView: ImageView
+    private val counterPill: TextView
     private val emptyCol: LinearLayout
     private val emptyText: TextView
 
@@ -41,7 +42,7 @@ class CanvasPhotoCardView(
         get() = hashes.size > 1
 
     init {
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
         clipToOutline = true
         isClickable = true
 
@@ -53,6 +54,42 @@ class CanvasPhotoCardView(
         addView(
             imageView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
+        counterPill =
+            TextView(context).apply {
+                setTextColor(0xFFF4F8FF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 9.5f else 10.5f)
+                typeface =
+                    android.graphics.Typeface.create(
+                        "sans-serif-medium",
+                        android.graphics.Typeface.BOLD,
+                    )
+                fontFeatureSettings = "tnum"
+                background =
+                    GlassPillDrawable(
+                        context = context,
+                        topFill = 0x94080E1A.toInt(),
+                        bottomFill = 0xA8080E1A.toInt(),
+                        strokeColor = 0x48FFFFFF,
+                        radiusDp = 999f,
+                        strokeWidthDp = 0.8f,
+                    )
+                val ph = OndeeTheme.dp(context, 8f)
+                val pv = OndeeTheme.dp(context, 2.5f)
+                setPadding(ph, pv, ph, pv)
+                visibility = GONE
+            }
+        addView(
+            counterPill,
+            LayoutParams(
+                    LayoutParams.WRAP_CONTENT,
+                    LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.END,
+                )
+                .apply {
+                    val m = OndeeTheme.dp(context, 8f)
+                    setMargins(m, m, m, m)
+                },
         )
 
         emptyCol =
@@ -118,6 +155,7 @@ class CanvasPhotoCardView(
             releaseCurrentBitmap()
             activeHash = ""
             imageView.visibility = GONE
+            counterPill.visibility = GONE
             emptyCol.visibility = VISIBLE
             emptyText.text =
                 when (errCode) {
@@ -184,6 +222,14 @@ class CanvasPhotoCardView(
             imageView.setImageBitmap(bmp)
             imageView.visibility = VISIBLE
             emptyCol.visibility = GONE
+            if (hashes.size > 1) {
+                val cur = (orderIdx + 1).coerceIn(1, hashes.size)
+                counterPill.text =
+                    String.format(java.util.Locale.US, "%02d / %02d", cur, hashes.size)
+                counterPill.visibility = VISIBLE
+            } else {
+                counterPill.visibility = GONE
+            }
             if (prev != null && prev !== bmp && !prev.isRecycled) {
                 prev.recycle()
             }

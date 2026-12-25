@@ -3,9 +3,12 @@ package dev.ondee.panel.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
@@ -36,16 +39,12 @@ class SparklineView(context: Context) : View(context) {
     private val strokePaintA =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = OndeeTheme.dpF(context, 1.8f)
+            strokeWidth = OndeeTheme.dpF(context, 2.0f)
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
             color = OndeeTheme.LEVEL_OK
         }
-    private val fillPaintA =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = withAlpha(OndeeTheme.LEVEL_OK, 38)
-        }
+    private val fillPaintA = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaintB =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -54,17 +53,21 @@ class SparklineView(context: Context) : View(context) {
             strokeJoin = Paint.Join.ROUND
             color = OndeeTheme.ACCENT_RAIN
         }
-    private val fillPaintB =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = withAlpha(OndeeTheme.ACCENT_RAIN, 30)
-        }
+    private val fillPaintB = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val gridPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = OndeeTheme.dpF(context, 0.7f)
-            color = 0xAA222C3F.toInt()
+            strokeWidth = OndeeTheme.dpF(context, 0.8f)
+            color = OndeeTheme.TRACK
+            pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
         }
+    private val dotHaloR = OndeeTheme.dpF(context, 4.5f)
+    private val dotCoreR = OndeeTheme.dpF(context, 2.3f)
+    private var lastShaderH = 0f
+    private var lastColorA = 0
+    private var lastColorB = 0
 
     private val bufA = IntArray(MAX_SERIES_POINTS)
     private val bufB = IntArray(MAX_SERIES_POINTS)
@@ -119,16 +122,44 @@ class SparklineView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 2f || h <= 2f) return
 
-        val padY = strokePaintA.strokeWidth
+        val padY = dotHaloR.coerceAtLeast(strokePaintA.strokeWidth)
+        val rightInset = dotHaloR + 1f
+        val usableW = (w - rightInset).coerceAtLeast(2f)
         val usableH = (h - padY * 2f).coerceAtLeast(1f)
+
+        if (
+            lastShaderH != h || lastColorA != strokePaintA.color || lastColorB != strokePaintB.color
+        ) {
+            lastShaderH = h
+            lastColorA = strokePaintA.color
+            lastColorB = strokePaintB.color
+            fillPaintA.shader =
+                LinearGradient(
+                    0f,
+                    padY,
+                    0f,
+                    h,
+                    intArrayOf(withAlpha(lastColorA, 0x54), 0x00000000),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+            fillPaintB.shader =
+                LinearGradient(
+                    0f,
+                    padY,
+                    0f,
+                    h,
+                    intArrayOf(withAlpha(lastColorB, 0x42), 0x00000000),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+        }
 
         if (showGrid) {
             val y25 = padY + usableH * 0.25f
-            val y50 = padY + usableH * 0.50f
-            val y75 = padY + usableH * 0.75f
-            canvas.drawLine(0f, y25, w, y25, gridPaint)
-            canvas.drawLine(0f, y50, w, y50, gridPaint)
-            canvas.drawLine(0f, y75, w, y75, gridPaint)
+            val y50 = padY + usableH * 0.55f
+            canvas.drawLine(0f, y25, usableW, y25, gridPaint)
+            canvas.drawLine(0f, y50, usableW, y50, gridPaint)
         }
 
         if (countB > 0) {
@@ -136,7 +167,7 @@ class SparklineView(context: Context) : View(context) {
                 canvas,
                 bufB,
                 countB,
-                w,
+                usableW,
                 h,
                 padY,
                 usableH,
@@ -151,7 +182,7 @@ class SparklineView(context: Context) : View(context) {
                 canvas,
                 bufA,
                 countA,
-                w,
+                usableW,
                 h,
                 padY,
                 usableH,
@@ -179,32 +210,43 @@ class SparklineView(context: Context) : View(context) {
     ) {
         linePath.rewind()
         fillPath.rewind()
+        var lastX = w
+        var lastY = padY + usableH * (1f - data[0] / 100f)
         if (count == 1) {
-            val y = padY + usableH * (1f - data[0] / 100f)
-            linePath.moveTo(0f, y)
-            linePath.lineTo(w, y)
+            linePath.moveTo(0f, lastY)
+            linePath.lineTo(w, lastY)
             fillPath.moveTo(0f, h)
-            fillPath.lineTo(0f, y)
-            fillPath.lineTo(w, y)
+            fillPath.lineTo(0f, lastY)
+            fillPath.lineTo(w, lastY)
             fillPath.lineTo(w, h)
             fillPath.close()
         } else {
             val stepX = w / (count - 1).toFloat()
-            val y0 = padY + usableH * (1f - data[0] / 100f)
-            linePath.moveTo(0f, y0)
+            var prevX = 0f
+            var prevY = lastY
+            linePath.moveTo(prevX, prevY)
             fillPath.moveTo(0f, h)
-            fillPath.lineTo(0f, y0)
+            fillPath.lineTo(prevX, prevY)
             for (i in 1 until count) {
                 val x = i * stepX
                 val y = padY + usableH * (1f - data[i] / 100f)
-                linePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
+                val midX = (prevX + x) * 0.5f
+                linePath.cubicTo(midX, prevY, midX, y, x, y)
+                fillPath.cubicTo(midX, prevY, midX, y, x, y)
+                prevX = x
+                prevY = y
             }
-            fillPath.lineTo(w, h)
+            lastX = prevX
+            lastY = prevY
+            fillPath.lineTo(lastX, h)
             fillPath.close()
         }
         canvas.drawPath(fillPath, fillPaint)
         canvas.drawPath(linePath, strokePaint)
+        dotHaloPaint.color = withAlpha(strokePaint.color, 0x44)
+        dotCorePaint.color = OndeeTheme.blendColor(strokePaint.color, 0xFFFFFFFF.toInt(), 0.35f)
+        canvas.drawCircle(lastX, lastY, dotHaloR, dotHaloPaint)
+        canvas.drawCircle(lastX, lastY, dotCoreR, dotCorePaint)
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int =
@@ -241,8 +283,8 @@ class SparklineCardView(
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
-        val padH = OndeeTheme.dp(context, if (dense) 7f else if (compact) 10f else 13f)
+        background = OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
+        val padH = OndeeTheme.dp(context, if (dense) 7f else if (compact) 10.5f else 13f)
         val padV = OndeeTheme.dp(context, if (dense) 5f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
 
@@ -627,9 +669,17 @@ class SparklineCardView(
         }
 }
 
-/** Zero-allocation Canvas 270-degree open-bottom circular ring gauge. */
+/**
+ * Zero-allocation Canvas 270-degree precision horseshoe ring gauge with inner concentric hairline.
+ */
 class RingGaugeView(context: Context, dense: Boolean) : View(context) {
-    private val strokePx = OndeeTheme.dpF(context, if (dense) 5.5f else 7f)
+    private val strokePx = OndeeTheme.dpF(context, if (dense) 6f else 7.5f)
+    private val innerPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = OndeeTheme.dpF(context, 1f)
+            color = OndeeTheme.withAlpha(OndeeTheme.TRACK, 0xB8)
+        }
     private val trackPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -645,13 +695,19 @@ class RingGaugeView(context: Context, dense: Boolean) : View(context) {
             color = OndeeTheme.LEVEL_OK
         }
     private val arcRect = RectF()
+    private val innerRect = RectF()
     private var progress = 0f
+    private var activeColor = OndeeTheme.LEVEL_OK
+    private var lastShaderDim = 0f
+    private var lastShaderColor = 0
 
     fun setProgress(value: Float, color: Int) {
         val clamped = value.coerceIn(0f, 1f)
-        if (progress == clamped && fillPaint.color == color) return
+        if (progress == clamped && activeColor == color) return
         progress = clamped
+        activeColor = color
         fillPaint.color = color
+        lastShaderColor = 0
         invalidate()
     }
 
@@ -663,8 +719,33 @@ class RingGaugeView(context: Context, dense: Boolean) : View(context) {
         val left = (w - diameter) / 2f
         val top = (h - diameter) / 2f
         arcRect.set(left, top, left + diameter, top + diameter)
+        val inset = strokePx * 1.15f
+        if (diameter > inset * 2.5f) {
+            innerRect.set(
+                left + inset,
+                top + inset,
+                left + diameter - inset,
+                top + diameter - inset,
+            )
+            canvas.drawArc(innerRect, 135f, 270f, false, innerPaint)
+        }
         canvas.drawArc(arcRect, 135f, 270f, false, trackPaint)
         if (progress > 0f) {
+            if (lastShaderDim != diameter || lastShaderColor != activeColor) {
+                lastShaderDim = diameter
+                lastShaderColor = activeColor
+                val hi = OndeeTheme.blendColor(activeColor, 0xFFFFFFFF.toInt(), 0.25f)
+                fillPaint.shader =
+                    LinearGradient(
+                        left,
+                        top + diameter,
+                        left + diameter,
+                        top,
+                        intArrayOf(activeColor, hi),
+                        null,
+                        Shader.TileMode.CLAMP,
+                    )
+            }
             canvas.drawArc(arcRect, 135f, 270f * progress, false, fillPaint)
         }
     }
@@ -677,6 +758,8 @@ class RingCardView(
     hero: Boolean,
     dense: Boolean,
 ) : LinearLayout(context), WidgetBindable {
+    private val glassBg =
+        OndeeTheme.glassCardDrawable(context, radiusDp = if (compact) 13f else 14f)
     private val labelView: TextView
     private val metaView: TextView
     private var lastMetaPillColor: Int = 0
@@ -687,7 +770,7 @@ class RingCardView(
 
     init {
         orientation = VERTICAL
-        background = OndeeTheme.roundedCardDrawable(context, radiusDp = if (compact) 9f else 11f)
+        background = glassBg
         val padH = OndeeTheme.dp(context, if (dense) 7f else if (compact) 10f else 13f)
         val padV = OndeeTheme.dp(context, if (dense) 5f else if (compact) 7f else 10f)
         setPadding(padH, padV, padH, padV)
@@ -831,6 +914,14 @@ class RingCardView(
                     OndeeTheme.parseColorOrDefault(widget.color, OndeeTheme.LEVEL_OK)
                 else -> OndeeTheme.levelColor(widget.level)
             }
+        val alertRim =
+            when {
+                !widget.available -> null
+                widget.level == MetricLevel.CRIT -> OndeeTheme.LEVEL_CRIT
+                widget.level == MetricLevel.WARN -> OndeeTheme.LEVEL_WARN
+                else -> null
+            }
+        glassBg.setAlertRim(alertRim)
         gaugeView.setProgress(if (widget.available) (widget.progress ?: 0f) else 0f, ringColor)
     }
 }
