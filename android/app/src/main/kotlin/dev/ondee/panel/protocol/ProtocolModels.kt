@@ -326,6 +326,11 @@ data class MonitorPageData(
     val widgets: List<Widget> = emptyList(),
 )
 
+data class BatteryInfo(
+    val pct: Int,
+    val charging: Boolean = false,
+)
+
 sealed interface ServerMessage {
     data class Layout(
         val rev: Long,
@@ -342,6 +347,7 @@ sealed interface ServerMessage {
         val widgets: List<Widget>,
         val pages: List<MonitorPageData> = emptyList(),
         val unreadNotifications: Int = 0,
+        val hostBattery: BatteryInfo? = null,
     ) : ServerMessage
 
     data class Weather(val weather: WeatherInfo?) : ServerMessage

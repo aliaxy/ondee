@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.text.format.DateFormat
 import dev.ondee.panel.protocol.MetricLevel
 import dev.ondee.panel.state.HostStatus
@@ -157,13 +156,17 @@ object OndeeTheme {
         }
     }
 
+    fun withAlpha(color: Int, alpha: Int): Int =
+        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
     fun blendColor(base: Int, tint: Int, ratio: Float): Int {
         val t = ratio.coerceIn(0f, 1f)
         val inv = 1f - t
+        val a = (Color.alpha(base) * inv + Color.alpha(tint) * t).toInt().coerceIn(0, 255)
         val r = (Color.red(base) * inv + Color.red(tint) * t).toInt().coerceIn(0, 255)
         val g = (Color.green(base) * inv + Color.green(tint) * t).toInt().coerceIn(0, 255)
         val b = (Color.blue(base) * inv + Color.blue(tint) * t).toInt().coerceIn(0, 255)
-        return Color.rgb(r, g, b)
+        return Color.argb(a, r, g, b)
     }
 
     fun dp(context: Context, value: Float): Int =
@@ -172,62 +175,33 @@ object OndeeTheme {
     fun dpF(context: Context, value: Float): Float =
         value * context.resources.displayMetrics.density
 
-    /**
-     * Static zero-allocation sky-and-rain gradient canvas backdrop for the active [ThemePalette].
-     */
-    fun canvasBackdropDrawable(): Drawable {
-        val p = current
-        return GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(p.bgTop, p.bgMid, p.bgBottom),
-        )
-    }
+    /** Static zero-blur atmospheric sky-and-rain gradient + radial light pool canvas backdrop. */
+    fun canvasBackdropDrawable(): Drawable = SkyBackdropDrawable(current)
 
     /**
-     * Zero-blur vector refractive glass card drawable: subtle vertical translucent glass fill, 1px
-     * outer border, and delicate top specular sheen band. Falls back to crisp flat rounded rect
-     * when custom fills/strokes are passed.
+     * Zero-blur optical Liquid Glass card drawable: translucent vertical glass fill, clipped
+     * top-22% sheen band, and 1dp diagonal specular rim. Falls back to crisp flat rounded rect when
+     * custom fills/strokes are passed.
      */
     fun roundedCardDrawable(
         context: Context,
         fillColor: Int = SURFACE,
         strokeColor: Int = BORDER,
-        radiusDp: Float = 10f,
+        radiusDp: Float = 13f,
         strokeWidthDp: Float = 1f,
     ): Drawable {
         val p = current
+        if (fillColor == p.surfaceBottom && (strokeColor == p.border || strokeWidthDp <= 0f)) {
+            return LiquidGlassCardDrawable(
+                context = context,
+                palette = p,
+                radiusDp = radiusDp,
+                strokeWidthDp = strokeWidthDp,
+                borderless = strokeWidthDp <= 0f,
+            )
+        }
         val radiusPx = dpF(context, radiusDp)
         val strokePx = if (strokeWidthDp > 0f) dp(context, strokeWidthDp).coerceAtLeast(1) else 0
-
-        if (fillColor == p.surfaceBottom && (strokeColor == p.border || strokeWidthDp <= 0f)) {
-            val base =
-                GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(p.surfaceTop, p.surfaceBottom),
-                    )
-                    .apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = radiusPx
-                        if (strokePx > 0) {
-                            setStroke(strokePx, strokeColor)
-                        }
-                    }
-            if (strokePx == 0) return base
-
-            val topRim =
-                GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(p.specularTop, p.sheenTop, 0x00FFFFFF),
-                    )
-                    .apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = (radiusPx - strokePx).coerceAtLeast(0f)
-                    }
-            return LayerDrawable(arrayOf(base, topRim)).apply {
-                setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
-            }
-        }
-
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
@@ -236,6 +210,97 @@ object OndeeTheme {
                 setStroke(strokePx, strokeColor)
             }
         }
+    }
+
+    /** Explicit optical glass card with optional borderless mode and semantic alert rim. */
+    fun glassCardDrawable(
+        context: Context,
+        radiusDp: Float = 13f,
+        borderless: Boolean = false,
+        alertRimColor: Int? = null,
+    ): LiquidGlassCardDrawable =
+        LiquidGlassCardDrawable(
+            context = context,
+            palette = current,
+            radiusDp = radiusDp,
+            strokeWidthDp = 1f,
+            borderless = borderless,
+            alertRimColor = alertRimColor,
+        )
+
+    /**
+     * Translucent inner pocket glass drawable for nested sub-tiles (StatsQuad, StatPair, Lyrics).
+     */
+    fun subTileDrawable(context: Context, radiusDp: Float = 9f): Drawable {
+        val p = current
+        return GlassPillDrawable(
+            context = context,
+            topFill = p.surfaceElevated,
+            bottomFill = p.surfaceBottom,
+            strokeColor = p.border,
+            radiusDp = radiusDp,
+            strokeWidthDp = 0.85f,
+        )
+    }
+
+    /**
+     * Translucent floating glass micro-pill / circular button drawable (Top Chrome, Media, Vol).
+     */
+    fun glassPillDrawable(
+        context: Context,
+        radiusDp: Float = 999f,
+        accentColor: Int? = null,
+    ): Drawable {
+        val p = current
+        if (accentColor != null) {
+            val adapted = p.adaptAccent(accentColor)
+            return GlassPillDrawable(
+                context = context,
+                topFill = withAlpha(adapted, if (p.isLight) 0x26 else 0x2C),
+                bottomFill = withAlpha(adapted, if (p.isLight) 0x1A else 0x1E),
+                strokeColor = withAlpha(adapted, if (p.isLight) 0x88 else 0x99),
+                radiusDp = radiusDp,
+                strokeWidthDp = 1f,
+            )
+        }
+        return GlassPillDrawable(
+            context = context,
+            topFill = p.pillTop,
+            bottomFill = p.pillBottom,
+            strokeColor = p.pillRim,
+            radiusDp = radiusDp,
+            strokeWidthDp = 0.9f,
+        )
+    }
+
+    /** Solid gradient primary accent capsule/circle drawable (Media Play, Pomodoro Start). */
+    fun primaryPillDrawable(context: Context, radiusDp: Float = 999f): Drawable {
+        val p = current
+        return GlassPillDrawable(
+            context = context,
+            topFill = p.accentMoon,
+            bottomFill = p.accentSky,
+            strokeColor = 0x52FFFFFF,
+            radiusDp = radiusDp,
+            strokeWidthDp = 0.9f,
+        )
+    }
+
+    /** Subtle translucent semantic icon backing tray (Action Grid & Action Tile). */
+    fun iconWellDrawable(
+        context: Context,
+        accentColor: Int,
+        radiusDp: Float = 8f,
+    ): Drawable {
+        val adapted = current.adaptAccent(accentColor)
+        return GlassPillDrawable(
+            context = context,
+            topFill = withAlpha(adapted, if (isLight) 0x24 else 0x28),
+            bottomFill = withAlpha(adapted, if (isLight) 0x16 else 0x1C),
+            strokeColor = withAlpha(adapted, if (isLight) 0x48 else 0x4D),
+            radiusDp = radiusDp,
+            strokeWidthDp = 0.85f,
+        )
     }
 
     /**
@@ -250,15 +315,15 @@ object OndeeTheme {
     ): Drawable {
         val p = current
         val adaptedAccent = accentColor?.let { p.adaptAccent(it) }
-        val baseTop = if (pressed) p.surfacePressed else p.surfaceElevated
-        val baseBottom = if (pressed) p.surfaceElevated else p.surfaceBottom
-        val baseStroke = if (pressed) p.borderActive else p.border
+        val baseTop = if (pressed) p.surfacePressed else p.pillTop
+        val baseBottom = if (pressed) p.surfaceElevated else p.pillBottom
+        val baseStroke = if (pressed) p.borderActive else p.pillRim
 
         val topRatio =
-            if (p.isLight) (if (pressed) 0.22f else 0.12f) else (if (pressed) 0.28f else 0.18f)
+            if (p.isLight) (if (pressed) 0.22f else 0.10f) else (if (pressed) 0.26f else 0.14f)
         val bottomRatio =
             if (p.isLight) (if (pressed) 0.10f else 0.04f) else (if (pressed) 0.12f else 0.06f)
-        val strokeRatio = if (pressed) 0.50f else 0.30f
+        val strokeRatio = if (pressed) 0.50f else 0.28f
 
         val topFill =
             if (adaptedAccent != null) blendColor(baseTop, adaptedAccent, topRatio) else baseTop
@@ -269,40 +334,21 @@ object OndeeTheme {
             if (adaptedAccent != null) blendColor(baseStroke, adaptedAccent, strokeRatio)
             else baseStroke
 
-        val radiusPx = dpF(context, radiusDp)
-        val strokePx = dp(context, 1f).coerceAtLeast(1)
-
-        val base =
-            GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(topFill, bottomFill),
-                )
-                .apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = radiusPx
-                    setStroke(strokePx, strokeColor)
-                }
-
-        val sheenTop = if (pressed) p.specularTop else p.sheenTop
-        val sheen =
-            GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(sheenTop, 0x00FFFFFF),
-                )
-                .apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = (radiusPx - strokePx).coerceAtLeast(0f)
-                }
-
-        return LayerDrawable(arrayOf(base, sheen)).apply {
-            setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
-        }
+        return GlassPillDrawable(
+            context = context,
+            topFill = topFill,
+            bottomFill = bottomFill,
+            strokeColor = strokeColor,
+            radiusDp = radiusDp,
+            strokeWidthDp = 0.9f,
+        )
     }
 
     fun pillBadgeDrawable(context: Context): Drawable =
-        roundedCardDrawable(
+        GlassPillDrawable(
             context = context,
-            fillColor = BADGE_FILL,
+            topFill = BADGE_FILL,
+            bottomFill = BADGE_FILL,
             strokeColor = BADGE_STROKE,
             radiusDp = 999f,
             strokeWidthDp = 0.8f,
@@ -310,12 +356,13 @@ object OndeeTheme {
 
     fun tintedPillDrawable(context: Context, accentColor: Int): Drawable {
         val adapted = current.adaptAccent(accentColor)
-        return roundedCardDrawable(
+        return GlassPillDrawable(
             context = context,
-            fillColor = blendColor(BADGE_FILL, adapted, if (isLight) 0.12f else 0.14f),
-            strokeColor = blendColor(BADGE_STROKE, adapted, 0.42f),
+            topFill = withAlpha(adapted, if (isLight) 0x22 else 0x26),
+            bottomFill = withAlpha(adapted, if (isLight) 0x1A else 0x1E),
+            strokeColor = withAlpha(adapted, if (isLight) 0x5C else 0x66),
             radiusDp = 999f,
-            strokeWidthDp = 0.8f,
+            strokeWidthDp = 0.85f,
         )
     }
 

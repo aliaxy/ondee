@@ -88,9 +88,11 @@ class MainActivity : Activity() {
     private var currentPages: List<PanelPage> = emptyList()
     private var lastPageTypes: List<String> = emptyList()
     private var currentUnreadNotifications: Int = 0
+    private var currentHostBattery: dev.ondee.panel.protocol.BatteryInfo? = null
 
     // UI views
     private lateinit var panelContainer: LinearLayout
+    private lateinit var topChromeHandles: dev.ondee.panel.ui.TopChromeHandles
     private lateinit var hostPillNameView: TextView
     private lateinit var hostPillDotView: View
     private lateinit var unreadPillView: TextView
@@ -424,13 +426,14 @@ class MainActivity : Activity() {
                     }
                 },
             )
+        topChromeHandles = topHandles
         pageIndicator = topHandles.pageIndicator
         hostPillDotView = topHandles.hostDot
         hostPillNameView = topHandles.hostName
         unreadPillView = topHandles.unreadPill
         panelContainer.addView(
             topHandles.container,
-            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 28f)),
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OndeeTheme.dp(this, 26f)),
         )
 
         pager =
@@ -525,6 +528,8 @@ class MainActivity : Activity() {
                     currentMonitorPages = emptyList()
                     currentActions = emptyList()
                     currentLauncherGrid = null
+                    currentHostBattery = null
+                    topChromeHandles.updateBattery(null)
                     applyTransition(stateMachine.selectHost(panelState, selected.hostId, nowMs()))
                     nightController.evaluate()
                     if (!themeController.applyForHost(selected.hostId)) renderPages()
@@ -712,6 +717,8 @@ class MainActivity : Activity() {
                 currentWidgets = message.widgets
                 currentMonitorPages = message.pages
                 currentUnreadNotifications = message.unreadNotifications
+                currentHostBattery = message.hostBattery
+                topChromeHandles.updateBattery(message.hostBattery)
                 renderPages()
             }
             is ServerMessage.Weather -> {
@@ -871,6 +878,9 @@ class MainActivity : Activity() {
         hostPillNameView.text = activeHost?.name ?: getString(R.string.status_no_hosts)
         hostPillDotView.background =
             OndeeTheme.circleDrawable(OndeeTheme.statusColor(panelState.activeHostStatus))
+        topChromeHandles.updateBattery(
+            if (panelState.activeHostStatus == HostStatus.ONLINE) currentHostBattery else null
+        )
 
         val showStandby =
             panelState.displayMode == DisplayMode.STANDBY_CLOCK ||

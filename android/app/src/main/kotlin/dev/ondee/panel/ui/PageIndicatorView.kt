@@ -16,6 +16,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.ondee.panel.R
+import dev.ondee.panel.protocol.BatteryInfo
 
 /**
  * Minimal Canvas-drawn page indicator with tappable dots. Active page renders as a slim
@@ -127,33 +128,52 @@ internal data class TopChromeHandles(
     val hostName: TextView,
     val unreadPill: TextView,
     val hostPill: LinearLayout,
+    val batteryPill: LinearLayout,
+    val batteryIcon: BatteryIconDrawable,
+    val batteryText: TextView,
     val standbyPill: FrameLayout,
     val moonIcon: ImageView,
 ) {
+    private var lastBattery: BatteryInfo? = null
+
     fun applyTheme(context: Context) {
         pageIndicator.applyThemeColors()
-        hostPill.background =
-            OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 12f)
+        hostPill.background = OndeeTheme.glassPillDrawable(context, 999f)
         hostName.setTextColor(OndeeTheme.TEXT_SECONDARY)
-        standbyPill.background =
-            OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 12f)
+        batteryPill.background = OndeeTheme.glassPillDrawable(context, 999f)
+        updateBattery(lastBattery, force = true)
+        standbyPill.background = OndeeTheme.glassPillDrawable(context, 999f)
         moonIcon.setImageDrawable(SystemIconDrawable("display_off", OndeeTheme.TEXT_SECONDARY))
-        unreadPill.background =
-            OndeeTheme.roundedCardDrawable(
-                context,
-                OndeeTheme.ACCENT_SKY,
-                OndeeTheme.ACCENT_SKY,
-                11f,
-            )
+        unreadPill.background = OndeeTheme.primaryPillDrawable(context, 999f)
         unreadPill.setTextColor(if (OndeeTheme.isLight) 0xFFFFFFFF.toInt() else 0xFF0A0E14.toInt())
+    }
+
+    fun updateBattery(battery: BatteryInfo?, force: Boolean = false) {
+        if (!force && battery == lastBattery) return
+        lastBattery = battery
+        if (battery == null) {
+            batteryPill.visibility = View.GONE
+            return
+        }
+        val color =
+            when {
+                battery.charging -> OndeeTheme.STATUS_ONLINE
+                battery.pct <= 10 -> OndeeTheme.LEVEL_CRIT
+                battery.pct <= 20 -> OndeeTheme.LEVEL_WARN
+                else -> OndeeTheme.TEXT_SECONDARY
+            }
+        batteryIcon.update(charging = battery.charging, pct = battery.pct, tintColor = color)
+        batteryText.setTextColor(color)
+        val txt = "${battery.pct}%"
+        if (batteryText.text.toString() != txt) batteryText.text = txt
+        batteryPill.visibility = View.VISIBLE
     }
 }
 
 /**
- * Builds the single unified 28dp top chrome (host pill · page dots · unread pill + standby pill).
- * Placing all chrome at the top avoids LX04's bottom 20dp (30px) SystemUI home-gesture strip with
- * zero wasted bottom clearance, while 20dp/22dp horizontal insets stay clear of the left/right edge
- * strips.
+ * Builds the slim 26dp floating Liquid Glass top chrome (host pill + optional left host battery
+ * micro-pill · page dots · unread badge + standby pill). Avoids LX04's bottom 20dp (30px) SystemUI
+ * home-gesture strip while 20dp/22dp horizontal insets stay clear of left/right edge strips.
  */
 internal fun createTopChrome(
     context: Context,
@@ -167,7 +187,7 @@ internal fun createTopChrome(
         FrameLayout(context).apply {
             setPadding(
                 OndeeTheme.dp(context, 20f),
-                OndeeTheme.dp(context, 2f),
+                OndeeTheme.dp(context, 1.5f),
                 OndeeTheme.dp(context, 22f),
                 0,
             )
@@ -185,33 +205,33 @@ internal fun createTopChrome(
         ),
     )
 
-    val pillPadH = OndeeTheme.dp(context, 9f)
-    val pillPadV = OndeeTheme.dp(context, 3f)
-    val hostWrap =
-        FrameLayout(context).apply {
-            minimumWidth = OndeeTheme.dp(context, 88f)
-            setPadding(0, 0, OndeeTheme.dp(context, 12f), 0)
-            setOnClickListener { onTapHost() }
+    val pillPadH = OndeeTheme.dp(context, 8.5f)
+    val pillPadV = OndeeTheme.dp(context, 2.5f)
+    val leftGroup =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
         }
+
     val hostPill =
         LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background =
-                OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 12f)
+            background = OndeeTheme.glassPillDrawable(context, 999f)
             setPadding(pillPadH, pillPadV, pillPadH, pillPadV)
+            setOnClickListener { onTapHost() }
         }
     val dotView =
         View(context).apply { background = OndeeTheme.circleDrawable(OndeeTheme.STATUS_OFFLINE) }
-    val dotSize = OndeeTheme.dp(context, 6.5f)
+    val dotSize = OndeeTheme.dp(context, 6f)
     val nameView =
         TextView(context).apply {
             text = context.getString(R.string.status_no_hosts)
             setTextColor(OndeeTheme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10.5f else 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 11f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             maxLines = 1
-            maxWidth = OndeeTheme.dp(context, if (compact) 150f else 220f)
+            maxWidth = OndeeTheme.dp(context, if (compact) 136f else 200f)
             ellipsize = TextUtils.TruncateAt.END
         }
     hostPill.addView(dotView, LinearLayout.LayoutParams(dotSize, dotSize))
@@ -221,16 +241,51 @@ internal fun createTopChrome(
             leftMargin = OndeeTheme.dp(context, 5f)
         },
     )
-    hostWrap.addView(
+    leftGroup.addView(
         hostPill,
-        FrameLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT,
-            LayoutParams.WRAP_CONTENT,
-            Gravity.START or Gravity.CENTER_VERTICAL,
-        ),
+        LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+    )
+
+    val batIconDrawable = BatteryIconDrawable(charging = false, fillPct = 100)
+    val batIconView = ImageView(context).apply { setImageDrawable(batIconDrawable) }
+    val batIconSize = OndeeTheme.dp(context, 13.5f)
+    val batTextView =
+        TextView(context).apply {
+            setTextColor(OndeeTheme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 10.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+            maxLines = 1
+        }
+    val batteryPill =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = OndeeTheme.glassPillDrawable(context, 999f)
+            setPadding(
+                OndeeTheme.dp(context, 7.5f),
+                pillPadV,
+                OndeeTheme.dp(context, 7.5f),
+                pillPadV,
+            )
+            visibility = View.GONE
+            addView(batIconView, LinearLayout.LayoutParams(batIconSize, batIconSize))
+            addView(
+                batTextView,
+                LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+                    .apply {
+                        leftMargin = OndeeTheme.dp(context, 4f)
+                    },
+            )
+        }
+    leftGroup.addView(
+        batteryPill,
+        LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = OndeeTheme.dp(context, 5f)
+        },
     )
     bar.addView(
-        hostWrap,
+        leftGroup,
         FrameLayout.LayoutParams(
             LayoutParams.WRAP_CONTENT,
             LayoutParams.MATCH_PARENT,
@@ -247,25 +302,19 @@ internal fun createTopChrome(
     val unreadPill =
         TextView(context).apply {
             visibility = View.GONE
-            setTextColor(0xFF0A0E14.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 10.5f)
+            setTextColor(if (OndeeTheme.isLight) 0xFFFFFFFF.toInt() else 0xFF0A0E14.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 9.5f else 10.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
-            minWidth = OndeeTheme.dp(context, 22f)
-            background =
-                OndeeTheme.roundedCardDrawable(
-                    context,
-                    OndeeTheme.ACCENT_SKY,
-                    OndeeTheme.ACCENT_SKY,
-                    11f,
-                )
+            minWidth = OndeeTheme.dp(context, 21f)
+            background = OndeeTheme.primaryPillDrawable(context, 999f)
             setPadding(OndeeTheme.dp(context, 7f), pillPadV, OndeeTheme.dp(context, 7f), pillPadV)
             setOnClickListener { onTapUnread() }
         }
     rightGroup.addView(
         unreadPill,
         LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            rightMargin = OndeeTheme.dp(context, 6f)
+            rightMargin = OndeeTheme.dp(context, 5f)
         },
     )
 
@@ -277,11 +326,10 @@ internal fun createTopChrome(
         }
     val standbyPill =
         FrameLayout(context).apply {
-            background =
-                OndeeTheme.roundedCardDrawable(context, OndeeTheme.SURFACE, OndeeTheme.BORDER, 12f)
+            background = OndeeTheme.glassPillDrawable(context, 999f)
             setPadding(pillPadH, pillPadV, pillPadH, pillPadV)
         }
-    val iconSize = OndeeTheme.dp(context, 14f)
+    val iconSize = OndeeTheme.dp(context, 13f)
     val moonIcon =
         ImageView(context).apply {
             setImageDrawable(SystemIconDrawable("display_off", OndeeTheme.TEXT_SECONDARY))
@@ -314,6 +362,9 @@ internal fun createTopChrome(
         hostName = nameView,
         unreadPill = unreadPill,
         hostPill = hostPill,
+        batteryPill = batteryPill,
+        batteryIcon = batIconDrawable,
+        batteryText = batTextView,
         standbyPill = standbyPill,
         moonIcon = moonIcon,
     )

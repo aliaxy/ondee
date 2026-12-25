@@ -93,4 +93,19 @@ class ThemePaletteTest {
         assertEquals("bruine", msg.theme)
         assertEquals("serein", msg.standby?.night?.theme)
     }
+
+    @Test
+    fun frameCodecDecodesOptionalHostBattery() {
+        val withBat =
+            ProtocolCodec.decodeServerMessage(
+                """{"type":"frame","rev":2,"ts":100,"host_battery":{"pct":88,"charging":true},"widgets":[]}"""
+            ) as ServerMessage.Frame
+        assertEquals(88, withBat.hostBattery?.pct)
+        assertEquals(true, withBat.hostBattery?.charging)
+
+        val desktop =
+            ProtocolCodec.decodeServerMessage("""{"type":"frame","rev":3,"ts":101,"widgets":[]}""")
+                as ServerMessage.Frame
+        assertNull(desktop.hostBattery)
+    }
 }

@@ -204,12 +204,20 @@ object ProtocolCodec {
                 )
             }
         }
+        val batObj = obj.optJSONObject("host_battery")
+        val hostBattery = batObj?.let {
+            BatteryInfo(
+                pct = it.optInt("pct", 0).coerceIn(0, 100),
+                charging = it.optBoolean("charging", false),
+            )
+        }
         return ServerMessage.Frame(
             rev = obj.optLong("rev", 0L),
             ts = obj.optLong("ts", 0L),
             widgets = widgets,
             pages = pages,
             unreadNotifications = obj.optInt("unread_notifications", 0).coerceAtLeast(0),
+            hostBattery = hostBattery,
         )
     }
 

@@ -135,15 +135,16 @@ class CanvasPageView(
             return
         }
         val bg = card.background
-        if (bg is GradientDrawable) {
-            bg.setStroke(0, 0)
-        } else {
-            card.background =
-                OndeeTheme.roundedCardDrawable(
-                    context,
-                    radiusDp = if (compact) 9f else 11f,
-                    strokeWidthDp = 0f,
-                )
+        when (bg) {
+            is LiquidGlassCardDrawable -> bg.setBorderless(true)
+            is GradientDrawable -> bg.setStroke(0, 0)
+            else ->
+                card.background =
+                    OndeeTheme.glassCardDrawable(
+                        context = context,
+                        radiusDp = if (compact) 13f else 14f,
+                        borderless = true,
+                    )
         }
     }
 
