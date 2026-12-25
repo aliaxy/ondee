@@ -860,10 +860,10 @@ func buildV060PagePreset(preset, id, title string, actions []Action) CanvasPage 
 		return CanvasPage{
 			ID: id, Title: title, Cols: CanvasGridCols, Rows: CanvasGridRows,
 			Cards: []CanvasCard{
-				{ID: id + "-wx-now", Type: CanvasCardWeather, X: 0, Y: 0, W: 6, H: 2, WeatherMode: WeatherModeOverview, Borderless: true},
-				{ID: id + "-wx-aqi", Type: CanvasCardWeather, X: 6, Y: 0, W: 6, H: 2, WeatherMode: WeatherModeAQI, Borderless: true},
-				{ID: id + "-wx-fc", Type: CanvasCardWeather, X: 0, Y: 2, W: 7, H: 2, WeatherMode: WeatherModeForecast, Borderless: true},
-				{ID: id + "-wx-sun", Type: CanvasCardWeather, X: 7, Y: 2, W: 5, H: 2, WeatherMode: WeatherModeSunMoon, Borderless: true},
+				{ID: id + "-wx-now", Type: CanvasCardWeather, X: 0, Y: 0, W: 6, H: 2, WeatherMode: WeatherModeOverview},
+				{ID: id + "-wx-aqi", Type: CanvasCardWeather, X: 6, Y: 0, W: 6, H: 2, WeatherMode: WeatherModeAQI},
+				{ID: id + "-wx-fc", Type: CanvasCardWeather, X: 0, Y: 2, W: 6, H: 2, WeatherMode: WeatherModeForecast},
+				{ID: id + "-wx-sun", Type: CanvasCardWeather, X: 6, Y: 2, W: 6, H: 2, WeatherMode: WeatherModeSunMoon},
 			},
 		}
 	default: // PresetPhotoFrame

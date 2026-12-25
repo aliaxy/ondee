@@ -172,13 +172,13 @@ const PRESET_SPECS = {
     cat: "showcase",
     cols: 12,
     rows: 4,
-    borderless: true,
+    borderless: false,
     zeroPoll: true,
     rects: [
       [0, 0, 6, 2, "NOW", "wx"],
       [6, 0, 6, 2, "AQI", "cpu"],
-      [0, 2, 7, 2, "FORECAST", "wx"],
-      [7, 2, 5, 2, "SUN/MOON", "inbox"],
+      [0, 2, 6, 2, "FORECAST", "wx"],
+      [6, 2, 6, 2, "SUN/MOON", "inbox"],
     ],
   },
   photo_frame: {

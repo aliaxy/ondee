@@ -1707,6 +1707,23 @@ function renderCanvasCardInner(c, ctx) {
               : "#f43f5e",
         currentPreviewTheme,
       );
+    const pmColorFor = (val, goodMax, modMax) => {
+      if (val == null) return "";
+      const n = Number(val);
+      if (Number.isNaN(n)) return "";
+      return adaptAccentForTheme(
+        n <= goodMax ? "#34d399" : n <= modMax ? "#f5b041" : "#f43f5e",
+        currentPreviewTheme,
+      );
+    };
+    const isLight = getThemeDef(currentPreviewTheme).mode === "light";
+    const hiCol = isLight ? "#c2410c" : "#f5b971";
+    const loCol = isLight ? "#0284c7" : "#7dd3fc";
+    const rhCol = isLight ? "#0284c7" : "#7dd3fc";
+    const uvCol = isLight ? "#d97706" : "#fbbf24";
+    const riseCol = isLight ? "#d97706" : "#fbbf24";
+    const setCol = isLight ? "#c2410c" : "#fb923c";
+    const moonNameCol = isLight ? "#4f46e5" : "#f8e7b5";
 
     if (isShort) {
       if (mode === "sun_moon") {
@@ -1782,6 +1799,7 @@ function renderCanvasCardInner(c, ctx) {
       const ss = wInfo?.sunset || "18:00";
       const solar = computeSolarCycle(sr, ss);
       const nextKind = solar.nextIsSunrise ? "sunrise" : "sunset";
+      const nextCol = solar.nextIsSunrise ? riseCol : setCol;
       const nextLbl = solar.nextIsSunrise ? (isZh ? "日出" : "Sunrise") : isZh ? "日落" : "Sunset";
       const nextTime = solar.nextIsSunrise ? sr : ss;
       return {
@@ -1789,21 +1807,21 @@ function renderCanvasCardInner(c, ctx) {
         html: `
           <div class="lx04-wx-sm-top">
             <div>
-              <div class="lx04-wx-sm-lbl">${renderWeatherMicroSVG(nextKind, 10)}<span>${nextLbl}</span></div>
+              <div class="lx04-wx-sm-lbl"><span style="color:${nextCol};display:inline-flex">${renderWeatherMicroSVG(nextKind, 12)}</span><span>${nextLbl}</span></div>
               <div class="lx04-wx-sm-time mono">${escapeHTML(nextTime)}</div>
             </div>
             <div class="lx04-wx-sm-moon">
               <div class="lx04-wx-sm-moon-meta">
-                <span class="lx04-wx-sm-moon-name">${escapeHTML(isZh ? moon.zh : moon.en)}</span>
+                <span class="lx04-wx-sm-moon-name" style="color:${moonNameCol}">${escapeHTML(isZh ? moon.zh : moon.en)}</span>
                 <span class="lx04-wx-sm-moon-pct mono">${isZh ? `照明 ${moon.illum}%` : `Illum ${moon.illum}%`}</span>
               </div>
-              ${renderMoonDiscSVG(moon.phase, 24)}
+              ${renderMoonDiscSVG(moon.phase, 28)}
             </div>
           </div>
           <div class="lx04-sunmoon-arc">${buildSinusoidSunSVG(solar.u24)}</div>
           <div class="lx04-sunmoon-times mono">
-            <span class="lx04-inline-ico">${renderWeatherMicroSVG("sunrise", 10)}<span>${isZh ? "日出" : "Rise"}</span><b>${escapeHTML(sr)}</b></span>
-            <span class="lx04-inline-ico">${renderWeatherMicroSVG("sunset", 10)}<span>${isZh ? "日落" : "Set"}</span><b>${escapeHTML(ss)}</b></span>
+            <span class="lx04-inline-ico"><span style="color:${riseCol};display:inline-flex">${renderWeatherMicroSVG("sunrise", 11)}</span><span>${isZh ? "日出" : "Rise"}</span><b style="color:${riseCol}">${escapeHTML(sr)}</b></span>
+            <span class="lx04-inline-ico"><span style="color:${setCol};display:inline-flex">${renderWeatherMicroSVG("sunset", 11)}</span><span>${isZh ? "日落" : "Set"}</span><b style="color:${setCol}">${escapeHTML(ss)}</b></span>
           </div>`,
       };
     }
@@ -1819,12 +1837,14 @@ function renderCanvasCardInner(c, ctx) {
       const aqi = wInfo.aqi || 0;
       const aqiCol = aqiColorFor(aqi);
       const pct = Math.max(4, Math.min(96, (aqi / 300) * 100));
+      const pm25Col = pmColorFor(wInfo.pm25, 35, 75);
+      const pm10Col = pmColorFor(wInfo.pm10, 50, 150);
       return {
         extraCls: atmoCls,
         html: `
           <div>
             <div class="lx04-wx-aqi-eyebrow">
-              <span class="lx04-inline-ico">${renderWeatherMicroSVG("wind", 11)}<span>${escapeHTML(c.title || (isZh ? "空气质量" : "Air Quality"))}</span></span>
+              <span class="lx04-inline-ico"><span style="color:${loCol};display:inline-flex">${renderWeatherMicroSVG("wind", 12)}</span><span>${escapeHTML(c.title || (isZh ? "空气质量" : "Air Quality"))}</span></span>
               <span>${escapeHTML(wInfo.city || "")}</span>
             </div>
             <div class="lx04-wx-aqi-hero">
@@ -1837,10 +1857,10 @@ function renderCanvasCardInner(c, ctx) {
             </div>
           </div>
           <div class="lx04-aqi-grid mono">
-            <div class="lx04-aqi-kv"><span>PM2.5</span><b>${wInfo.pm25 != null ? Number(wInfo.pm25).toFixed(1) : "—"}</b></div>
-            <div class="lx04-aqi-kv"><span>PM10</span><b>${wInfo.pm10 != null ? Number(wInfo.pm10).toFixed(1) : "—"}</b></div>
-            <div class="lx04-aqi-kv"><span>${isZh ? "湿度" : "RH"}</span><b>${wInfo.humidity ? `${wInfo.humidity}%` : "—"}</b></div>
-            <div class="lx04-aqi-kv"><span>${isZh ? "紫外线" : "UV"}</span><b>${wInfo.uv_index != null ? Number(wInfo.uv_index).toFixed(1) : "—"}</b></div>
+            <div class="lx04-aqi-kv"><span>PM2.5</span><b style="${pm25Col ? `color:${pm25Col}` : ""}">${wInfo.pm25 != null ? Number(wInfo.pm25).toFixed(1) : "—"}</b></div>
+            <div class="lx04-aqi-kv"><span>PM10</span><b style="${pm10Col ? `color:${pm10Col}` : ""}">${wInfo.pm10 != null ? Number(wInfo.pm10).toFixed(1) : "—"}</b></div>
+            <div class="lx04-aqi-kv"><span>${isZh ? "湿度" : "RH"}</span><b style="color:${rhCol}">${wInfo.humidity ? `${wInfo.humidity}%` : "—"}</b></div>
+            <div class="lx04-aqi-kv"><span>${isZh ? "紫外线" : "UV"}</span><b style="color:${uvCol}">${wInfo.uv_index != null ? Number(wInfo.uv_index).toFixed(1) : "—"}</b></div>
           </div>`,
       };
     }
@@ -1854,14 +1874,17 @@ function renderCanvasCardInner(c, ctx) {
             <div class="lx04-wx-fc-col ${idx === 0 ? "is-now" : ""}">
               <span class="lx04-wx-fc-time mono">${escapeHTML(fmtHour(h.time, idx === 0))}</span>
               <div class="lx04-wx-fc-ico">
-                ${renderWeatherIconSVG(h.icon, 16)}
+                ${renderWeatherIconSVG(h.icon, 18)}
                 ${h.pop >= 20 ? `<span class="lx04-wx-fc-pop mono">${h.pop}%</span>` : ""}
               </div>
             </div>`,
         )
         .join("");
       const tempsHTML = hours
-        .map((h) => `<span class="lx04-wx-fc-temp mono">${Math.round(h.temp)}°</span>`)
+        .map(
+          (h, idx) =>
+            `<span class="lx04-wx-fc-temp ${idx === 0 ? "is-now" : ""} mono">${Math.round(h.temp)}°</span>`,
+        )
         .join("");
       const curveSVG = buildForecastCurveSVG(hours.map((h) => Number(h.temp) || 0));
       return {
@@ -1869,10 +1892,10 @@ function renderCanvasCardInner(c, ctx) {
         html: `
           <div class="lx04-wx-fc-head">
             <span class="lx04-wx-fc-head-left">
-              <span class="lx04-wx-loc">${renderWeatherMicroSVG("loc_pin", 9)}<span>${escapeHTML(c.title || wInfo.city || "FORECAST")}</span></span>
+              <span class="lx04-wx-loc"><span style="color:${loCol};display:inline-flex">${renderWeatherMicroSVG("loc_pin", 10)}</span><span>${escapeHTML(c.title || wInfo.city || "FORECAST")}</span></span>
               <span class="lx04-wx-fc-now mono">${Math.round(wInfo.temp)}°</span>
             </span>
-            <span class="lx04-wx-fc-hl mono">${escapeHTML(wInfo.condition || "")} · ↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}°</span>
+            <span class="lx04-wx-fc-hl mono">${escapeHTML(wInfo.condition || "")} · <b style="color:${hiCol}">↑${Math.round(wInfo.hi)}°</b> <b style="color:${loCol}">↓${Math.round(wInfo.lo)}°</b></span>
           </div>
           ${
             hours.length > 0
@@ -1887,9 +1910,9 @@ function renderCanvasCardInner(c, ctx) {
     }
 
     const cityLabel = c.title || wInfo.city || "WEATHER";
-    const hiLo = isZh
-      ? `最高 ${Math.round(wInfo.hi)}° · 最低 ${Math.round(wInfo.lo)}°`
-      : `H:${Math.round(wInfo.hi)}° L:${Math.round(wInfo.lo)}°`;
+    const hiLoHTML = isZh
+      ? `<span style="color:${hiCol}">最高 ${Math.round(wInfo.hi)}°</span> · <span style="color:${loCol}">最低 ${Math.round(wInfo.lo)}°</span>`
+      : `<span style="color:${hiCol}">H:${Math.round(wInfo.hi)}°</span> <span style="color:${loCol}">L:${Math.round(wInfo.lo)}°</span>`;
     const tempStyle = accent
       ? `color:${escapeHTML(adaptAccentForTheme(accent, currentPreviewTheme))}`
       : "";
@@ -1898,15 +1921,15 @@ function renderCanvasCardInner(c, ctx) {
         extraCls: atmoCls,
         html: `
           <div>
-            <div class="lx04-wx-loc">${renderWeatherMicroSVG("loc_pin", 9)}<span>${escapeHTML(cityLabel)}</span></div>
+            <div class="lx04-wx-loc"><span style="color:${loCol};display:inline-flex">${renderWeatherMicroSVG("loc_pin", 10)}</span><span>${escapeHTML(cityLabel)}</span></div>
             <div class="lx04-wx-ov-temp narrow mono" style="${tempStyle}">${Math.round(wInfo.temp)}°</div>
           </div>
           <div class="lx04-wx-ov-narrow-bot">
             <div>
               <div class="lx04-wx-ov-cond">${escapeHTML(wInfo.condition || "")}</div>
-              <div class="lx04-wx-ov-hl mono">${escapeHTML(hiLo)}</div>
+              <div class="lx04-wx-ov-hl mono">${hiLoHTML}</div>
             </div>
-            ${renderWeatherIconSVG(wInfo.icon, 24)}
+            ${renderWeatherIconSVG(wInfo.icon, 26)}
           </div>`,
       };
     }
@@ -1915,23 +1938,23 @@ function renderCanvasCardInner(c, ctx) {
       wInfo.aqi > 0
         ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}${wInfo.aqi_label ? ` ${escapeHTML(wInfo.aqi_label)}` : ""}</span>`
         : "";
-    const feelsStr = `${isZh ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}°${wInfo.humidity ? ` · ${isZh ? "湿度" : "RH"} ${wInfo.humidity}%` : ""}`;
+    const feelsHTML = `<span>${isZh ? "体感" : "Feels"} <b class="lx04-wx-foot-val">${Math.round(wInfo.feels_like)}°</b>${wInfo.humidity ? ` · ${isZh ? "湿度" : "RH"} <b style="color:${rhCol}">${wInfo.humidity}%</b>` : ""}</span>`;
     return {
       extraCls: atmoCls,
       html: `
         <div class="lx04-wx-ov-top">
           <div>
-            <div class="lx04-wx-loc">${renderWeatherMicroSVG("loc_pin", 9)}<span>${escapeHTML(cityLabel)}</span></div>
+            <div class="lx04-wx-loc"><span style="color:${loCol};display:inline-flex">${renderWeatherMicroSVG("loc_pin", 10)}</span><span>${escapeHTML(cityLabel)}</span></div>
             <div class="lx04-wx-ov-temp mono" style="${tempStyle}">${Math.round(wInfo.temp)}°</div>
           </div>
           <div class="lx04-wx-ov-right">
-            ${renderWeatherIconSVG(wInfo.icon, isHero ? 44 : isTall ? 38 : 30)}
+            ${renderWeatherIconSVG(wInfo.icon, isHero ? 46 : isTall ? 40 : 34)}
             <div class="lx04-wx-ov-cond">${escapeHTML(wInfo.condition || "")}</div>
-            <div class="lx04-wx-ov-hl mono">${escapeHTML(hiLo)}</div>
+            <div class="lx04-wx-ov-hl mono">${hiLoHTML}</div>
           </div>
         </div>
         <div class="lx04-wx-ov-foot mono">
-          <span>${escapeHTML(feelsStr)}</span>
+          ${feelsHTML}
           ${aqiChip}
         </div>`,
     };
