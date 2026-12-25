@@ -382,19 +382,19 @@ export function renderLauncher(root, ctx) {
   root.innerHTML = `
     <div class="monitor-editor">
       <section class="card stack" style="gap:10px">
-        <div class="card-head" style="margin-bottom:0">
-          <div>
+        <div class="stack" style="gap:4px">
+          <div class="row-between">
             <div class="btn-group">
-              <h2>${esc(t("integrations.tabActions"))}</h2>
+              <h2 style="margin:0;font-size:15px;font-weight:650">${esc(t("integrations.tabActions"))}</h2>
               <span class="badge">${actions.length}</span>
               ${dirty ? `<span class="badge warn">${esc(t("common.unsaved"))}</span>` : ""}
             </div>
-            <p class="hint">${esc(t("integrations.libraryHint"))}</p>
+            <div class="btn-group">
+              <button type="button" class="btn small" id="lc-revert" ${dirty ? "" : "disabled"}>${esc(t("common.revert"))}</button>
+              <button type="button" class="btn small primary" id="lc-save" ${dirty ? "" : "disabled"}>${esc(t("common.savePush"))}</button>
+            </div>
           </div>
-          <div class="btn-group">
-            <button type="button" class="btn small" id="lc-revert" ${dirty ? "" : "disabled"}>${esc(t("common.revert"))}</button>
-            <button type="button" class="btn small primary" id="lc-save" ${dirty ? "" : "disabled"}>${esc(t("common.savePush"))}</button>
-          </div>
+          <p class="hint" style="margin:0">${esc(t("integrations.libraryHint"))}</p>
         </div>
         <div class="stack">${listHTML}</div>
       </section>

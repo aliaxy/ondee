@@ -1214,9 +1214,9 @@ export function renderCanvas(root, ctx) {
   const curCols = pageCols(page);
   const curRows = pageRows(page);
 
-  const deviceBtnsHTML = DEVICE_MODES.map(
+  const deviceOptsHTML = DEVICE_MODES.map(
     (m) =>
-      `<button type="button" class="seg-btn ${deviceMode === m ? "active" : ""}" data-dev-mode="${m}">${esc(t(`canvas.device.${m}`))}</button>`,
+      `<option value="${m}" ${deviceMode === m ? "selected" : ""}>${esc(t(`canvas.device.${m}`))}</option>`,
   ).join("");
 
   const inspectorHTML = buildInspectorHTML({
@@ -1258,7 +1258,7 @@ export function renderCanvas(root, ctx) {
       <section class="studio-center card">
         <div class="studio-toolbar">
           <div class="studio-toolbar-left">
-            <div class="seg-control">${deviceBtnsHTML}</div>
+            <select id="cv-device-mode" class="compact-select" aria-label="Preview Device">${deviceOptsHTML}</select>
             <button type="button" class="btn small primary" id="cv-open-catalog">+ ${esc(t("home.addCard"))}</button>
             <button type="button" class="btn small mono" id="cv-open-grid" title="${esc(t("canvas.pageGrid"))}">⊞ ${curCols}×${curRows}</button>
             <button type="button" class="btn small" id="cv-toolbar-more" aria-haspopup="menu" title="${esc(t("canvas.moreOptions"))}">···</button>
@@ -1319,15 +1319,15 @@ function buildInspectorHTML({ card, page, draft, snap, sysPresets, pushItems, pr
         <span>${esc(t("monitor.customLabel"))}</span>
         <input type="text" id="cv-title" value="${esc(card.title || "")}" maxlength="24" />
       </label>
-      <label class="switch-inline" style="justify-content:space-between">
+      <label class="switch-inline" style="justify-content:space-between" title="${esc(t("home.showSecondsHint"))}">
         <span>${esc(t("home.showSeconds"))}</span>
         <input type="checkbox" id="cv-clock-sec" ${card.show_seconds ? "checked" : ""} />
       </label>
-      <label class="switch-inline" style="justify-content:space-between">
+      <label class="switch-inline" style="justify-content:space-between" title="${esc(t("home.showWeatherHint"))}">
         <span>${esc(t("home.showWeather"))}</span>
         <input type="checkbox" id="cv-clock-weather" ${card.show_weather ? "checked" : ""} />
       </label>
-      <label class="switch-inline" style="justify-content:space-between">
+      <label class="switch-inline" style="justify-content:space-between" title="${esc(t("home.showHostBarHint"))}">
         <span>${esc(t("home.showHostBar"))}</span>
         <input type="checkbox" id="cv-clock-hostbar" ${card.show_host_bar ? "checked" : ""} />
       </label>
@@ -1780,7 +1780,7 @@ function buildInspectorHTML({ card, page, draft, snap, sysPresets, pushItems, pr
         <button type="button" class="btn small" id="cv-h-inc" ${card.h >= pRows ? "disabled" : ""}>H+</button>
       </div>
     </div>
-    <label class="switch-inline" style="justify-content:space-between">
+    <label class="switch-inline" style="justify-content:space-between" title="${esc(t("canvas.borderlessHint"))}">
       <span>${esc(t("canvas.borderless"))}</span>
       <input type="checkbox" id="cv-borderless" ${card.borderless ? "checked" : ""} />
     </label>
@@ -1931,11 +1931,9 @@ function bindCanvasEvents(root, ctx, pageIdx, selectedCard) {
   });
 
   // Center toolbar modals & device switcher
-  root.querySelectorAll("[data-dev-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      uiState.deviceMode = btn.dataset.devMode;
-      rerender();
-    });
+  root.querySelector("#cv-device-mode")?.addEventListener("change", (e) => {
+    uiState.deviceMode = e.target.value;
+    rerender();
   });
 
   root.querySelector("#cv-open-catalog")?.addEventListener("click", () => {

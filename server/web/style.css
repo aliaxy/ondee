@@ -1523,14 +1523,21 @@ dialog::backdrop {
     color: var(--text);
     font-size: 13px;
     font-weight: 500;
+    text-align: left;
     cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: flex-start;
+    gap: 10px;
     transition: background 0.12s ease;
   }
 
   select option:hover {
+    background: var(--surface-hover);
+  }
+
+  select option:focus-visible {
+    outline: none;
     background: var(--surface-hover);
   }
 
@@ -1541,6 +1548,7 @@ dialog::backdrop {
   }
 
   select option::checkmark {
+    order: 2;
     color: var(--accent);
     margin-left: auto;
   }
