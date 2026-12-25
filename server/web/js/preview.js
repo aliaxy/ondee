@@ -578,39 +578,76 @@ function primaryColorFor(w) {
   return w.color ? adaptAccentForTheme(w.color, currentPreviewTheme) : sem.ok;
 }
 
+let sparkGradSeq = 0;
+
 function buildSparkSVG(seriesA, seriesB, colorA, _showGrid, colorB = "#f59e0b") {
   const sem = getThemeDef(currentPreviewTheme).semantic;
   const resolvedA = adaptAccentForTheme(colorA, currentPreviewTheme);
   const resolvedB = adaptAccentForTheme(colorB, currentPreviewTheme);
   const W = 200;
   const H = 60;
-  const toPoints = (arr) => {
+  const padY = 5;
+  const toCoords = (arr) => {
     const src = arr && arr.length > 1 ? arr : [arr?.[0] ?? 0, arr?.[0] ?? 0];
     const step = W / Math.max(src.length - 1, 1);
     return src.map((v, i) => {
       const clamped = Math.max(0, Math.min(100, Number(v) || 0));
-      const x = (i * step).toFixed(1);
-      const y = (H - 3 - (clamped / 100) * (H - 6)).toFixed(1);
-      return `${x},${y}`;
+      return {
+        x: i * step,
+        y: H - padY - (clamped / 100) * (H - padY * 2),
+      };
     });
   };
+  const buildSmoothPath = (pts) => {
+    if (!pts.length) return { line: "", area: "" };
+    let line = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+    for (let i = 1; i < pts.length; i += 1) {
+      const p0 = pts[i - 1];
+      const p1 = pts[i];
+      const mx = ((p0.x + p1.x) / 2).toFixed(1);
+      line += ` C${mx},${p0.y.toFixed(1)} ${mx},${p1.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`;
+    }
+    const last = pts[pts.length - 1];
+    const area = `${line} L${last.x.toFixed(1)},${H} L${pts[0].x.toFixed(1)},${H} Z`;
+    return { line, area, last };
+  };
 
-  let inner = "";
-  inner += `<line x1="0" y1="15" x2="${W}" y2="15" stroke="${sem.grid}" stroke-width="0.7" />`;
-  inner += `<line x1="0" y1="30" x2="${W}" y2="30" stroke="${sem.grid}" stroke-width="0.7" />`;
-  inner += `<line x1="0" y1="45" x2="${W}" y2="45" stroke="${sem.grid}" stroke-width="0.7" />`;
+  sparkGradSeq += 1;
+  const seq = sparkGradSeq;
+  const idA = `spkA${seq}`;
+  const idB = `spkB${seq}`;
 
+  let defs = `<linearGradient id="${idA}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${resolvedA}" stop-opacity="0.28"/><stop offset="100%" stop-color="${resolvedA}" stop-opacity="0"/></linearGradient>`;
   if (seriesB && seriesB.length > 0) {
-    const ptsB = toPoints(seriesB);
-    const polyB = ptsB.join(" ");
-    inner += `<polygon points="0,${H} ${polyB} ${W},${H}" fill="${resolvedB}" fill-opacity="0.14" />`;
-    inner += `<polyline points="${polyB}" fill="none" stroke="${resolvedB}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
+    defs += `<linearGradient id="${idB}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${resolvedB}" stop-opacity="0.2"/><stop offset="100%" stop-color="${resolvedB}" stop-opacity="0"/></linearGradient>`;
   }
 
-  const ptsA = toPoints(seriesA);
-  const polyA = ptsA.join(" ");
-  inner += `<polygon points="0,${H} ${polyA} ${W},${H}" fill="${resolvedA}" fill-opacity="0.16" />`;
-  inner += `<polyline points="${polyA}" fill="none" stroke="${resolvedA}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
+  let inner = `<defs>${defs}</defs>`;
+  inner += `<line x1="0" y1="15" x2="${W}" y2="15" stroke="${sem.grid}" stroke-width="0.8" stroke-dasharray="3 3" stroke-opacity="0.7" />`;
+  inner += `<line x1="0" y1="30" x2="${W}" y2="30" stroke="${sem.grid}" stroke-width="0.8" stroke-dasharray="3 3" stroke-opacity="0.7" />`;
+  inner += `<line x1="0" y1="45" x2="${W}" y2="45" stroke="${sem.grid}" stroke-width="0.8" stroke-dasharray="3 3" stroke-opacity="0.7" />`;
+
+  if (seriesB && seriesB.length > 0) {
+    const pB = buildSmoothPath(toCoords(seriesB));
+    inner += `<path d="${pB.area}" fill="url(#${idB})" />`;
+    inner += `<path d="${pB.line}" fill="none" stroke="${resolvedB}" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" />`;
+    if (pB.last) {
+      const lx = Math.min(W - 3, pB.last.x).toFixed(1);
+      const ly = pB.last.y.toFixed(1);
+      inner += `<ellipse cx="${lx}" cy="${ly}" rx="4.2" ry="4.8" fill="${resolvedB}" fill-opacity="0.24" />`;
+      inner += `<ellipse cx="${lx}" cy="${ly}" rx="2.1" ry="2.4" fill="${resolvedB}" />`;
+    }
+  }
+
+  const pA = buildSmoothPath(toCoords(seriesA));
+  inner += `<path d="${pA.area}" fill="url(#${idA})" />`;
+  inner += `<path d="${pA.line}" fill="none" stroke="${resolvedA}" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" />`;
+  if (pA.last) {
+    const lx = Math.min(W - 3, pA.last.x).toFixed(1);
+    const ly = pA.last.y.toFixed(1);
+    inner += `<ellipse cx="${lx}" cy="${ly}" rx="4.8" ry="5.4" fill="${resolvedA}" fill-opacity="0.28" />`;
+    inner += `<ellipse cx="${lx}" cy="${ly}" rx="2.3" ry="2.7" fill="${resolvedA}" />`;
+  }
 
   return `<svg class="lx04-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${inner}</svg>`;
 }
@@ -619,13 +656,19 @@ function buildRingSVG(progress, color) {
   const sem = getThemeDef(currentPreviewTheme).semantic;
   const resolved = adaptAccentForTheme(color, currentPreviewTheme);
   const r = 36;
+  const rInner = 28.5;
   const cx = 46;
   const cy = 46;
   const circ = 2 * Math.PI * r;
   const arcLen = circ * 0.75; // 270 deg open-bottom gauge
+  const innerCirc = 2 * Math.PI * rInner;
+  const innerArc = innerCirc * 0.75;
   const filled = arcLen * Math.max(0, Math.min(1, Number(progress) || 0));
   return `
     <svg class="lx04-ring-svg" viewBox="0 0 92 92">
+      <circle cx="${cx}" cy="${cy}" r="${rInner}" fill="none" stroke="${sem.track}" stroke-width="1" stroke-opacity="0.65"
+        stroke-dasharray="${innerArc.toFixed(2)} ${innerCirc.toFixed(2)}" stroke-linecap="round"
+        transform="rotate(135 ${cx} ${cy})" />
       <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${sem.track}" stroke-width="7.5"
         stroke-dasharray="${arcLen.toFixed(2)} ${circ.toFixed(2)}" stroke-linecap="round"
         transform="rotate(135 ${cx} ${cy})" />
@@ -718,7 +761,7 @@ function previewHostKV(key, snap, os, tight = false) {
       return snap.battery_pct != null
         ? {
             k: "BAT",
-            v: `${Math.round(snap.battery_pct)}%${snap.battery_charging ? " ⚡" : ""}`,
+            v: `${Math.round(snap.battery_pct)}%${snap.battery_charging ? " · AC" : ""}`,
             color: "#34d399",
           }
         : null;
@@ -785,25 +828,59 @@ export function renderSystemIconSVG(iconOrTarget, size = 18) {
   }
 }
 
+function renderBatterySVG(charging, size = 13) {
+  return charging
+    ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="16.5" height="10" rx="2.2"/><path d="M21 10.5v3"/><path d="M11.6 8.6 8.8 12.2h2.4l-.8 3.2 2.8-3.6h-2.4l.8-3.2Z" fill="currentColor" stroke="none"/></svg>`
+    : `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="16.5" height="10" rx="2.2"/><path d="M21 10.5v3"/><rect x="5" y="9.4" width="9.5" height="5.2" rx="1" fill="currentColor" stroke="none"/></svg>`;
+}
+
+function renderMediaIconSVG(kind, size = 12) {
+  const base = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"`;
+  switch (kind) {
+    case "prev":
+      return `<svg ${base}><rect x="4.5" y="5.5" width="2.4" height="13" rx="1"/><path d="M18.5 6.4c0-.8-.9-1.3-1.6-.8l-8.4 5.6a1 1 0 0 0 0 1.6l8.4 5.6c.7.5 1.6 0 1.6-.8V6.4Z"/></svg>`;
+    case "next":
+      return `<svg ${base}><rect x="17.1" y="5.5" width="2.4" height="13" rx="1"/><path d="M5.5 6.4c0-.8.9-1.3 1.6-.8l8.4 5.6a1 1 0 0 1 0 1.6l-8.4 5.6c-.7.5-1.6 0-1.6-.8V6.4Z"/></svg>`;
+    case "pause":
+      return `<svg ${base}><rect x="6" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.4"/></svg>`;
+    case "play":
+      return `<svg ${base}><path d="M7.5 5.6c0-.9 1-1.4 1.7-.9l9.7 6.4a1.1 1.1 0 0 1 0 1.8l-9.7 6.4c-.7.5-1.7 0-1.7-.9V5.6Z"/></svg>`;
+    case "reset":
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`;
+    case "photo":
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5" fill="currentColor" stroke="none"/><path d="m21 15.5-4.8-4.5-6.2 6.2-2.6-2.4L3 18.5"/></svg>`;
+    default:
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor" fill-opacity="0.2"/><circle cx="17.5" cy="16" r="2.5" fill="currentColor" fill-opacity="0.2"/></svg>`;
+  }
+}
+
 export function renderWeatherIconSVG(icon, size = 18) {
-  const common = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"`;
+  const isLight = getThemeDef(currentPreviewTheme).mode === "light";
+  const sunCol = isLight ? "#d97706" : "#fbbf24";
+  const moonCol = isLight ? "#4f46e5" : "#93c5fd";
+  const cloudCol = isLight ? "#475569" : "#cbd5e1";
+  const rainCol = isLight ? "#0284c7" : "#38bdf8";
+  const snowCol = isLight ? "#0284c7" : "#bae6fd";
+  const fogCol = isLight ? "#64748b" : "#94a3b8";
+  const stormCol = isLight ? "#d97706" : "#fbbf24";
+  const common = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`;
   switch (icon) {
     case "sun":
-      return `<svg ${common} style="color:#fbbf24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`;
+      return `<svg ${common} style="color:${sunCol}"><circle cx="12" cy="12" r="4.2" fill="currentColor" fill-opacity="0.22"/><path d="M12 2.4v2.1m0 15v2.1M4.93 4.93l1.48 1.48m11.18 11.18 1.48 1.48M2.4 12h2.1m15 0h2.1M4.93 19.07l1.48-1.48m11.18-11.18 1.48-1.48"/></svg>`;
     case "moon":
-      return `<svg ${common} style="color:#93c5fd"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`;
+      return `<svg ${common} style="color:${moonCol}"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.8 6.8 0 0 0 9.7 9.7Z" fill="currentColor" fill-opacity="0.2"/><circle cx="18.2" cy="6.2" r="1" fill="currentColor" stroke="none"/></svg>`;
     case "partly_cloudy":
-      return `<svg ${common} style="color:#cbd5e1"><path d="M12 3v1.5M5.6 5.6l1.1 1.1M18.4 5.6l-1.1 1.1" stroke="#fbbf24"/><circle cx="12" cy="10" r="3" stroke="#fbbf24"/><path d="M7 18h10a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8 11.5 3 3 0 0 0 7 18z" fill="#131823"/></svg>`;
+      return `<svg ${common} style="color:${cloudCol}"><path d="M15.5 3.4v1.4m4.2 1.2-1 1M20.8 10h-1.4" stroke="${sunCol}"/><circle cx="15.5" cy="9.2" r="3" stroke="${sunCol}" fill="${sunCol}" fill-opacity="0.22"/><path d="M6.8 18.5h10.2a3.3 3.3 0 0 0 .5-6.56 4.8 4.8 0 0 0-9.15-.6A3.2 3.2 0 0 0 6.8 18.5Z" fill="currentColor" fill-opacity="0.16"/></svg>`;
     case "fog":
-      return `<svg ${common} style="color:#94a3b8"><path d="M4 10h16M3 14h18M6 18h12"/></svg>`;
+      return `<svg ${common} style="color:${fogCol}"><path d="M6.5 13h11a3 3 0 0 0 .4-5.96 4.4 4.4 0 0 0-8.4-.55A2.9 2.9 0 0 0 6.5 13Z" fill="currentColor" fill-opacity="0.14"/><path d="M4.5 16.5h15M6.5 20h11"/></svg>`;
     case "rain":
-      return `<svg ${common} style="color:#38bdf8"><path d="M6 14h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8 7.5 3 3 0 0 0 6 14z" stroke="#94a3b8"/><path d="M8 17l-1 3m5-3-1 3m5-3-1 3"/></svg>`;
+      return `<svg ${common} style="color:${cloudCol}"><path d="M6.5 14h11a3.2 3.2 0 0 0 .45-6.36 4.6 4.6 0 0 0-8.8-.6A3.1 3.1 0 0 0 6.5 14Z" fill="currentColor" fill-opacity="0.16"/><path d="M8.5 17.2 7.2 20.4m5.3-3.2-1.3 3.2m5.3-3.2-1.3 3.2" stroke="${rainCol}"/></svg>`;
     case "snow":
-      return `<svg ${common} style="color:#e0f2fe"><path d="M6 13h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8 6.5 3 3 0 0 0 6 13z" stroke="#94a3b8"/><circle cx="8" cy="17.5" r="1" fill="currentColor"/><circle cx="12" cy="19" r="1" fill="currentColor"/><circle cx="16" cy="17.5" r="1" fill="currentColor"/></svg>`;
+      return `<svg ${common} style="color:${cloudCol}"><path d="M6.5 13.6h11a3.2 3.2 0 0 0 .45-6.36 4.6 4.6 0 0 0-8.8-.6 3.1 3.1 0 0 0-2.65 6.96Z" fill="currentColor" fill-opacity="0.16"/><circle cx="8.5" cy="17.8" r="1.15" fill="${snowCol}" stroke="none"/><circle cx="12.2" cy="19.6" r="1.15" fill="${snowCol}" stroke="none"/><circle cx="15.8" cy="17.8" r="1.15" fill="${snowCol}" stroke="none"/></svg>`;
     case "storm":
-      return `<svg ${common} style="color:#f59e0b"><path d="M6 13h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8 6.5 3 3 0 0 0 6 13z" stroke="#94a3b8"/><polygon points="13 13 9 18 12 18 11 22 15 16 12 16 13 13" fill="currentColor" stroke="none"/></svg>`;
+      return `<svg ${common} style="color:${cloudCol}"><path d="M6.5 13.5h11a3.2 3.2 0 0 0 .45-6.36 4.6 4.6 0 0 0-8.8-.6A3.1 3.1 0 0 0 6.5 13.5Z" fill="currentColor" fill-opacity="0.16"/><polygon points="13.2 13.2 9.4 18.2 12.1 18.2 11 22.2 15.2 16.6 12.4 16.6 13.2 13.2" fill="${stormCol}" stroke="none"/></svg>`;
     default:
-      return `<svg ${common} style="color:#94a3b8"><path d="M6.5 17h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8.5 10.5 3 3 0 0 0 6.5 17z"/></svg>`;
+      return `<svg ${common} style="color:${cloudCol}"><path d="M6.5 17.5h11a3.5 3.5 0 0 0 .5-6.96 5 5 0 0 0-9.5-.54 3.4 3.4 0 0 0-2 7.5Z" fill="currentColor" fill-opacity="0.16"/></svg>`;
   }
 }
 
@@ -943,13 +1020,13 @@ function renderMetricWidgetInner(w, wide) {
             <span class="lx04-sr-lbl">${escapeHTML(b.label)}${b.tag ? `<span class="lx04-sr-tag">${escapeHTML(b.tag)}</span>` : ""}</span>
             <span class="lx04-sr-val mono ${escapeHTML(b.level || "")}">${escapeHTML(b.value)}</span>
           </div>
-          <div class="lx04-bar" style="margin-top:3px"><div class="lx04-bar-fill" style="width:${pct}%;background:${escapeHTML(fill)}"></div></div>
+          <div class="lx04-bar" style="margin-top:3px"><div class="lx04-bar-fill" style="width:${pct}%;--bar-color:${escapeHTML(fill)}"></div></div>
         </div>`;
     };
     return `
       <div class="lx04-head">
         <span>${escapeHTML(w.label || "RAM & DISK")}</span>
-        ${w.meta ? `<span class="lx04-meta-pill mono" style="--pill-accent:${escapeHTML(w.color || "#a78bfa")}">${escapeHTML(w.meta)}</span>` : ""}
+        ${w.meta ? `<span class="lx04-meta-pill mono" style="--pill-accent:${escapeHTML(adaptAccentForTheme(w.color || "#a78bfa", currentPreviewTheme))}">${escapeHTML(w.meta)}</span>` : ""}
       </div>
       <div class="lx04-sr-body">
         <div class="lx04-sr-mem">${memBars.map(renderBar).join("")}</div>
@@ -957,23 +1034,24 @@ function renderMetricWidgetInner(w, wide) {
       </div>`;
   }
   if (w.kind === "stat_pair") {
-    const cB = w.color_b || "#f59e0b";
+    const cA = primaryColorFor(w);
+    const cB = adaptAccentForTheme(w.color_b || "#f59e0b", currentPreviewTheme);
     return `
       <div class="lx04-head">
         <span>${escapeHTML(w.label)}</span>
         <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
       </div>
       <div class="lx04-pair">
-        <div><span class="lx04-pair-a" style="${w.color ? `color:${escapeHTML(w.color)}` : ""}">${escapeHTML(w.a_label)}</span>${escapeHTML(w.a_value)}</div>
-        <div><span class="lx04-pair-b" style="color:${escapeHTML(cB)}">${escapeHTML(w.b_label)}</span>${escapeHTML(w.b_value)}</div>
+        <div class="lx04-pair-tile"><span class="lx04-pair-lbl"><span class="lx04-metric-dot" style="background:${escapeHTML(cA)}"></span><span class="lx04-pair-a" style="color:${escapeHTML(cA)}">${escapeHTML(w.a_label)}</span></span><span class="lx04-pair-val mono">${escapeHTML(w.a_value)}</span></div>
+        <div class="lx04-pair-tile"><span class="lx04-pair-lbl"><span class="lx04-metric-dot" style="background:${escapeHTML(cB)}"></span><span class="lx04-pair-b" style="color:${escapeHTML(cB)}">${escapeHTML(w.b_label)}</span></span><span class="lx04-pair-val mono">${escapeHTML(w.b_value)}</span></div>
       </div>`;
   }
   if (w.kind === "ring") {
     const color = barColorFor(w);
     return `
       <div class="lx04-head">
-        <span>${escapeHTML(w.label)}</span>
-        ${w.meta ? `<span class="lx04-meta-pill" style="--pill-accent:${escapeHTML(w.color || "#7dd3fc")}">${escapeHTML(w.meta)}</span>` : ""}
+        <span class="lx04-head-title"><span class="lx04-metric-dot" style="background:${escapeHTML(color)}"></span>${escapeHTML(w.label)}</span>
+        ${w.meta ? `<span class="lx04-meta-pill" style="--pill-accent:${escapeHTML(adaptAccentForTheme(w.color || "#7dd3fc", currentPreviewTheme))}">${escapeHTML(w.meta)}</span>` : ""}
       </div>
       <div class="lx04-ring-wrap">
         ${buildRingSVG(w.progress, color)}
@@ -986,11 +1064,11 @@ function renderMetricWidgetInner(w, wide) {
   }
   if (w.kind === "sparkline" && w.a_value != null) {
     const cA = primaryColorFor(w);
-    const cB = w.color_b || "#f59e0b";
+    const cB = adaptAccentForTheme(w.color_b || "#f59e0b", currentPreviewTheme);
     const spark = buildSparkSVG(w.series, w.series_b, cA, wide, cB);
     return `
       <div class="lx04-head">
-        <span>${escapeHTML(w.label)}</span>
+        <span class="lx04-head-title"><span class="lx04-metric-dot" style="background:${escapeHTML(cA)}"></span>${escapeHTML(w.label)}</span>
         <span class="lx04-sub">${escapeHTML(w.sub || "")}</span>
       </div>
       <div class="lx04-pair-inline">
@@ -1016,7 +1094,7 @@ function renderMetricWidgetInner(w, wide) {
         : "";
     return `
       <div class="lx04-head">
-        <span>${escapeHTML(w.label)}</span>
+        <span class="lx04-head-title"><span class="lx04-metric-dot" style="background:${escapeHTML(sparkColor)}"></span>${escapeHTML(w.label)}</span>
         ${rightHeader}
       </div>
       <div class="lx04-val-row">
@@ -1030,14 +1108,14 @@ function renderMetricWidgetInner(w, wide) {
   const pct = Math.max(0, Math.min(100, Math.round((w.progress ?? 0) * 100)));
   const bar =
     w.progress != null
-      ? `<div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;background:${color}"></div></div>`
+      ? `<div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;--bar-color:${escapeHTML(color)}"></div></div>`
       : "";
   const rightHeader = w.meta
-    ? `<span class="lx04-meta">${escapeHTML(w.meta)}</span>`
+    ? `<span class="lx04-meta-pill mono" style="--pill-accent:${escapeHTML(color)}">${escapeHTML(w.meta)}</span>`
     : `<span class="lx04-sub">${escapeHTML(w.sub || "")}</span>`;
   return `
     <div class="lx04-head">
-      <span>${escapeHTML(w.label)}</span>
+      <span class="lx04-head-title"><span class="lx04-metric-dot" style="background:${escapeHTML(color)}"></span>${escapeHTML(w.label)}</span>
       ${rightHeader}
     </div>
     <div class="lx04-val-row">
@@ -1314,10 +1392,15 @@ function applyStageScale(container, dims, isPortrait) {
   }
 }
 
-function renderActionIconHTML(action, px) {
+function renderActionIconHTML(action, px, overrideColor = "") {
   if (!action) return "";
   if (String(action.icon || "").startsWith("sys:")) {
-    return renderSystemIconSVG(action.icon, px);
+    const wellCol = adaptAccentForTheme(
+      overrideColor || action.color || "#38bdf8",
+      currentPreviewTheme,
+    );
+    const svgPx = Math.max(12, Math.round(px * 0.56));
+    return `<span class="lx04-ico-well" style="--well-accent:${escapeHTML(wellCol)};width:${px}px;height:${px}px">${renderSystemIconSVG(action.icon, svgPx)}</span>`;
   }
   if (action.icon) {
     return `<img src="/api/console/icons/${encodeURIComponent(action.icon)}.png" alt="" />`;
@@ -1355,7 +1438,7 @@ function renderCanvasCardInner(c, ctx) {
     const wInfo = c.show_weather ? weather : null;
     if (isShort) {
       const wxChip = wInfo
-        ? `<span class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, 14)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}°</span></span>`
+        ? `<span class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, 15)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}°</span></span>`
         : "";
       return {
         extraCls: "compact-row",
@@ -1370,12 +1453,77 @@ function renderCanvasCardInner(c, ctx) {
       };
     }
     const isHeroFull = widthFrac >= 0.75 && isTall;
-    const timePx = isHeroFull ? 60 : isWide && isTall ? 48 : isWide ? 36 : 24;
-    const datePx = isHeroFull ? 14 : isNarrow ? 10 : 12.5;
+    const isBalancedSplit = Boolean(wInfo) && !isNarrow && !isHeroFull;
+    const timePx = isHeroFull
+      ? 60
+      : isWide && isTall
+        ? 46
+        : isBalancedSplit
+          ? 38
+          : isWide
+            ? 36
+            : 24;
+    const datePx = isHeroFull ? 14 : isNarrow ? 10 : 11.5;
+
+    let hostBarHTML = "";
+    if (c.show_host_bar && snap) {
+      const up = formatCompactUptime(snap.uptime_sec);
+      const okCol = adaptAccentForTheme("#34d399", currentPreviewTheme);
+      const ramCol = adaptAccentForTheme("#a78bfa", currentPreviewTheme);
+      const bat =
+        snap.battery_pct != null
+          ? `<span class="lx04-clock-bat">${renderBatterySVG(Boolean(snap.battery_charging), 11)}<b>${Math.round(snap.battery_pct)}%</b></span>`
+          : "";
+      hostBarHTML = `
+        <div class="lx04-clock-hostbar mono ${isHeroFull ? "hero-pill" : ""}">
+          <span>UP <b>${escapeHTML(up)}</b></span>
+          ${bat}
+          <span style="color:${okCol}">CPU <b>${Math.round(snap.cpu_percent || 0)}%</b></span>
+          <span style="color:${ramCol}">RAM <b>${Math.round(snap.ram_percent || 0)}%</b></span>
+        </div>`;
+    }
+
+    if (isBalancedSplit) {
+      const condCity = [wInfo.condition, wInfo.city].filter(Boolean).join(" · ");
+      const rangeFeels = `${getLang() === "zh" ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}° · ↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}°`;
+      const aqiCol = adaptAccentForTheme(
+        wInfo.aqi <= 50 ? "#34d399" : wInfo.aqi <= 100 ? "#f5b041" : "#f06565",
+        currentPreviewTheme,
+      );
+      return {
+        extraCls: "",
+        html: `
+          <div class="lx04-bento-clock balanced ${c.borderless ? "hero" : ""}">
+            <div class="lx04-clock-bal-top">
+              <div class="lx04-clock-bal-left">
+                <div class="lx04-bento-clock-time mono" style="font-size:${timePx}px;${accent ? `color:${escapeHTML(accent)}` : ""}">${renderClockTimeHTML(Boolean(c.show_seconds), true)}</div>
+                <div class="lx04-bento-clock-date" style="font-size:${datePx}px">${escapeHTML(dateNowFormatted())}</div>
+              </div>
+              <div class="lx04-clock-bal-right">
+                <div class="lx04-clock-bal-wxrow">
+                  ${renderWeatherIconSVG(wInfo.icon, 24)}
+                  <span class="lx04-clock-bal-deg mono">${Math.round(wInfo.temp)}°</span>
+                </div>
+                <div class="lx04-clock-bal-cond">${escapeHTML(condCity || "Weather")}</div>
+              </div>
+            </div>
+            <div class="lx04-clock-bal-bot">
+              <span class="lx04-clock-wx-bot mono">${escapeHTML(rangeFeels)}</span>
+              ${wInfo.aqi > 0 ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}</span>` : ""}
+            </div>
+            ${hostBarHTML}
+          </div>`,
+      };
+    }
+
     let weatherHTML = "";
     if (wInfo) {
       const condCity = [wInfo.condition, wInfo.city].filter(Boolean).join(" · ");
       const rangeFeels = `↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}° · ${getLang() === "zh" ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}°`;
+      const aqiCol = adaptAccentForTheme(
+        wInfo.aqi <= 50 ? "#34d399" : wInfo.aqi <= 100 ? "#f5b041" : "#f06565",
+        currentPreviewTheme,
+      );
       if (isNarrow) {
         weatherHTML = `<div class="lx04-clock-wx compact">${renderWeatherIconSVG(wInfo.icon, 16)}<span class="lx04-clock-wx-temp mono">${Math.round(wInfo.temp)}°</span></div>`;
       } else {
@@ -1384,26 +1532,11 @@ function renderCanvasCardInner(c, ctx) {
             ${renderWeatherIconSVG(wInfo.icon, isHeroFull ? 28 : 22)}
             <span class="lx04-clock-wx-deg mono">${Math.round(wInfo.temp)}°</span>
             <div class="lx04-clock-wx-stack">
-              <div class="lx04-clock-wx-top">${escapeHTML(condCity || "Weather")}${wInfo.aqi > 0 ? `<span class="lx04-aqi-mini mono">AQI ${wInfo.aqi}</span>` : ""}</div>
+              <div class="lx04-clock-wx-top">${escapeHTML(condCity || "Weather")}${wInfo.aqi > 0 ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}</span>` : ""}</div>
               <div class="lx04-clock-wx-bot mono">${escapeHTML(rangeFeels)}</div>
             </div>
           </div>`;
       }
-    }
-    let hostBarHTML = "";
-    if (c.show_host_bar && snap) {
-      const up = formatCompactUptime(snap.uptime_sec);
-      const bat =
-        snap.battery_pct != null
-          ? `<span>BAT <b>${Math.round(snap.battery_pct)}%${snap.battery_charging ? "⚡" : ""}</b></span>`
-          : "";
-      hostBarHTML = `
-        <div class="lx04-clock-hostbar mono">
-          <span>UP <b>${escapeHTML(up)}</b></span>
-          ${bat}
-          <span style="color:#34d399">CPU <b>${Math.round(snap.cpu_percent || 0)}%</b></span>
-          <span style="color:#a78bfa">RAM <b>${Math.round(snap.ram_percent || 0)}%</b></span>
-        </div>`;
     }
     return {
       extraCls: "",
@@ -1425,13 +1558,14 @@ function renderCanvasCardInner(c, ctx) {
         const moon = computeMoonPhase();
         const sr = wInfo?.sunrise || "06:30";
         const ss = wInfo?.sunset || "18:00";
+        const sunAccent = adaptAccentForTheme("#fbbf24", currentPreviewTheme);
         return {
           extraCls: "compact-row",
           html: `
             <div class="lx04-wx-strip mono">
-              <span>☀ ${escapeHTML(sr)}</span>
-              <span>☾ ${escapeHTML(ss)}</span>
-              <span class="lx04-meta-pill" style="--pill-accent:#fbbf24">${moon.emoji} ${escapeHTML(moon.illum)}%</span>
+              <span class="lx04-inline-ico">${renderWeatherIconSVG("sun", 12)}<span>${escapeHTML(sr)}</span></span>
+              <span class="lx04-inline-ico">${renderWeatherIconSVG("moon", 12)}<span>${escapeHTML(ss)}</span></span>
+              <span class="lx04-meta-pill" style="--pill-accent:${sunAccent}">${escapeHTML(moon.illum)}%</span>
             </div>`,
         };
       }
@@ -1444,8 +1578,10 @@ function renderCanvasCardInner(c, ctx) {
       const uSym = wInfo.unit === "f" ? "°F" : "°C";
       if (mode === "aqi") {
         const aqi = wInfo.aqi || 0;
-        const aqiCol =
-          aqi <= 50 ? "#34d399" : aqi <= 100 ? "#f5b041" : aqi <= 150 ? "#fb923c" : "#f06565";
+        const aqiCol = adaptAccentForTheme(
+          aqi <= 50 ? "#34d399" : aqi <= 100 ? "#f5b041" : aqi <= 150 ? "#fb923c" : "#f06565",
+          currentPreviewTheme,
+        );
         return {
           extraCls: "compact-row",
           html: `
@@ -1462,8 +1598,8 @@ function renderCanvasCardInner(c, ctx) {
           hours.length > 0
             ? hours
                 .map(
-                  (h) => `
-                    <div class="lx04-wx-strip-h">
+                  (h, idx) => `
+                    <div class="lx04-wx-strip-h ${idx === 0 ? "is-today" : ""}">
                       <span class="mono">${escapeHTML(String(h.time || "").slice(0, 2))}h</span>
                       ${renderWeatherIconSVG(h.icon, 13)}
                       <b class="mono">${Math.round(h.temp)}°</b>
@@ -1492,23 +1628,40 @@ function renderCanvasCardInner(c, ctx) {
       const moon = computeMoonPhase();
       const sr = wInfo?.sunrise || "06:30";
       const ss = wInfo?.sunset || "18:00";
+      const sunAccent = adaptAccentForTheme("#f59e0b", currentPreviewTheme);
+      const sunDotCol = adaptAccentForTheme("#fbbf24", currentPreviewTheme);
+      const sem = getThemeDef(currentPreviewTheme).semantic;
+      sparkGradSeq += 1;
+      const sunGradId = `sunArc${sparkGradSeq}`;
       return {
         extraCls: "",
         html: `
           <div class="lx04-head">
             <span>${escapeHTML(c.title || t("canvas.item.weather_sun_moon"))}</span>
-            <span class="lx04-meta-pill mono" style="--pill-accent:#fbbf24">${escapeHTML(moon.illum)}%</span>
+            <span class="lx04-meta-pill mono" style="--pill-accent:${sunAccent}">${escapeHTML(moon.illum)}%</span>
           </div>
           <div class="lx04-sunmoon-arc">
-            <svg viewBox="0 0 140 38" class="lx04-sun-svg">
-              <line x1="8" y1="32" x2="132" y2="32" stroke="#222c3f" stroke-width="1"/>
-              <path d="M12,32 Q70,-6 128,32" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="3 2"/>
-              <circle cx="82" cy="14" r="4.5" fill="#fbbf24"/>
+            <svg viewBox="0 0 140 42" class="lx04-sun-svg">
+              <defs>
+                <linearGradient id="${sunGradId}" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="${sunDotCol}" stop-opacity="0.28"/>
+                  <stop offset="100%" stop-color="${sunDotCol}" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <line x1="8" y1="34" x2="132" y2="34" stroke="${sem.track}" stroke-width="1"/>
+              <path d="M12,34 Q46,4 82,16 L82,34 Z" fill="url(#${sunGradId})"/>
+              <path d="M12,34 Q46,4 82,16" fill="none" stroke="${sunAccent}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M82,16 Q106,23 128,34" fill="none" stroke="${sunAccent}" stroke-opacity="0.45" stroke-width="1.6" stroke-dasharray="3 3" stroke-linecap="round"/>
+              <circle cx="82" cy="16" r="7.5" fill="${sunDotCol}" fill-opacity="0.22"/>
+              <circle cx="82" cy="16" r="4" fill="${sunDotCol}"/>
             </svg>
-            <div class="lx04-sunmoon-times mono"><span>☀ ${escapeHTML(sr)}</span><span>☾ ${escapeHTML(ss)}</span></div>
+            <div class="lx04-sunmoon-times mono">
+              <span class="lx04-inline-ico">${renderWeatherIconSVG("sun", 11)}<span>${escapeHTML(sr)}</span></span>
+              <span class="lx04-inline-ico">${renderWeatherIconSVG("moon", 11)}<span>${escapeHTML(ss)}</span></span>
+            </div>
           </div>
           <div class="lx04-sunmoon-foot">
-            <span class="lx04-moon-badge">${moon.emoji} ${escapeHTML(getLang() === "zh" ? moon.zh : moon.en)}</span>
+            <span class="lx04-moon-badge lx04-inline-ico">${renderWeatherIconSVG("moon", 12)}<span>${escapeHTML(getLang() === "zh" ? moon.zh : moon.en)}</span></span>
           </div>`,
       };
     }
@@ -1521,8 +1674,10 @@ function renderCanvasCardInner(c, ctx) {
     const uSym = wInfo.unit === "f" ? "°F" : "°C";
     if (mode === "aqi") {
       const aqi = wInfo.aqi || 0;
-      const aqiCol =
-        aqi <= 50 ? "#34d399" : aqi <= 100 ? "#f5b041" : aqi <= 150 ? "#fb923c" : "#f06565";
+      const aqiCol = adaptAccentForTheme(
+        aqi <= 50 ? "#34d399" : aqi <= 100 ? "#f5b041" : aqi <= 150 ? "#fb923c" : "#f06565",
+        currentPreviewTheme,
+      );
       const pct = Math.min(100, Math.round((aqi / 200) * 100));
       return {
         extraCls: "",
@@ -1531,12 +1686,12 @@ function renderCanvasCardInner(c, ctx) {
             <span>${escapeHTML(c.title || wInfo.city || "AQI")}</span>
             <span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">${aqi > 0 ? `${aqi} · ${escapeHTML(wInfo.aqi_label || "Good")}` : "N/A"}</span>
           </div>
-          <div class="lx04-bar" style="margin:5px 0"><div class="lx04-bar-fill" style="width:${pct}%;background:${aqiCol}"></div></div>
+          <div class="lx04-bar" style="margin:5px 0"><div class="lx04-bar-fill" style="width:${pct}%;--bar-color:${aqiCol}"></div></div>
           <div class="lx04-aqi-grid mono">
-            <div><span>PM2.5</span><b>${wInfo.pm25 != null ? Number(wInfo.pm25).toFixed(1) : "—"}</b></div>
-            <div><span>PM10</span><b>${wInfo.pm10 != null ? Number(wInfo.pm10).toFixed(1) : "—"}</b></div>
-            <div><span>RH</span><b>${wInfo.humidity ? `${wInfo.humidity}%` : "—"}</b></div>
-            <div><span>UV</span><b>${wInfo.uv_index != null ? Number(wInfo.uv_index).toFixed(1) : "—"}</b></div>
+            <div class="lx04-aqi-cell"><span>PM2.5</span><b>${wInfo.pm25 != null ? Number(wInfo.pm25).toFixed(1) : "—"}</b></div>
+            <div class="lx04-aqi-cell"><span>PM10</span><b>${wInfo.pm10 != null ? Number(wInfo.pm10).toFixed(1) : "—"}</b></div>
+            <div class="lx04-aqi-cell"><span>RH</span><b>${wInfo.humidity ? `${wInfo.humidity}%` : "—"}</b></div>
+            <div class="lx04-aqi-cell"><span>UV</span><b>${wInfo.uv_index != null ? Number(wInfo.uv_index).toFixed(1) : "—"}</b></div>
           </div>`,
       };
     }
@@ -1546,28 +1701,33 @@ function renderCanvasCardInner(c, ctx) {
         hours.length > 0
           ? hours
               .map(
-                (h) => `
-                  <div class="lx04-wx-h">
+                (h, idx) => `
+                  <div class="lx04-wx-h ${idx === 0 ? "is-today" : ""}">
                     <span class="mono">${escapeHTML(String(h.time || "").slice(0, 2))}h</span>
-                    ${renderWeatherIconSVG(h.icon, 14)}
+                    ${renderWeatherIconSVG(h.icon, 16)}
                     <b class="mono">${Math.round(h.temp)}°</b>
                   </div>`,
               )
               .join("")
           : `<div class="lx04-sub">Forecast pending…</div>`;
+      const fcAccent = adaptAccentForTheme("#38bdf8", currentPreviewTheme);
       return {
         extraCls: "",
         html: `
           <div class="lx04-head">
             <span>${escapeHTML(c.title || wInfo.city || "FORECAST")}</span>
-            <span class="lx04-meta-pill mono" style="--pill-accent:#38bdf8">${Math.round(wInfo.temp)}${uSym} · ${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span>
+            <span class="lx04-meta-pill mono" style="--pill-accent:${fcAccent}">${Math.round(wInfo.temp)}${uSym} · ${Math.round(wInfo.lo)}°/${Math.round(wInfo.hi)}°</span>
           </div>
           <div class="lx04-wx-hours">${hrHTML}</div>`,
       };
     }
+    const aqiCol = adaptAccentForTheme(
+      wInfo.aqi <= 50 ? "#34d399" : "#f5b041",
+      currentPreviewTheme,
+    );
     const aqiPill =
       wInfo.aqi > 0
-        ? `<span class="lx04-meta-pill mono" style="--pill-accent:${wInfo.aqi <= 50 ? "#34d399" : "#f5b041"}">AQI ${wInfo.aqi}</span>`
+        ? `<span class="lx04-meta-pill mono" style="--pill-accent:${aqiCol}">AQI ${wInfo.aqi}</span>`
         : `<span class="lx04-sub">${escapeHTML(wInfo.condition || "")}</span>`;
     return {
       extraCls: "",
@@ -1576,9 +1736,9 @@ function renderCanvasCardInner(c, ctx) {
           <span>${escapeHTML(c.title || wInfo.city || "WEATHER")}</span>
           ${aqiPill}
         </div>
-        <div class="lx04-wx-main">
-          ${renderWeatherIconSVG(wInfo.icon, isNarrow ? 22 : 28)}
+        <div class="lx04-wx-main ${isNarrow ? "" : "split"}">
           <span class="lx04-val mono">${Math.round(wInfo.temp)}<span class="lx04-unit">${uSym}</span></span>
+          ${renderWeatherIconSVG(wInfo.icon, isNarrow ? 24 : 34)}
         </div>
         <div class="lx04-sub mono">↑${Math.round(wInfo.hi)}° ↓${Math.round(wInfo.lo)}° · ${getLang() === "zh" ? "体感" : "Feels"} ${Math.round(wInfo.feels_like)}°${wInfo.humidity ? ` · ${wInfo.humidity}%` : ""}</div>`,
     };
@@ -1615,7 +1775,7 @@ function renderCanvasCardInner(c, ctx) {
       .slice(0, 4)
       .map((m) => {
         const tile = synthesizeQuadTile(m, snap, thresholds);
-        const stripe = semColors[m] || "#38bdf8";
+        const stripe = adaptAccentForTheme(semColors[m] || "#38bdf8", currentPreviewTheme);
         const pct =
           m === "cpu"
             ? Math.round(snap?.cpu_percent || 0)
@@ -1626,18 +1786,21 @@ function renderCanvasCardInner(c, ctx) {
                 : m === "disk"
                   ? Math.round(snap?.disk_percent || 0)
                   : 35;
-        const subLine =
+        const inlineSub =
           m === "ram" && snap?.ram_total_gb
-            ? `<div class="lx04-quad-sub mono">${(snap.ram_used_gb || 0).toFixed(1)} / ${Math.round(snap.ram_total_gb)} GB</div>`
+            ? `<span class="lx04-quad-sub-inline mono">${(snap.ram_used_gb || 0).toFixed(1)}G</span>`
             : "";
         return `
           <div class="lx04-quad-item capsule">
             <div class="lx04-quad-top">
-              <span class="lx04-quad-lbl" style="color:${stripe}">${escapeHTML(tile.label)}</span>
+              <span class="lx04-quad-lbl-wrap">
+                <span class="lx04-quad-dot" style="background:${stripe}"></span>
+                <span class="lx04-quad-lbl" style="color:${stripe}">${escapeHTML(tile.label)}</span>
+                ${inlineSub}
+              </span>
               <span class="lx04-quad-val mono ${escapeHTML(tile.level)}">${escapeHTML(tile.value)}</span>
             </div>
-            ${subLine}
-            <div class="lx04-quad-bar"><span style="width:${Math.min(100, Math.max(4, pct))}%;background:${stripe}"></span></div>
+            <div class="lx04-quad-bar"><span style="width:${Math.min(100, Math.max(4, pct))}%;--bar-color:${stripe}"></span></div>
           </div>`;
       })
       .join("");
@@ -1650,9 +1813,10 @@ function renderCanvasCardInner(c, ctx) {
   if (c.type === "host") {
     const osBadgeRaw = snap?.os_version || String(os || "").toUpperCase();
     const osBadge = compactHardwareLabel(osBadgeRaw, isNarrow || !isWide);
+    const batCol = adaptAccentForTheme("#34d399", currentPreviewTheme);
     const batBadge =
       snap?.battery_pct != null
-        ? `<span class="lx04-meta-pill mono" style="--pill-accent:#34d399">${snap.battery_charging ? "⚡ " : ""}${Math.round(snap.battery_pct)}%</span>`
+        ? `<span class="lx04-meta-pill mono lx04-inline-ico" style="--pill-accent:${batCol}">${renderBatterySVG(Boolean(snap.battery_charging), 11)}<span>${Math.round(snap.battery_pct)}%</span></span>`
         : "";
     const fields =
       Array.isArray(c.host_fields) && c.host_fields.length > 0
@@ -1665,7 +1829,7 @@ function renderCanvasCardInner(c, ctx) {
         .slice(0, isWide ? 3 : 1)
         .map(
           (kv) =>
-            `<span class="lx04-ff-kv"><span class="lx04-ff-k" style="color:${kv.color}">${escapeHTML(kv.k)}</span><span class="lx04-ff-v mono">${escapeHTML(kv.v)}</span></span>`,
+            `<span class="lx04-ff-kv"><span class="lx04-ff-dot" style="background:${adaptAccentForTheme(kv.color, currentPreviewTheme)}"></span><span class="lx04-ff-k" style="color:${adaptAccentForTheme(kv.color, currentPreviewTheme)}">${escapeHTML(kv.k)}</span><span class="lx04-ff-v mono">${escapeHTML(kv.v)}</span></span>`,
         )
         .join("");
       return {
@@ -1684,24 +1848,33 @@ function renderCanvasCardInner(c, ctx) {
       .filter(Boolean)
       .slice(0, maxItems);
     const singleCol = isNarrow || rawItems.length <= 4;
-    const kvRows = rawItems
-      .map(
-        (kv) =>
-          `<div class="lx04-ff-kv"><span class="lx04-ff-k" style="color:${kv.color}">${escapeHTML(kv.k)}</span><span class="lx04-ff-v mono">${escapeHTML(kv.v)}</span></div>`,
-      )
-      .join("");
+    const renderKV = (kv) => {
+      const cCol = adaptAccentForTheme(kv.color, currentPreviewTheme);
+      return `<div class="lx04-ff-kv"><span class="lx04-ff-k-wrap"><span class="lx04-ff-dot" style="background:${cCol}"></span><span class="lx04-ff-k" style="color:${cCol}">${escapeHTML(kv.k)}</span></span><span class="lx04-ff-v mono">${escapeHTML(kv.v)}</span></div>`;
+    };
+    const useDualTrays = (isTall || isHero) && !singleCol && rawItems.length > 4;
+    let bodyHTML = "";
+    if (useDualTrays) {
+      const mid = Math.ceil(rawItems.length / 2);
+      bodyHTML = `
+        <div class="lx04-ff-trays">
+          <div class="lx04-ff-tray">${rawItems.slice(0, mid).map(renderKV).join("")}</div>
+          <div class="lx04-ff-tray">${rawItems.slice(mid).map(renderKV).join("")}</div>
+        </div>`;
+    } else {
+      bodyHTML = `<div class="lx04-ff-grid ${singleCol ? "single" : ""}">${rawItems.map(renderKV).join("")}</div>`;
+    }
     return {
       extraCls: "",
       html: `
-        <div class="lx04-head">
-          <span>${escapeHTML(c.title || "HOST")}</span>
-          <span class="lx04-meta-pill">${escapeHTML(osBadge)}</span>
-        </div>
-        <div class="lx04-ff-title">
+        <div class="lx04-ff-header">
           <span class="lx04-bento-host-name">${escapeHTML(hostName || "ondee")}</span>
-          ${batBadge}
+          <div class="lx04-ff-badges">
+            <span class="lx04-meta-pill">${escapeHTML(osBadge)}</span>
+            ${batBadge}
+          </div>
         </div>
-        <div class="lx04-ff-grid ${singleCol ? "single" : ""}">${kvRows}</div>`,
+        ${bodyHTML}`,
     };
   }
 
@@ -1709,14 +1882,17 @@ function renderCanvasCardInner(c, ctx) {
     const avail = audio ? Boolean(audio.available) : true;
     const vol = audio?.available ? Math.max(0, Math.min(100, Math.round(audio.volume))) : 65;
     const muted = Boolean(audio?.muted);
-    const fillColor = muted ? "#f5b041" : accent || "#38bdf8";
+    const fillColor = adaptAccentForTheme(
+      muted ? "#f5b041" : accent || "#38bdf8",
+      currentPreviewTheme,
+    );
     if (isShort) {
       return {
         extraCls: "compact-row",
         html: `
           <div class="lx04-vol-inline">
             <button type="button" class="lx04-vol-btn ${muted ? "muted" : ""}" style="width:26px;flex:0 0 26px" data-vol-op="mute_toggle" title="Mute">${renderSystemIconSVG(muted ? "mute_toggle" : "volume_up", 12)}</button>
-            <div class="lx04-vol-pill-track" style="flex:1;height:16px;margin:0"><div class="lx04-vol-pill-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div><span class="lx04-vol-pill-txt mono">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span></div>
+            <div class="lx04-vol-pill-track" style="flex:1;height:14px;margin:0"><div class="lx04-vol-pill-fill" style="width:${avail ? vol : 0}%;--bar-color:${fillColor}"></div><span class="lx04-vol-pill-txt mono">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span></div>
             <button type="button" class="lx04-vol-btn" style="width:26px;flex:0 0 26px" data-vol-op="down" title="-5%">−</button>
             <button type="button" class="lx04-vol-btn" style="width:26px;flex:0 0 26px" data-vol-op="up" title="+5%">+</button>
           </div>`,
@@ -1730,7 +1906,7 @@ function renderCanvasCardInner(c, ctx) {
           <span class="lx04-vol-hero mono ${muted ? "warn" : ""}">${avail ? (muted ? escapeHTML(t("home.muted")) : `${vol}%`) : "N/A"}</span>
         </div>
         <div class="lx04-vol-pill-track">
-          <div class="lx04-vol-pill-fill" style="width:${avail ? vol : 0}%;background:${fillColor}"></div>
+          <div class="lx04-vol-pill-fill" style="width:${avail ? vol : 0}%;--bar-color:${fillColor}"></div>
         </div>
         <div class="lx04-vol-btns">
           <button type="button" class="lx04-vol-btn" data-vol-op="down" title="-5%">− 5</button>
@@ -1749,17 +1925,17 @@ function renderCanvasCardInner(c, ctx) {
     const overflow = Math.max(0, resolved.length - cap.capacity);
     const effRows = Math.max(1, Math.min(cap.rows, Math.ceil(visible.length / cap.cols)));
     const denseGrid = cap.rows >= 3 || (cap.cols >= 4 && cap.rows >= 2 && (c.w < 10 || c.h < 3));
-    const iconPx = isShort ? 18 : denseGrid ? 26 : 40;
-    const fontPx = isShort || denseGrid ? 10.5 : 12;
+    const iconPx = isShort ? 20 : denseGrid ? 28 : 38;
+    const fontPx = isShort || denseGrid ? 10.5 : 11.5;
     const itemsHTML =
       visible.length > 0
         ? visible
             .map((a) => {
-              const iconHTML = renderActionIconHTML(a, iconPx);
-              const tileColor = accent || "";
+              const tileColor = accent || a.color || "";
+              const iconHTML = renderActionIconHTML(a, iconPx, tileColor);
               return `
-                <div class="lx04-mini-act ${isShort ? "row" : ""}" style="--tile-icon:${iconPx}px;--tile-font:${fontPx}px;${tileColor ? `--tile-accent:${escapeHTML(tileColor)}` : ""}">
-                  <span class="lx04-mini-act-ico" style="${tileColor ? `color:${escapeHTML(tileColor)}` : ""}">${iconHTML}</span>
+                <div class="lx04-mini-act ${isShort ? "row" : ""}" style="--tile-icon:${iconPx}px;--tile-font:${fontPx}px;${tileColor ? `--tile-accent:${escapeHTML(adaptAccentForTheme(tileColor, currentPreviewTheme))}` : ""}">
+                  <span class="lx04-mini-act-ico">${iconHTML}</span>
                   <span class="lx04-mini-act-lbl">${escapeHTML(a.label)}</span>
                 </div>`;
             })
@@ -1782,15 +1958,15 @@ function renderCanvasCardInner(c, ctx) {
       };
     }
     const label = c.title || resolved.label;
-    const color = accent || "";
-    const iconPx = isShort ? 18 : c.w >= 3 && c.h >= 2 ? 40 : 30;
+    const color = accent || resolved.color || "";
+    const iconPx = isShort ? 20 : c.w >= 3 && c.h >= 2 ? 38 : 30;
     const fontPx = isShort ? 11 : 12;
-    const iconHTML = renderActionIconHTML(resolved, iconPx);
+    const iconHTML = renderActionIconHTML(resolved, iconPx, color);
     return {
       extraCls: "tile-card",
       html: `
-        <div class="lx04-single-tile ${isShort ? "row" : ""}" style="--tile-icon:${iconPx}px;--tile-font:${fontPx}px;${color ? `--tile-accent:${escapeHTML(color)}` : ""}">
-          <span class="lx04-single-tile-ico" style="${color ? `color:${escapeHTML(color)}` : ""}">${iconHTML}</span>
+        <div class="lx04-single-tile ${isShort ? "row" : ""}" style="--tile-icon:${iconPx}px;--tile-font:${fontPx}px;${color ? `--tile-accent:${escapeHTML(adaptAccentForTheme(color, currentPreviewTheme))}` : ""}">
+          <span class="lx04-single-tile-ico">${iconHTML}</span>
           <span class="lx04-single-tile-lbl">${escapeHTML(label)}</span>
         </div>`,
     };
@@ -1807,51 +1983,54 @@ function renderCanvasCardInner(c, ctx) {
       target: c.target || "",
     };
     const w = synthesizeSlotWidget(slot, snap, hist, thresholds);
+    const alertCls = w.level === "crit" ? "level-crit" : w.level === "warn" ? "level-warn" : "";
     if (isShort && w.kind === "metric") {
       const color = barColorFor(w);
       const pct = Math.max(0, Math.min(100, Math.round((w.progress ?? 0) * 100)));
       return {
-        extraCls: "compact-row",
+        extraCls: `compact-row ${alertCls}`.trim(),
         html: `
           <div class="lx04-short-metric">
             <div class="lx04-short-metric-top">
-              <span class="lx04-head-lbl">${escapeHTML(w.label)}</span>
+              <span class="lx04-head-lbl lx04-head-title"><span class="lx04-metric-dot" style="background:${escapeHTML(color)}"></span>${escapeHTML(w.label)}</span>
               <span class="lx04-short-val mono ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}<span class="lx04-unit">${escapeHTML(w.unit || "")}</span></span>
             </div>
-            <div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;background:${color}"></div></div>
+            <div class="lx04-bar"><div class="lx04-bar-fill" style="width:${pct}%;--bar-color:${escapeHTML(color)}"></div></div>
           </div>`,
       };
     }
     if (isShort && w.kind === "sparkline") {
-      const colA = w.color || barColorFor(w);
+      const colA = primaryColorFor(w);
       const valHTML = w.a_label
         ? `<span class="lx04-short-val mono" style="font-size:12px">${escapeHTML(w.a_label)}${escapeHTML(w.a_value)} ${escapeHTML(w.b_label)}${escapeHTML(w.b_value)}</span>`
         : `<span class="lx04-short-val mono ${escapeHTML(w.level || "")}">${escapeHTML(w.value)}<span class="lx04-unit">${escapeHTML(w.unit || "")}</span></span>`;
       return {
-        extraCls: "compact-row",
+        extraCls: `compact-row ${alertCls}`.trim(),
         html: `
           <div class="lx04-spark-strip">
             <div class="lx04-spark-strip-left">
-              <span class="lx04-head-lbl">${escapeHTML(w.label)}</span>
+              <span class="lx04-head-lbl lx04-head-title"><span class="lx04-metric-dot" style="background:${escapeHTML(colA)}"></span>${escapeHTML(w.label)}</span>
               ${valHTML}
             </div>
-            <div class="lx04-spark-strip-svg">${buildSparkSVG(w.series, colA, w.series_b, w.color_b)}</div>
+            <div class="lx04-spark-strip-svg">${buildSparkSVG(w.series, w.series_b, colA, false, w.color_b)}</div>
           </div>`,
       };
     }
     if (isShort && w.kind === "stat_pair") {
+      const colA = primaryColorFor(w);
+      const colB = adaptAccentForTheme(w.color_b || "#f59e0b", currentPreviewTheme);
       return {
         extraCls: "compact-row",
         html: `
           <div class="lx04-spark-strip">
             <span class="lx04-head-lbl">${escapeHTML(w.label)}</span>
-            <span class="mono" style="font-size:11.5px;color:${w.color || "#38bdf8"}">${escapeHTML(w.a_label)} <b>${escapeHTML(w.a_value)}</b></span>
-            <span class="mono" style="font-size:11.5px;color:${w.color_b || "#f59e0b"}">${escapeHTML(w.b_label)} <b>${escapeHTML(w.b_value)}</b></span>
+            <span class="mono" style="font-size:11.5px;color:${colA}">${escapeHTML(w.a_label)} <b>${escapeHTML(w.a_value)}</b></span>
+            <span class="mono" style="font-size:11.5px;color:${colB}">${escapeHTML(w.b_label)} <b>${escapeHTML(w.b_value)}</b></span>
           </div>`,
       };
     }
     return {
-      extraCls: isNarrow ? "dense-card" : "",
+      extraCls: `${isNarrow ? "dense-card" : ""} ${alertCls}`.trim(),
       html: renderMetricWidgetInner(w, isWide),
     };
   }
@@ -1866,13 +2045,13 @@ function renderCanvasCardInner(c, ctx) {
       showArt && avail && ms.art
         ? `<img class="lx04-media-art" src="/api/console/media/art/${encodeURIComponent(ms.art)}.jpg" alt="" />`
         : showArt
-          ? `<div class="lx04-media-art placeholder">♪</div>`
+          ? `<div class="lx04-media-art placeholder">${renderMediaIconSVG("note", 18)}</div>`
           : "";
     const pct =
       avail && ms.duration_ms > 0
         ? Math.min(100, Math.max(0, Math.round((ms.position_ms / ms.duration_ms) * 100)))
         : 0;
-    const barCol = accent || "#38bdf8";
+    const barCol = adaptAccentForTheme(accent || "#38bdf8", currentPreviewTheme);
     if (isShort) {
       return {
         extraCls: "compact-row",
@@ -1880,10 +2059,10 @@ function renderCanvasCardInner(c, ctx) {
           <div class="lx04-media-strip">
             <div class="lx04-media-strip-info">
               <div class="lx04-media-title">${escapeHTML(title)}</div>
-              <div class="lx04-bar" style="height:3px;margin-top:3px"><div class="lx04-bar-fill" style="width:${pct}%;background:${barCol}"></div></div>
+              <div class="lx04-bar" style="height:3.5px;margin-top:3px"><div class="lx04-bar-fill" style="width:${pct}%;--bar-color:${barCol}"></div></div>
             </div>
             <div class="lx04-media-btns compact">
-              <span>⏮</span><span>${avail && ms.playing ? "⏸" : "▶"}</span><span>⏭</span>
+              <span>${renderMediaIconSVG("prev", 11)}</span><span class="play-hero">${renderMediaIconSVG(avail && ms.playing ? "pause" : "play", 11)}</span><span>${renderMediaIconSVG("next", 11)}</span>
             </div>
           </div>`,
       };
@@ -1911,15 +2090,15 @@ function renderCanvasCardInner(c, ctx) {
         <div class="lx04-media-top ${isTall && !isWideLyrics ? "tall" : ""}">
           ${artHTML}
           <div class="lx04-media-meta">
-            <div class="lx04-media-src">${avail && ms.playing ? "● " : ""}${escapeHTML(srcLabel)}</div>
+            <div class="lx04-media-src">${avail && ms.playing ? `<span class="lx04-metric-dot" style="background:${adaptAccentForTheme("#34d399", currentPreviewTheme)}"></span>` : ""}${escapeHTML(srcLabel)}</div>
             <div class="lx04-media-title">${escapeHTML(title)}</div>
             <div class="lx04-media-artist">${escapeHTML(artist)}</div>
           </div>
         </div>
-        <div class="lx04-bar" style="height:4px;margin:5px 0 2px"><div class="lx04-bar-fill" style="width:${pct}%;background:${barCol}"></div></div>
+        <div class="lx04-bar" style="height:4.5px;margin:5px 0 2px"><div class="lx04-bar-fill" style="width:${pct}%;--bar-color:${barCol}"></div></div>
         ${timesHTML}
         ${isWideLyrics ? "" : lyricsPaneHTML}
-        <div class="lx04-media-btns circle"><span>⏮</span><span class="play-hero">${avail && ms.playing ? "⏸" : "▶"}</span><span>⏭</span></div>`;
+        <div class="lx04-media-btns circle"><span>${renderMediaIconSVG("prev", 12)}</span><span class="play-hero">${renderMediaIconSVG(avail && ms.playing ? "pause" : "play", 13)}</span><span>${renderMediaIconSVG("next", 12)}</span></div>`;
     return {
       extraCls: `lx04-media-ambient${isWideLyrics ? " lx04-media-split" : ""}`,
       html: isWideLyrics
@@ -1930,17 +2109,18 @@ function renderCanvasCardInner(c, ctx) {
 
   if (c.type === "pomodoro") {
     const focus = c.focus_min || 25;
-    const col = accent || "#f43f5e";
+    const col = adaptAccentForTheme(accent || "#f43f5e", currentPreviewTheme);
+    const timeHTML = `${String(focus).padStart(2, "0")}<span class="lx04-clock-colon">:</span>00`;
     if (isShort) {
       return {
         extraCls: "compact-row",
         html: `
           <div class="lx04-pomo-strip">
-            <span class="lx04-pomo-pill" style="color:${col}">FOCUS</span>
-            <span class="lx04-pomo-time mono">${String(focus).padStart(2, "0")}:00</span>
+            <span class="lx04-meta-pill" style="--pill-accent:${col}">FOCUS</span>
+            <span class="lx04-pomo-time mono">${timeHTML}</span>
             <div class="lx04-pomo-btns">
-              <span class="lx04-pomo-btn" style="border-color:${col}">▶</span>
-              <span class="lx04-pomo-btn">↺</span>
+              <span class="lx04-pomo-btn primary" style="--pomo-accent:${col}">${renderMediaIconSVG("play", 10)}</span>
+              <span class="lx04-pomo-btn">${renderMediaIconSVG("reset", 10)}</span>
             </div>
           </div>`,
       };
@@ -1950,12 +2130,13 @@ function renderCanvasCardInner(c, ctx) {
       html: `
         <div class="lx04-head">
           <span>${escapeHTML(c.title || "POMODORO")}</span>
-          <span class="lx04-pomo-pill" style="color:${col}">FOCUS</span>
+          <span class="lx04-meta-pill" style="--pill-accent:${col}">FOCUS</span>
         </div>
-        <div class="lx04-pomo-time mono">${String(focus).padStart(2, "0")}:00</div>
+        <div class="lx04-pomo-time mono">${timeHTML}</div>
+        <div class="lx04-bar lx04-pomo-bar"><div class="lx04-bar-fill" style="width:65%;--bar-color:${col}"></div></div>
         <div class="lx04-pomo-btns">
-          <span class="lx04-pomo-btn" style="border-color:${col}">▶</span>
-          <span class="lx04-pomo-btn">↺</span>
+          <span class="lx04-pomo-btn primary" style="--pomo-accent:${col}">${renderMediaIconSVG("play", 11)}</span>
+          <span class="lx04-pomo-btn">${renderMediaIconSVG("reset", 11)}</span>
         </div>`,
     };
   }
@@ -1964,6 +2145,7 @@ function renderCanvasCardInner(c, ctx) {
     const align = c.align === "center" ? "center" : "left";
     const fontCls = c.font_size === "lg" ? "sz-lg" : c.font_size === "sm" ? "sz-sm" : "sz-md";
     const maxNoteLines = isShort ? 2 : isTall ? 12 : 6;
+    const dashCol = adaptAccentForTheme(accent || "#7dd3fc", currentPreviewTheme);
     const lines = String(c.body || "")
       .split("\n")
       .filter((l) => l.length > 0)
@@ -1971,36 +2153,45 @@ function renderCanvasCardInner(c, ctx) {
       .map((line) => {
         const trimmed = line.trim();
         if (trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ")) {
-          return `<div class="lx04-note-line done">☑ ${escapeHTML(trimmed.slice(6))}</div>`;
+          return `<div class="lx04-note-check-row done"><span class="lx04-note-chk checked"></span><span class="lx04-note-line done">${escapeHTML(trimmed.slice(6))}</span></div>`;
         }
         if (trimmed.startsWith("- [ ] ")) {
-          return `<div class="lx04-note-line">☐ ${escapeHTML(trimmed.slice(6))}</div>`;
+          return `<div class="lx04-note-check-row"><span class="lx04-note-chk"></span><span class="lx04-note-line">${escapeHTML(trimmed.slice(6))}</span></div>`;
         }
         return `<div class="lx04-note-line">${escapeHTML(line)}</div>`;
       })
       .join("");
+    const poeticDash =
+      align === "center" && !c.title && !isShort
+        ? `<div class="lx04-note-dash" style="background:${dashCol}"></div>`
+        : "";
     return {
       extraCls: "",
       html: `
-        ${c.title ? `<div class="lx04-head"><span style="${accent ? `color:${accent}` : ""}">${escapeHTML(c.title)}</span></div>` : ""}
-        <div class="lx04-note-body ${fontCls}" style="text-align:${align}">${lines || `<span class="lx04-sub">—</span>`}</div>`,
+        ${c.title ? `<div class="lx04-head"><span style="${accent ? `color:${adaptAccentForTheme(accent, currentPreviewTheme)}` : ""}">${escapeHTML(c.title)}</span></div>` : ""}
+        <div class="lx04-note-body ${fontCls}" style="text-align:${align}">${poeticDash}${lines || `<span class="lx04-sub">—</span>`}</div>`,
     };
   }
 
   if (c.type === "photo") {
     const frameWidgets = (ctx.frame?.pages || []).flatMap((p) => p.widgets || []);
     const liveW = frameWidgets.find((w) => w.id === c.id && w.kind === "photo");
-    const firstHash = liveW?.photo?.items?.[0]?.hash || "";
+    const items = liveW?.photo?.items || [];
+    const firstHash = items[0]?.hash || "";
     const fit = c.fit === "contain" ? "contain" : "cover";
     if (firstHash) {
+      const counterPill =
+        items.length > 1
+          ? `<span class="lx04-photo-counter mono">01 / ${String(items.length).padStart(2, "0")}</span>`
+          : "";
       return {
         extraCls: "lx04-photo-card",
-        html: `<img class="lx04-photo-img" style="object-fit:${fit}" src="/api/console/photos/${encodeURIComponent(firstHash)}.jpg" alt="" />`,
+        html: `<img class="lx04-photo-img" style="object-fit:${fit}" src="/api/console/photos/${encodeURIComponent(firstHash)}.jpg" alt="" />${counterPill}`,
       };
     }
     return {
       extraCls: "lx04-photo-card",
-      html: `<div class="lx04-photo-empty"><span>🖼</span><span>${escapeHTML(c.photo_dir ? t("canvas.photoEmptyHint") : t("canvas.photoNoDir"))}</span></div>`,
+      html: `<div class="lx04-photo-empty">${renderMediaIconSVG("photo", 22)}<span>${escapeHTML(c.photo_dir ? t("canvas.photoEmptyHint") : t("canvas.photoNoDir"))}</span></div>`,
     };
   }
 
@@ -2016,7 +2207,7 @@ function renderCanvasCardInner(c, ctx) {
       .map(
         (n) => `
           <div class="lx04-nf-row ${n.read ? "read" : ""}">
-            <span class="lx04-nf-dot ${escapeHTML(n.level || "info")}"></span>
+            <span class="lx04-nf-stripe ${escapeHTML(n.level || "info")}"></span>
             <span class="lx04-nf-title">${escapeHTML(n.title)}</span>
           </div>`,
       )
@@ -2026,7 +2217,7 @@ function renderCanvasCardInner(c, ctx) {
       html: `
         <div class="lx04-head">
           <span>${escapeHTML(c.title || "NOTIFICATIONS")}</span>
-          <span class="lx04-meta mono">${unread > 0 ? `${unread}` : "0"} · Clear</span>
+          <span class="lx04-meta-pill mono">${unread > 0 ? `${unread}` : "0"} · Clear</span>
         </div>
         <div class="lx04-nf-list">${rows || `<div class="lx04-sub" style="margin:auto">${escapeHTML(t("notify.emptyShort"))}</div>`}</div>`,
     };
@@ -2130,16 +2321,12 @@ export function renderCanvasPreview(container, opts) {
     }
   }
 
-  const batIcon = (charging) =>
-    charging
-      ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="16.5" height="10" rx="2.2"/><path d="M21 10.5v3"/><path d="M11.6 8.6 8.8 12.2h2.4l-.8 3.2 2.8-3.6h-2.4l.8-3.2Z" fill="currentColor" stroke="none"/></svg>`
-      : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="16.5" height="10" rx="2.2"/><path d="M21 10.5v3"/><rect x="5" y="9.4" width="9.5" height="5.2" rx="1" fill="currentColor" stroke="none"/></svg>`;
   const hostBatPill = (() => {
     if (snap?.battery_pct == null) return "";
     const pct = Math.max(0, Math.min(100, Math.round(snap.battery_pct)));
     const chg = Boolean(snap.battery_charging);
     const cls = chg ? "is-charging" : pct <= 10 ? "is-crit" : pct <= 20 ? "is-warn" : "";
-    return `<span class="lx04-chrome-bat mono ${cls}">${batIcon(chg)}<span>${pct}%</span></span>`;
+    return `<span class="lx04-chrome-bat mono ${cls}">${renderBatterySVG(chg, 13)}<span>${pct}%</span></span>`;
   })();
 
   const hasNotifCard = cards.some((c) => c.type === "notification_center");
