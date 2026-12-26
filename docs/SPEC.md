@@ -402,7 +402,7 @@ Primary V1 targets:
       left status-bar pill with 60s zero-poll refresh (`0` goroutines when idle), refined Web console glass selects and
       sidebar IA, and redesigned the Shortcuts page as a full-width Apple Shortcuts Liquid Glass Bento Gallery with
       tactile OS-aware keycaps and on-demand Spotlight app-picker / editor modals. Verified at `versionCode=7`
-      (`176.5 KB` / `180,686 B` v2-signed Release APK < `500 KB` budget, `21.7 MB` PSS on LX04, `0` Detekt issues,
+      (`180.6 KB` / `184,926 B` v2-signed Release APK < `500 KB` budget, `21.7 MB` PSS on LX04, `0` Detekt issues,
       `0` host/Windows `golangci-lint` issues).
 12. **v0.8.0 / Backlog**: custom launcher icon uploads (`64×64` cached PNG), unprivileged native ICMP Ping
     (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), and Linux server adapter.

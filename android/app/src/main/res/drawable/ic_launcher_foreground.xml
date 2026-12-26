@@ -1,26 +1,97 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Display bezel -->
+    <!-- Floating frosted glass window pane inside the 66dp adaptive safe zone -->
     <path
-        android:fillColor="#E6EDF7"
-        android:pathData="M24,30h60a4,4 0 0,1 4,4v36a4,4 0 0,1 -4,4H24a4,4 0 0,1 -4,-4V34a4,4 0 0,1 4,-4z" />
-    <!-- Interior night-sky screen -->
+        android:pathData="M36,24h36a13,13 0,0 1,13 13v34a13,13 0,0 1,-13 13H36a13,13 0,0 1,-13 -13V37a13,13 0,0 1,13 -13z"
+        android:strokeWidth="1.2">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="28"
+                android:startY="24"
+                android:endX="80"
+                android:endY="84">
+                <item android:offset="0.0" android:color="#38E0F2FE" />
+                <item android:offset="0.52" android:color="#147DD3FC" />
+                <item android:offset="1.0" android:color="#470F172A" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="24"
+                android:endX="54"
+                android:endY="84">
+                <item android:offset="0.0" android:color="#B8F0F9FF" />
+                <item android:offset="0.55" android:color="#38BAE6FD" />
+                <item android:offset="1.0" android:color="#2438BDF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Subtle horizontal window mullion light line -->
     <path
-        android:fillColor="#131823"
-        android:pathData="M27,34h54v32H27z" />
-    <!-- Two ondée moonlight-blue metric bars -->
+        android:pathData="M27,54h54"
+        android:strokeColor="#24E0F2FE"
+        android:strokeLineCap="round"
+        android:strokeWidth="0.7" />
+    <!-- Refractive crystal raindrop -->
     <path
-        android:fillColor="#7DD3FC"
-        android:pathData="M34,44h24a2,2 0 0,1 0,4H34a2,2 0 0,1 0,-4z" />
+        android:pathData="M54,32 C54,32 39.5,51 39.5,61.2 C39.5,69.4 46,76 54,76 C62,76 68.5,69.4 68.5,61.2 C68.5,51 54,32 54,32 Z"
+        android:strokeColor="#B8F0F9FF"
+        android:strokeWidth="0.8">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="46"
+                android:startY="36"
+                android:endX="63"
+                android:endY="74">
+                <item android:offset="0.0" android:color="#FFF0F9FF" />
+                <item android:offset="0.36" android:color="#FF93C5FD" />
+                <item android:offset="0.72" android:color="#FF38BDF8" />
+                <item android:offset="1.0" android:color="#FF0284C7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Inner optical meniscus -->
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M34,54h38a2,2 0 0,1 0,4H34a2,2 0 0,1 0,-4z" />
-    <!-- Stand neck and base -->
+        android:fillAlpha="0.55"
+        android:pathData="M54,35.2 C54,35.2 42,52 42,60.8 C42,67.6 47.4,73.2 54,73.2 C60.6,73.2 66,67.6 66,60.8 C66,52 54,35.2 54,35.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="35"
+                android:endX="54"
+                android:endY="73">
+                <item android:offset="0.0" android:color="#E0FFFFFF" />
+                <item android:offset="0.45" android:color="#33E0F2FE" />
+                <item android:offset="1.0" android:color="#8CBAE6FD" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top-left specular crescent highlight and pinpoint dot -->
     <path
-        android:fillColor="#94A3B8"
-        android:pathData="M50,74h8v6h-8zM38,80h32a2,2 0 0,1 0,4H38a2,2 0 0,1 0,-4z" />
+        android:pathData="M47.2,54.5 C45.2,57.7 44.6,61.3 45.6,64.3"
+        android:strokeAlpha="0.92"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+    <path
+        android:fillAlpha="0.92"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48.6,49.4a1.25,1.25 0,1 1,0 2.5a1.25,1.25 0,1 1,0 -2.5z" />
+    <!-- Bottom caustic crescent -->
+    <path
+        android:pathData="M49.2,70.6 C52,72.2 56.4,72.2 59.2,70.4"
+        android:strokeAlpha="0.82"
+        android:strokeColor="#FFE0F2FE"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.4" />
 </vector>

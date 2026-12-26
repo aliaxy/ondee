@@ -107,7 +107,7 @@ Standard toolchains work directly:
 
 ## Status
 
-**`v0.7.0` ready (`versionCode=7` v2-signed Release APK `176.5 KB` / `180,686 B` < `500 KB` budget; `WebViews: 0`, `0` Detekt & `golangci-lint` issues).**
+**`v0.7.0` ready (`versionCode=7` v2-signed Release APK `180.6 KB` / `184,926 B` < `500 KB` budget; `WebViews: 0`, `0` Detekt & `golangci-lint` issues).**
 
 - **"Ondée · Liquid Glass" Dual-Platform Theme & Optical Card System**: 6 French sky-and-rain presets (**Lueur**,
   **Aube**, **Bruine**, **Crépuscule**, **Heure Bleue**, **Serein**) featuring Apple-style floating Liquid Glass on the
