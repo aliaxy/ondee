@@ -394,8 +394,15 @@ Primary V1 targets:
       Glass update banner plus Android APK version-lag notices (via `X-Ondee-Version` / `client.state.app_version`);
       adds allowlisted "Open Config / Logs Folder" shortcuts in Settings; wraps macOS releases into a standard
       double-click `ondee.app` bundle (`LSUIElement=true`, pure-Go `.icns` generator in `server/cmd/gen-icns`,
-      `scripts/macos/build-app.sh`, and `ondee.app`-aware `ondee-launchagent.sh`). Verified at `versionCode=7`
-      (`157.8 KB` / `161,610 B` unsigned Release APK < `500 KB` budget, `0` Detekt issues, `0` host/Windows
-      `golangci-lint` issues).
+      `scripts/macos/build-app.sh`, and `ondee.app`-aware `ondee-launchagent.sh`).
+    - **Dual-Platform Optical Glass Cards, Host Battery Chrome & Apple Shortcuts Bento Gallery**: upgraded all 12
+      Android/LX04 card families and their 1:1 Web Studio previews to unified zero-blur optical glass primitives,
+      redesigned the 4-card Weather Station (`overview` / `forecast` with 8 consecutive hourly slots / `aqi` / `sun_moon`
+      with localized labels and crisp canvas graphics), added optional `host_battery` telemetry rendered as a compact
+      left status-bar pill with 60s zero-poll refresh (`0` goroutines when idle), refined Web console glass selects and
+      sidebar IA, and redesigned the Shortcuts page as a full-width Apple Shortcuts Liquid Glass Bento Gallery with
+      tactile OS-aware keycaps and on-demand Spotlight app-picker / editor modals. Verified at `versionCode=7`
+      (`176.5 KB` / `180,686 B` v2-signed Release APK < `500 KB` budget, `21.7 MB` PSS on LX04, `0` Detekt issues,
+      `0` host/Windows `golangci-lint` issues).
 12. **v0.8.0 / Backlog**: custom launcher icon uploads (`64×64` cached PNG), unprivileged native ICMP Ping
     (`IcmpSendEcho` on Windows / `udp4` DGRAM ICMP on macOS), and Linux server adapter.

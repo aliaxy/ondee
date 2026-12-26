@@ -106,12 +106,14 @@ Standard toolchains work directly:
 
 ## Status
 
-**`v0.7.0` ready (`versionCode=7` Release APK `157.8 KB` / `161,610 B` < `500 KB` budget; `WebViews: 0`, `0` Detekt & `golangci-lint` issues).**
+**`v0.7.0` ready (`versionCode=7` v2-signed Release APK `176.5 KB` / `180,686 B` < `500 KB` budget; `WebViews: 0`, `0` Detekt & `golangci-lint` issues).**
 
-- **"Ondée · Liquid Glass" Dual-Platform Theme System**: 6 French sky-and-rain presets (**Lueur**, **Aube**, **Bruine**,
-  **Crépuscule**, **Heure Bleue**, **Serein**) featuring zero-build CSS Liquid Glass on the Web Console, 1:1 Studio live
-  preview mirroring, and zero-blur vector specular glass on Android/LX04 with light-theme contrast adaptation, subtly
-  tinted pure-black standby clock numerals, and local Night Schedule theme switching.
+- **"Ondée · Liquid Glass" Dual-Platform Theme & Optical Card System**: 6 French sky-and-rain presets (**Lueur**,
+  **Aube**, **Bruine**, **Crépuscule**, **Heure Bleue**, **Serein**) featuring Apple-style floating Liquid Glass on the
+  Web Console (glass selects, full-width Apple Shortcuts Bento Gallery with tactile OS-aware keycaps, and 1:1 SF Pro
+  Studio live preview), plus zero-blur vector optical glass across all 12 Android/LX04 card families—including the
+  4-card Apple Weather suite, left status-bar host battery pill (with 60s zero-poll refresh), light-theme contrast
+  adaptation, subtly tinted pure-black standby clock numerals, and local Night Schedule theme switching.
 - **Hotkey Macros, Synced Lyrics & Portable Bundles**: native 1–5 step `hotkey` macros (Win32 `SendInput` + macOS
   `CGO_ENABLED=0` CoreGraphics with interactive Web recorder and Accessibility diagnostics), keyless LRCLIB synced
   lyrics inside `media` cards (bounded disk cache + discrete Android line sync), sanitized single-page & full-backup

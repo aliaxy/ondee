@@ -94,9 +94,9 @@ devenv tasks run server:build:windows
 
 ## 当前状态
 
-**`v0.7.0` 已就绪（`versionCode=7`，Release APK `157.8 KB` / `161,610 B` < `500 KB` 红线；`WebViews: 0`，双平台 `golangci-lint` 与 Detekt 0 警告）。**
+**`v0.7.0` 已就绪（`versionCode=7`，v2 签名 Release APK `176.5 KB` / `180,686 B` < `500 KB` 红线；`WebViews: 0`，双平台 `golangci-lint` 与 Detekt 0 警告）。**
 
-- **「晓雨 · 液态玻璃」双端 6 主题体系**：推出 6 套法语气象与光影预设（**桌角微光 Lueur** / **破晓初窗 Aube** / **窗边细雨 Bruine** / **晚窗余晖 Crépuscule** / **星晴蓝调 Heure Bleue** / **无云夜雨 Serein**），Web 端采用零构建 CSS `backdrop-filter` 液态玻璃 + 3×2 微型雨窗色卡 + Studio 1:1 预览镜像，Android/LX04 端采用零模糊纯矢量 `LayerDrawable` 折射玻璃（亮色自动压深语义色与自定义强调色、纯黑待机时钟微光轻染、夜间计划本地自动切换主题）。
+- **「晓雨 · 液态玻璃」双端 6 主题与全卡片光学体系**：推出 6 套法语气象与光影预设（**桌角微光 Lueur** / **破晓初窗 Aube** / **窗边细雨 Bruine** / **晚窗余晖 Crépuscule** / **星晴蓝调 Heure Bleue** / **无云夜雨 Serein**）；Web 端采用零构建 CSS Liquid Glass（自定义玻璃下拉、全宽 Apple Shortcuts 风格快捷指令画廊、按系统映射实体键帽、Studio 1:1 实时镜像预览）；Android/LX04 端采用零模糊纯矢量光学玻璃重绘全 12 类卡片（含 4 卡片 Apple Weather 天气矩阵、状态栏左侧主机电量胶囊与零轮询页 60s 轻量保活、亮色自动压深对比度与夜间计划本地自动切主题）。
 - **`hotkey` 快捷键宏、`media` 滚动歌词与配置导入导出**：支持 1–5 步快捷键宏（Windows 纯 Go `SendInput` + macOS `CGO_ENABLED=0` CoreGraphics 与辅助功能检测 + Web 交互式按键录制）；`media` 卡片按需抓取免 Key LRCLIB 同步歌词（200 文件有界缓存 + Android 二分离散切行零动画）；单页模板与整套脱敏 JSON 导入导出（跨系统缺失应用柔和徽章提示 + 覆盖前自动 `.bak` 备份）。
 - **按需更新提醒、macOS `ondee.app` 打包与全生态能力**：打开控制台时按需检查 GitHub 新版本与已连 Android APK 版本滞后（8h 缓存、零后台轮询）；macOS 发布升级为双击即启的 `LSUIElement` `ondee.app` 包并提供「打开配置/日志目录」快捷按钮；延续全卡片生态、自由画布网格、15 套预设、按页零轮询与多样式待机时钟。
 
