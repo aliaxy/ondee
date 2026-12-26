@@ -3402,61 +3402,10 @@ dialog::backdrop {
   flex: 1;
 }
 
-.launcher-sys-dock {
-  flex-shrink: 0;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-  display: flex;
-  flex-direction: column;
-}
-
-.launcher-sys-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.launcher-sys-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--text);
-}
-
-.launcher-sys-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-  max-height: 186px;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-.launcher-sys-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  min-width: 0;
-}
-
-.launcher-sys-info {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
 .launcher-sys-well {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3464,21 +3413,6 @@ dialog::backdrop {
   border: 1px solid color-mix(in srgb, var(--well-accent, var(--accent)) 34%, transparent);
   color: var(--well-accent, var(--accent));
   flex-shrink: 0;
-}
-
-.launcher-sys-name {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.launcher-sys-placed {
-  font-size: 10px;
-  color: var(--accent);
-  font-weight: 600;
 }
 
 .empty-state.compact {
@@ -3497,10 +3431,6 @@ dialog::backdrop {
   .launcher-col {
     height: auto;
     overflow: visible;
-  }
-  .launcher-sys-grid {
-    grid-template-columns: 1fr;
-    max-height: none;
   }
 }
 

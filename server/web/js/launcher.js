@@ -55,6 +55,7 @@ function kindIconToken(kind) {
 function actionCategory(action) {
   const k = action?.kind || "app";
   if (k === "app" || k === "url" || k === "folder") return "launch";
+  if (k === "system") return "system";
   return "automation";
 }
 
@@ -187,7 +188,6 @@ export function renderLauncher(root, ctx) {
   const addTab = uiState.launcherAddTab === "custom" ? "custom" : "scan";
   const libFilter = uiState.launcherFilter || "all";
   const libQuery = (uiState.launcherQuery || "").trim().toLowerCase();
-  const sysOpen = uiState.launcherSysOpen !== false;
 
   // Auto-scan local desktop apps once when viewing Scan Apps tab so the right column is never a blank stub.
   if (
@@ -212,117 +212,109 @@ export function renderLauncher(root, ctx) {
       });
   }
 
-  const counts = { all: actions.length, launch: 0, automation: 0 };
-  for (const a of actions) {
+  // Merge user-saved shortcuts with plug-and-play built-in system controls (deduping any legacy saved system rows).
+  const savedSysTargets = new Set(
+    actions.filter((a) => (a.kind || "app") === "system").map((a) => a.target),
+  );
+  const builtinSysItems = sysPresets
+    .filter((p) => !savedSysTargets.has(p.target))
+    .map((p) => ({
+      builtin: true,
+      id: `sys:${p.target}`,
+      kind: "system",
+      label: getLang() === "zh" ? p.label_zh : p.label,
+      target: p.target,
+      icon: p.icon,
+      color: p.color || "#38bdf8",
+    }));
+
+  const allEntries = [
+    ...actions.map((a, idx) => ({ a, idx, builtin: false })),
+    ...builtinSysItems.map((a) => ({ a, idx: -1, builtin: true })),
+  ];
+
+  const counts = { all: allEntries.length, launch: 0, automation: 0, system: 0 };
+  for (const { a } of allEntries) {
     counts[actionCategory(a)] += 1;
   }
 
-  const filteredEntries = actions
-    .map((a, idx) => ({ a, idx }))
-    .filter(({ a }) => {
-      if (libFilter !== "all" && actionCategory(a) !== libFilter) return false;
-      if (!libQuery) return true;
-      return (
-        String(a.label || "")
-          .toLowerCase()
-          .includes(libQuery) ||
-        String(a.target || "")
-          .toLowerCase()
-          .includes(libQuery)
-      );
-    });
+  const filteredEntries = allEntries.filter(({ a }) => {
+    if (libFilter !== "all" && actionCategory(a) !== libFilter) return false;
+    if (!libQuery) return true;
+    return (
+      String(a.label || "")
+        .toLowerCase()
+        .includes(libQuery) ||
+      String(a.target || "")
+        .toLowerCase()
+        .includes(libQuery)
+    );
+  });
 
   const canReorder = libFilter === "all" && !libQuery;
 
   const listHTML =
-    actions.length === 0
-      ? `<div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true">
-            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M11 2.5 4.5 11h5l-1 6.5L15.5 9h-5l.5-6.5Z" />
-            </svg>
-          </div>
-          <div class="empty-state-title">${esc(t("canvas.noSavedActions"))}</div>
-          <div class="empty-state-sub">${esc(t("integrations.libraryHint"))}</div>
+    filteredEntries.length === 0
+      ? `<div class="empty-state compact">
+          <div class="empty-state-sub">${esc(t("launcher.filterEmpty"))}</div>
         </div>`
-      : filteredEntries.length === 0
-        ? `<div class="empty-state compact">
-            <div class="empty-state-sub">${esc(t("launcher.filterEmpty"))}</div>
-          </div>`
-        : filteredEntries
-            .map(({ a, idx }) => {
-              const effIcon = a.icon || kindIconToken(a.kind || "app");
-              const isSys = String(effIcon).startsWith("sys:");
-              const isImg = !isSys && Boolean(effIcon);
-              const iconHTML = isSys
-                ? renderSystemIconSVG(effIcon, 18)
-                : effIcon
-                  ? `<img src="/api/console/icons/${encodeURIComponent(effIcon)}.png" alt="" />`
-                  : esc((a.label || "?").slice(0, 2).toUpperCase());
+      : filteredEntries
+          .map(({ a, idx, builtin }) => {
+            if (builtin) {
               const isPlaced = placedIds.has(a.id);
-              const isMissing = missingIds.has(a.id);
-              const isSelected = idx === selIdx;
               return `
-                <div class="list-row ${isSelected ? "selected" : ""}" ${canReorder ? 'draggable="true"' : ""} data-act-row="${idx}">
-                  <div class="row-main" style="cursor:pointer" data-sel-act="${idx}">
-                    <div class="app-thumb ${isImg ? "app-thumb-img" : ""}">${iconHTML}</div>
+                <div class="list-row">
+                  <div class="row-main">
+                    <span class="launcher-sys-well" style="--well-accent:${esc(a.color)}">${renderSystemIconSVG(a.icon, 16)}</span>
                     <div style="min-width:0">
                       <div class="row-title">
                         <span>${esc(a.label)}</span>
-                        <span class="badge small">${esc(t(`launcher.kind.${a.kind || "app"}`))}</span>
-                        ${isPlaced ? "" : `<span class="badge small warn">${esc(t("launcher.notPlaced"))}</span>`}
-                        ${isMissing ? `<span class="badge small warn" title="${esc(t("bundle.warnMissing"))}">${esc(t("launcher.missingTarget"))}</span>` : ""}
+                        <span class="badge small">${esc(t("launcher.kind.system"))}</span>
+                        <span class="badge small">${esc(t("launcher.builtinBadge"))}</span>
+                        ${isPlaced ? `<span class="badge small ok">${esc(t("launcher.onCanvas"))}</span>` : ""}
                       </div>
                       <div class="row-sub mono">${esc(a.target)}</div>
                     </div>
                   </div>
                   <div class="btn-group">
-                    ${isPlaced ? "" : `<button type="button" class="btn small primary" data-row-place="${idx}">${esc(t("launcher.placeOnCanvas"))}</button>`}
-                    <button type="button" class="btn small" data-row-test="${idx}">${esc(t("common.test"))}</button>
-                    <button type="button" class="btn small danger" data-row-del="${idx}">${esc(t("common.delete"))}</button>
+                    ${isPlaced ? "" : `<button type="button" class="btn small primary" data-place-sys="${esc(a.target)}">${esc(t("launcher.placeOnCanvas"))}</button>`}
+                    <button type="button" class="btn small" data-test-sys="${esc(a.target)}">${esc(t("common.test"))}</button>
                   </div>
                 </div>`;
-            })
-            .join("");
-
-  const sysDockHTML = `
-    <div class="launcher-sys-dock ${sysOpen ? "open" : ""}">
-      <div class="launcher-sys-head">
-        <div class="btn-group">
-          <h3 class="launcher-sys-title">${esc(t("launcher.sysSectionTitle"))}</h3>
-          <span class="badge small">${esc(t("launcher.sysPlugPlay"))}</span>
-        </div>
-        <button type="button" class="btn small ghost" id="lc-sys-toggle">${esc(t(sysOpen ? "launcher.sysToggleHide" : "launcher.sysToggleShow"))}</button>
-      </div>
-      ${
-        sysOpen
-          ? `<p class="hint" style="margin:0 0 8px;font-size:11.5px">${esc(t("launcher.sysSectionHint"))}</p>
-             <div class="launcher-sys-grid">
-               ${sysPresets
-                 .map((p) => {
-                   const lbl = getLang() === "zh" ? p.label_zh : p.label;
-                   const sysId = `sys:${p.target}`;
-                   const isOnCanvas = placedIds.has(sysId);
-                   return `
-                     <div class="launcher-sys-item">
-                       <div class="launcher-sys-info">
-                         <span class="launcher-sys-well" style="--well-accent:${esc(p.color || "#38bdf8")}">${renderSystemIconSVG(p.icon, 15)}</span>
-                         <div style="min-width:0">
-                           <div class="launcher-sys-name">${esc(lbl)}</div>
-                           ${isOnCanvas ? `<span class="launcher-sys-placed">${esc(t("launcher.onCanvas"))}</span>` : ""}
-                         </div>
-                       </div>
-                       <div class="btn-group">
-                         <button type="button" class="btn small" data-test-sys="${esc(p.target)}">${esc(t("common.test"))}</button>
-                         <button type="button" class="btn small primary" data-place-sys="${esc(p.target)}">${esc(t("launcher.placeOnCanvas"))}</button>
-                       </div>
-                     </div>`;
-                 })
-                 .join("")}
-             </div>`
-          : ""
-      }
-    </div>`;
+            }
+            const effIcon = a.icon || kindIconToken(a.kind || "app");
+            const isSys = String(effIcon).startsWith("sys:");
+            const isImg = !isSys && Boolean(effIcon);
+            const iconHTML = isSys
+              ? renderSystemIconSVG(effIcon, 18)
+              : effIcon
+                ? `<img src="/api/console/icons/${encodeURIComponent(effIcon)}.png" alt="" />`
+                : esc((a.label || "?").slice(0, 2).toUpperCase());
+            const isPlaced = placedIds.has(a.id);
+            const isMissing = missingIds.has(a.id);
+            const isSelected = idx === selIdx;
+            return `
+              <div class="list-row ${isSelected ? "selected" : ""}" ${canReorder ? 'draggable="true"' : ""} data-act-row="${idx}">
+                <div class="row-main" style="cursor:pointer" data-sel-act="${idx}">
+                  <div class="app-thumb ${isImg ? "app-thumb-img" : ""}">${iconHTML}</div>
+                  <div style="min-width:0">
+                    <div class="row-title">
+                      <span>${esc(a.label)}</span>
+                      <span class="badge small">${esc(t(`launcher.kind.${a.kind || "app"}`))}</span>
+                      ${isPlaced ? "" : `<span class="badge small warn">${esc(t("launcher.notPlaced"))}</span>`}
+                      ${isMissing ? `<span class="badge small warn" title="${esc(t("bundle.warnMissing"))}">${esc(t("launcher.missingTarget"))}</span>` : ""}
+                    </div>
+                    <div class="row-sub mono">${esc(a.target)}</div>
+                  </div>
+                </div>
+                <div class="btn-group">
+                  ${isPlaced ? "" : `<button type="button" class="btn small primary" data-row-place="${idx}">${esc(t("launcher.placeOnCanvas"))}</button>`}
+                  <button type="button" class="btn small" data-row-test="${idx}">${esc(t("common.test"))}</button>
+                  <button type="button" class="btn small danger" data-row-del="${idx}">${esc(t("common.delete"))}</button>
+                </div>
+              </div>`;
+          })
+          .join("");
 
   let inspectorHTML = "";
   if (selectedAction) {
@@ -468,16 +460,17 @@ export function renderLauncher(root, ctx) {
     ["all", t("launcher.filterAll"), counts.all],
     ["launch", t("launcher.filterLaunch"), counts.launch],
     ["automation", t("launcher.filterAutomation"), counts.automation],
+    ["system", t("launcher.filterSystem"), counts.system],
   ];
 
   root.innerHTML = `
     <div class="launcher-shell">
       <section class="card launcher-col launcher-lib-col">
-        <div class="stack" style="gap:6px;flex-shrink:0">
+        <div class="stack" style="gap:8px;flex-shrink:0">
           <div class="row-between">
             <div class="btn-group">
               <h2 style="margin:0;font-size:15px;font-weight:650">${esc(t("integrations.tabActions"))}</h2>
-              <span class="badge">${actions.length}</span>
+              <span class="badge">${allEntries.length}</span>
               ${dirty ? `<span class="badge warn">${esc(t("common.unsaved"))}</span>` : ""}
             </div>
             <div class="btn-group">
@@ -500,7 +493,6 @@ export function renderLauncher(root, ctx) {
         <div class="launcher-list-scroll">
           <div class="stack" style="gap:6px">${listHTML}</div>
         </div>
-        ${sysDockHTML}
       </section>
 
       <section class="card launcher-col launcher-work-col">
@@ -524,10 +516,6 @@ export function renderLauncher(root, ctx) {
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
     }
-  });
-  root.querySelector("#lc-sys-toggle")?.addEventListener("click", () => {
-    uiState.launcherSysOpen = !sysOpen;
-    rerender();
   });
 
   // Drag-and-drop reorder when showing all items
