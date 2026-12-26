@@ -3340,15 +3340,141 @@ dialog::backdrop {
   max-width: none;
 }
 
-/* Full-Height Balanced Actions & Macros Workspace */
+/* Full-Height Balanced Shortcuts Workspace: Top System Controls Ribbon + Equal-Height 2-Column Main */
 .launcher-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.launcher-sys-ribbon {
+  flex-shrink: 0;
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.launcher-sys-ribbon-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.launcher-sys-ribbon-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.launcher-sys-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
+  gap: 8px;
+}
+
+.launcher-sys-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  min-width: 0;
+  transition:
+    border-color 0.14s ease,
+    background 0.14s ease;
+}
+
+.launcher-sys-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.launcher-sys-chip.on-canvas {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+}
+
+.launcher-sys-chip-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.2;
+}
+
+.launcher-sys-chip-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.launcher-sys-chip-tag {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.launcher-sys-chip-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.launcher-sys-ico-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease,
+    background 0.12s ease;
+}
+
+.launcher-sys-ico-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.launcher-sys-ico-btn.primary {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.launcher-sys-ico-btn.primary:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.launcher-main-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.85fr);
   gap: 14px;
   align-items: stretch;
   flex: 1;
   min-height: 0;
-  height: 100%;
 }
 
 .launcher-col {
@@ -3403,8 +3529,8 @@ dialog::backdrop {
 }
 
 .launcher-sys-well {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: 9px;
   display: inline-flex;
   align-items: center;
@@ -3425,8 +3551,11 @@ dialog::backdrop {
     padding: 4px 8px 20px 2px;
   }
   .launcher-shell {
-    grid-template-columns: 1fr;
     height: auto;
+  }
+  .launcher-main-grid {
+    grid-template-columns: 1fr;
+    flex: none;
   }
   .launcher-col {
     height: auto;
