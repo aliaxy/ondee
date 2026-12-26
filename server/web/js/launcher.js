@@ -54,9 +54,19 @@ function kindIconToken(kind) {
 
 function actionCategory(action) {
   const k = action?.kind || "app";
-  if (k === "app") return "app";
-  if (k === "hotkey") return "hotkey";
-  return "other";
+  if (k === "app" || k === "url" || k === "folder") return "launch";
+  return "automation";
+}
+
+function renderGroupedKindOptions(selectedKind, includeSystem = false) {
+  const opt = (k) =>
+    `<option value="${k}" ${selectedKind === k ? "selected" : ""}>${esc(t(`launcher.kind.${k}`))}</option>`;
+  const launchGroup = `<optgroup label="${esc(t("launcher.groupLaunch"))}">${["app", "url", "folder"].map(opt).join("")}</optgroup>`;
+  const autoGroup = `<optgroup label="${esc(t("launcher.groupAutomation"))}">${["hotkey", "command"].map(opt).join("")}</optgroup>`;
+  const sysGroup = includeSystem
+    ? `<optgroup label="${esc(t("launcher.groupSystem"))}">${opt("system")}</optgroup>`
+    : "";
+  return `${autoGroup}${launchGroup}${sysGroup}`;
 }
 
 function collectPlacedActionIds(pages) {
@@ -202,7 +212,7 @@ export function renderLauncher(root, ctx) {
       });
   }
 
-  const counts = { all: actions.length, app: 0, hotkey: 0, other: 0 };
+  const counts = { all: actions.length, launch: 0, automation: 0 };
   for (const a of actions) {
     counts[actionCategory(a)] += 1;
   }
@@ -344,12 +354,7 @@ export function renderLauncher(root, ctx) {
           <label class="field">
             <span>${esc(t("launcher.form.kind"))}</span>
             <select id="lc-edit-kind">
-              ${["app", "hotkey", "url", "folder", "command", "system"]
-                .map(
-                  (k) =>
-                    `<option value="${k}" ${curKind === k ? "selected" : ""}>${esc(t(`launcher.kind.${k}`))}</option>`,
-                )
-                .join("")}
+              ${renderGroupedKindOptions(curKind, true)}
             </select>
           </label>
           <label class="field">
@@ -422,12 +427,7 @@ export function renderLauncher(root, ctx) {
               <label class="field">
                 <span>${esc(t("launcher.form.kind"))}</span>
                 <select id="lc-new-kind">
-                  ${["hotkey", "url", "folder", "command", "app"]
-                    .map(
-                      (k) =>
-                        `<option value="${k}" ${form.kind === k ? "selected" : ""}>${esc(t(`launcher.kind.${k}`))}</option>`,
-                    )
-                    .join("")}
+                  ${renderGroupedKindOptions(form.kind, false)}
                 </select>
               </label>
               <label class="field">
@@ -466,9 +466,8 @@ export function renderLauncher(root, ctx) {
 
   const filterTabs = [
     ["all", t("launcher.filterAll"), counts.all],
-    ["app", t("launcher.filterApp"), counts.app],
-    ["hotkey", t("launcher.filterHotkey"), counts.hotkey],
-    ["other", t("launcher.filterOther"), counts.other],
+    ["launch", t("launcher.filterLaunch"), counts.launch],
+    ["automation", t("launcher.filterAutomation"), counts.automation],
   ];
 
   root.innerHTML = `

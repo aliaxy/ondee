@@ -57,8 +57,8 @@ function openFallbackMenu(select, trigger, syncLabel) {
   menu.className = "glass-select-menu";
   menu.setAttribute("role", "listbox");
 
-  const options = Array.from(select.options);
-  options.forEach((opt, idx) => {
+  const appendOption = (opt) => {
+    const idx = opt.index;
     const item = document.createElement("button");
     item.type = "button";
     item.className = `glass-select-opt${opt.selected ? " selected" : ""}`;
@@ -91,7 +91,21 @@ function openFallbackMenu(select, trigger, syncLabel) {
       }
     });
     menu.appendChild(item);
-  });
+  };
+
+  for (const child of Array.from(select.children)) {
+    if (child.tagName === "OPTGROUP") {
+      const hdr = document.createElement("div");
+      hdr.className = "glass-select-group";
+      hdr.textContent = child.label || "";
+      menu.appendChild(hdr);
+      for (const opt of Array.from(child.children)) {
+        if (opt.tagName === "OPTION") appendOption(opt);
+      }
+    } else if (child.tagName === "OPTION") {
+      appendOption(child);
+    }
+  }
 
   document.body.appendChild(menu);
   positionMenu(trigger, menu);
