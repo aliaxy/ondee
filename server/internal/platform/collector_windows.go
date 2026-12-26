@@ -354,6 +354,10 @@ func (c *windowsCollector) Collect(ctx context.Context) (Snapshot, error) {
 	return snap, nil
 }
 
+func (c *windowsCollector) ReadBattery() (pct float64, charging, ok bool) {
+	return readWindowsBattery()
+}
+
 func readWindowsOSVersion() (osVer, kernelVer string) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE)
 	if err != nil {

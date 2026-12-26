@@ -791,3 +791,102 @@ func TestV060FlexGridBorderlessAndCPULoadToggle(t *testing.T) {
 		t.Fatalf("expected action_grid borderless with 4x2 override, got %+v", ws[2])
 	}
 }
+
+type fakeBatteryCollector struct {
+	mu       sync.Mutex
+	pct      float64
+	charging bool
+	avail    bool
+	collects atomic.Int32
+	reads    atomic.Int32
+}
+
+func (f *fakeBatteryCollector) Collect(context.Context) (platform.Snapshot, error) {
+	f.collects.Add(1)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	snap := platform.Snapshot{CPUPercent: 12, RAMPercent: 40}
+	if f.avail {
+		p := f.pct
+		c := f.charging
+		snap.BatteryPct = &p
+		snap.BatteryCharging = &c
+	}
+	return snap, nil
+}
+
+func (f *fakeBatteryCollector) Reset() {}
+
+func (f *fakeBatteryCollector) ReadBattery() (pct float64, charging, ok bool) {
+	f.reads.Add(1)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pct, f.charging, f.avail
+}
+
+func TestZeroPollPageSamplesAndPreservesHostBattery(t *testing.T) {
+	cfg := config.Default()
+	cfg.PingTarget = "off"
+	cfg.Pages = []config.CanvasPage{
+		config.PagePreset(config.PresetWeatherStation, "wx", "Weather", nil),
+	}
+	cfg.Normalize()
+
+	coll := &fakeBatteryCollector{pct: 78.4, charging: true, avail: true}
+	h := New("test-host", &cfg, coll, nil, nil, nil, nil)
+	defer h.Close()
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		h.ServeClient(r.Context(), conn, "dev-wx")
+	}))
+	defer ts.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("Dial ws: %v", err)
+	}
+
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"client.state","page":"canvas","page_id":"wx"}`)); err != nil {
+		t.Fatalf("write wx client.state: %v", err)
+	}
+
+	var gotBat *protocol.BatteryInfo
+	for gotBat == nil {
+		_, raw, rErr := conn.Read(ctx)
+		if rErr != nil {
+			t.Fatalf("read ws frame: %v", rErr)
+		}
+		var env struct {
+			Type        string                `json:"type"`
+			HostBattery *protocol.BatteryInfo `json:"host_battery"`
+		}
+		if json.Unmarshal(raw, &env) == nil && env.Type == "frame" && env.HostBattery != nil {
+			gotBat = env.HostBattery
+		}
+	}
+	if gotBat.Pct != 78 || !gotBat.Charging {
+		t.Fatalf("unexpected host_battery: %+v", gotBat)
+	}
+	if coll.collects.Load() != 0 {
+		t.Fatalf("expected 0 full telemetry collects on zero-poll page, got %d", coll.collects.Load())
+	}
+	if h.BatteryGoroutineCount() != 1 {
+		t.Fatalf("expected 1 active battery goroutine on zero-poll page, got %d", h.BatteryGoroutineCount())
+	}
+
+	// Disconnecting last client must stop battery goroutine cleanly (0 idle goroutines).
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	waitUntil := time.Now().Add(2 * time.Second)
+	for h.BatteryGoroutineCount() != 0 && time.Now().Before(waitUntil) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if h.BatteryGoroutineCount() != 0 {
+		t.Fatalf("expected 0 battery goroutines after client disconnect, got %d", h.BatteryGoroutineCount())
+	}
+}

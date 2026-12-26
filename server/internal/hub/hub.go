@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"runtime"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ const (
 	clientWriteTimeout   = 5 * time.Second
 	clientReadLimit      = 4096
 	warmupDeltaDelay     = 250 * time.Millisecond
+	batteryPollInterval  = 60 * time.Second
 )
 
 // WeatherFetcher abstracts Open-Meteo weather fetching for Hub lifecycle & testing.
@@ -109,6 +111,7 @@ type Hub struct {
 	layoutRev       uint64
 	frameRev        uint64
 	lastSnap        *platform.Snapshot
+	lastBattery     *protocol.BatteryInfo
 	lastAudio       *platform.AudioState
 	lastMedia       *platform.MediaState
 	lastLyricsTrack string
@@ -125,6 +128,9 @@ type Hub struct {
 	collectorCancel context.CancelFunc
 	collectorDone   chan struct{}
 	intervalChanged chan struct{}
+	batteryCancel   context.CancelFunc
+	batteryDone     chan struct{}
+	batteryActive   atomic.Int32
 	mediaCancel     context.CancelFunc
 	mediaDone       chan struct{}
 	mediaRefresh    chan struct{}
@@ -451,6 +457,10 @@ func (h *Hub) Close() {
 	collDone := h.collectorDone
 	h.collectorCancel = nil
 	h.collectorDone = nil
+	bCancel := h.batteryCancel
+	bDone := h.batteryDone
+	h.batteryCancel = nil
+	h.batteryDone = nil
 	wCancel := h.weatherCancel
 	wDone := h.weatherDone
 	h.weatherCancel = nil
@@ -469,6 +479,12 @@ func (h *Hub) Close() {
 	}
 	if collDone != nil {
 		<-collDone
+	}
+	if bCancel != nil {
+		bCancel()
+	}
+	if bDone != nil {
+		<-bDone
 	}
 	if mCancel != nil {
 		mCancel()
@@ -659,6 +675,7 @@ func (h *Hub) writeLoop(ctx context.Context, conn *websocket.Conn, c *clientConn
 
 func (h *Hub) recomputeCollectorLocked() {
 	h.recomputeMediaLocked()
+	h.recomputeBatteryLocked()
 	need := !h.closed && h.needCollectorLoopLocked()
 	if need && h.collectorCancel == nil {
 		ctx, cancel := context.WithCancel(h.baseCtx)
@@ -680,6 +697,80 @@ func (h *Hub) recomputeCollectorLocked() {
 		h.history.Reset()
 		h.ping.Reset()
 	}
+}
+
+// BatteryGoroutineCount returns the live number of zero-poll battery refresh goroutines (0 or 1).
+func (h *Hub) BatteryGoroutineCount() int {
+	return int(h.batteryActive.Load())
+}
+
+func (h *Hub) recomputeBatteryLocked() {
+	viewers := h.frameViewerCountLocked()
+	if viewers == 0 {
+		h.lastBattery = nil
+	}
+	need := !h.closed && viewers > 0 && !h.needTelemetryLocked()
+	if need && h.batteryCancel == nil {
+		if _, ok := h.collector.(platform.BatterySampler); !ok {
+			return
+		}
+		ctx, cancel := context.WithCancel(h.baseCtx)
+		done := make(chan struct{})
+		h.batteryCancel = cancel
+		h.batteryDone = done
+		go h.runBatteryLoop(ctx, done)
+		return
+	}
+	if !need && h.batteryCancel != nil {
+		h.batteryCancel()
+		h.batteryCancel = nil
+		h.batteryDone = nil
+	}
+}
+
+func (h *Hub) runBatteryLoop(ctx context.Context, done chan struct{}) {
+	h.batteryActive.Add(1)
+	defer func() {
+		h.batteryActive.Add(-1)
+		close(done)
+	}()
+
+	h.sampleBatteryAndEmit()
+
+	ticker := time.NewTicker(batteryPollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			h.sampleBatteryAndEmit()
+		}
+	}
+}
+
+func (h *Hub) sampleBatteryAndEmit() {
+	bs, ok := h.collector.(platform.BatterySampler)
+	if !ok {
+		return
+	}
+	pct, charging, avail := bs.ReadBattery()
+	if !avail {
+		return
+	}
+	rounded := max(0, min(100, int(math.Round(pct))))
+	bat := &protocol.BatteryInfo{Pct: rounded, Charging: charging}
+
+	h.mu.Lock()
+	if h.closed || h.frameViewerCountLocked() == 0 {
+		h.mu.Unlock()
+		return
+	}
+	h.lastBattery = bat
+	h.mu.Unlock()
+
+	h.emitFrame(nil, nil)
 }
 
 func (h *Hub) runCollector(ctx context.Context, done chan struct{}) {
@@ -767,6 +858,9 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		cp := *snap
 		h.lastSnap = &cp
 		h.history.Push(&cp)
+		if b := BuildHostBattery(&cp); b != nil {
+			h.lastBattery = b
+		}
 	}
 	if audio != nil {
 		cp := *audio
@@ -801,7 +895,10 @@ func (h *Hub) emitFrame(snap *platform.Snapshot, audio *platform.AudioState) {
 		PhotoManifest:       photoFn,
 	}, &h.cfg, pushed)
 	nowUnix := time.Now().Unix()
-	hostBat := BuildHostBattery(h.lastSnap)
+	hostBat := h.lastBattery
+	if hostBat == nil {
+		hostBat = BuildHostBattery(h.lastSnap)
+	}
 
 	if len(h.previewSubs) > 0 {
 		previewBytes, pErr := json.Marshal(PreviewPayload{

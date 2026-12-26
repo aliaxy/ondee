@@ -125,6 +125,12 @@ type Collector interface {
 	Reset()
 }
 
+// BatterySampler is optionally implemented by collectors to read host battery status
+// without running full CPU/GPU/RAM/disk/network telemetry sampling.
+type BatterySampler interface {
+	ReadBattery() (pct float64, charging, ok bool)
+}
+
 // AppInfo describes an installed desktop application discovered by Launcher.ScanApps.
 type AppInfo struct {
 	ID       string `json:"id"`

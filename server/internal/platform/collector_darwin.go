@@ -907,6 +907,12 @@ func (c *darwinCollector) readDiskIOTotals() (readBytes, writeBytes uint64, ok b
 	return readBytes, writeBytes, ok
 }
 
+func (c *darwinCollector) ReadBattery() (pct float64, charging, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.readBattery()
+}
+
 func (c *darwinCollector) readBattery() (pct float64, charging, ok bool) {
 	if !c.iokitReady || c.cfKeyBatCurCap == 0 || c.cfKeyBatMaxCap == 0 {
 		return 0, false, false
