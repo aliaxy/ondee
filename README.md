@@ -55,14 +55,15 @@ ondee/
 
 ## Installation & Daily Usage
 
-1. **Desktop Server** (download the archive for your OS from GitHub Releases):
-   - **Windows (`amd64`)**: unzip `ondee-<version>-windows-amd64.zip` and double-click `ondee.exe`. It runs in the
-     system tray with no console window; double-clicking again opens `http://127.0.0.1:9090` directly. Toggle
-     **Launch at Login** from the tray or dashboard, and optionally run `scripts/windows/install-lhm-autostart.ps1`
-     for CPU temperature readings.
+1. **Desktop Server** (download the installer or portable archive for your OS from GitHub Releases):
+   - **Windows (`amd64`)**: run `ondee-<version>-windows-amd64-setup.exe` (modern per-user installer, no UAC prompt) or
+     unzip portable `ondee-<version>-windows-amd64.zip` and double-click `ondee.exe`. It runs silently in the system
+     tray with no console window; double-clicking again opens `http://127.0.0.1:9090`. Toggle **Launch at Login** from
+     Settings, and optionally run `scripts/windows/install-lhm-autostart.ps1` for CPU temperature readings.
 
-   - **macOS (`arm64` / `amd64`)**: extract `ondee-<version>-darwin-*.tar.gz` and double-click `ondee.app`
-     (`LSUIElement=true` background menu-bar app, zero-CGO `< 15 MB` RAM), or install the background `LaunchAgent`:
+   - **macOS (`arm64` / `amd64`)**: open `ondee-<version>-darwin-<arch>.dmg` and drag `ondee.app` to `Applications`
+     (`LSUIElement=true` background app, zero-CGO `< 15 MB` RAM; if Gatekeeper prompts on first launch, run
+     `xattr -dr com.apple.quarantine /Applications/ondee.app`). Or extract `.tar.gz` and manage via `LaunchAgent`:
 
      ```bash
      ./ondee-launchagent.sh install ./ondee.app

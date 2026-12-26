@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag name to build and publish (e.g. v0.1.0)"
+        description: "Tag name to build and publish (e.g. v0.7.0)"
         required: true
         type: string
 
@@ -15,18 +15,14 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    name: Build & Publish Desktop Binaries
+  meta:
+    name: Resolve Release Version
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-
-      - name: Resolve release version
+      - name: Resolve version
         id: meta
         env:
           INPUT_TAG: ${{ inputs.tag }}
@@ -36,29 +32,90 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and package desktop artifacts
+  build-windows:
+    name: Build Windows (.exe installer & .zip)
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Build Windows binary, portable zip, and Inno Setup installer
+        shell: pwsh
         env:
-          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $outDir = Join-Path $env:GITHUB_WORKSPACE "release-assets"
+          $stageRoot = Join-Path $env:RUNNER_TEMP "ondee-win-stage"
+          $winDir = Join-Path $stageRoot "ondee-$($env:VERSION)-windows-amd64"
+          $icoPath = Join-Path $stageRoot "ondee.ico"
+
+          New-Item -ItemType Directory -Force -Path $outDir, (Join-Path $winDir "scripts\windows") | Out-Null
+
+          Push-Location server
+          try {
+            $env:GOOS = "windows"
+            $env:GOARCH = "amd64"
+            $env:CGO_ENABLED = "0"
+            go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=$($env:VERSION)" -o (Join-Path $winDir "ondee.exe") ./cmd/ondee
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            go run ./cmd/gen-icns -ico $icoPath
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+
+          Copy-Item scripts\windows\install-lhm-autostart.ps1, scripts\windows\uninstall-lhm-autostart.ps1, scripts\windows\README.md (Join-Path $winDir "scripts\windows\")
+          Copy-Item LICENSE $winDir
+
+          # Portable zip archive
+          Compress-Archive -Path $winDir -DestinationPath (Join-Path $outDir "ondee-$($env:VERSION)-windows-amd64.zip") -Force
+
+          # Modern per-user Inno Setup 6 installer
+          $isccCmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $iscc = if ($isccCmd) { $isccCmd.Source } else { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          & $iscc `
+            "/DMyAppVersion=$($env:VERSION)" `
+            "/DStageDir=$winDir" `
+            "/DOutputDir=$outDir" `
+            "/DIconPath=$icoPath" `
+            "scripts\windows\ondee.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Get-ChildItem $outDir
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets/*
+
+  build-macos:
+    name: Build macOS (.dmg & .tar.gz)
+    needs: meta
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Build macOS arm64 & amd64 .app bundles, .dmg images, and .tar.gz archives
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
           set -euo pipefail
           STAGE="$(mktemp -d)"
           OUT="${GITHUB_WORKSPACE}/release-assets"
           mkdir -p "$OUT"
 
-          # Windows amd64 (GUI subsystem, zero console window)
-          WIN_DIR="${STAGE}/ondee-${VERSION}-windows-amd64"
-          mkdir -p "${WIN_DIR}/scripts/windows"
-          (cd server && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-            go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=${VERSION}" \
-            -o "${WIN_DIR}/ondee.exe" ./cmd/ondee)
-          cp scripts/windows/install-lhm-autostart.ps1 \
-             scripts/windows/uninstall-lhm-autostart.ps1 \
-             scripts/windows/README.md \
-             "${WIN_DIR}/scripts/windows/"
-          cp LICENSE "${WIN_DIR}/"
-          (cd "$STAGE" && zip -qr "${OUT}/ondee-${VERSION}-windows-amd64.zip" "ondee-${VERSION}-windows-amd64")
-
-          # macOS arm64 & amd64 (zero-CGO headless builds wrapped as double-click ondee.app bundles)
           for ARCH in arm64 amd64; do
             MAC_DIR="${STAGE}/ondee-${VERSION}-darwin-${ARCH}"
             mkdir -p "$MAC_DIR"
@@ -67,29 +124,81 @@ jobs:
               go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
               -o "${BIN_TMP}" ./cmd/ondee)
             bash scripts/macos/build-app.sh "${BIN_TMP}" "${VERSION}" "${MAC_DIR}/ondee.app"
+            bash scripts/macos/build-dmg.sh "${MAC_DIR}/ondee.app" "${VERSION}" "${OUT}/ondee-${VERSION}-darwin-${ARCH}.dmg"
             cp scripts/macos/ondee-launchagent.sh "${MAC_DIR}/"
             chmod 755 "${MAC_DIR}/ondee-launchagent.sh"
             cp LICENSE "${MAC_DIR}/"
             tar -C "$STAGE" -czf "${OUT}/ondee-${VERSION}-darwin-${ARCH}.tar.gz" "ondee-${VERSION}-darwin-${ARCH}"
           done
 
-          (cd "$OUT" && sha256sum ondee-* > SHA256SUMS.txt)
           ls -lh "$OUT"
-          cat "${OUT}/SHA256SUMS.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: release-assets/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [meta, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum ondee-* > SHA256SUMS.txt)
+          ls -lh release-assets
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Resolve curated release notes
+        id: notes
+        env:
+          TAG: ${{ needs.meta.outputs.tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="docs/releases/${TAG}.md"
+          TITLE="${TAG}"
+          BODY_FILE="${RUNNER_TEMP}/release-body.md"
+          if [[ -f "$NOTES_FILE" ]]; then
+            FIRST_LINE="$(head -n 1 "$NOTES_FILE")"
+            if [[ "$FIRST_LINE" =~ ^\<!--[[:space:]]*release-title:[[:space:]]*(.+[^[:space:]])[[:space:]]*--\>$ ]]; then
+              TITLE="${BASH_REMATCH[1]}"
+            fi
+            cp "$NOTES_FILE" "$BODY_FILE"
+            echo "has_curated=true" >> "$GITHUB_OUTPUT"
+          else
+            cat >"$BODY_FILE" <<EOF
+          ### Desktop Installers & Archives
+          - **Windows (\`amd64\`)**: \`ondee-${VERSION}-windows-amd64-setup.exe\` (modern per-user installer) or \`ondee-${VERSION}-windows-amd64.zip\` (portable).
+          - **macOS (\`arm64\` / \`amd64\`)**: \`ondee-${VERSION}-darwin-*.dmg\` (drag-to-Applications disk image) or \`ondee-${VERSION}-darwin-*.tar.gz\` (includes \`ondee-launchagent.sh\`).
+
+          ### Android APK
+          Signed release APKs (\`ondee-${VERSION}-android.apk\`, \`< 500 KB\`) are signed locally and attached separately so signing keys never leave the maintainer's machine.
+          EOF
+            echo "has_curated=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "title=${TITLE}" >> "$GITHUB_OUTPUT"
+          echo "body_path=${BODY_FILE}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          generate_release_notes: true
-          body: |
-            ### Desktop Binaries
-            - **Windows (`amd64`)**: `ondee-${{ steps.meta.outputs.version }}-windows-amd64.zip` (GUI subsystem without console window, includes optional LibreHardwareMonitor helper scripts).
-            - **macOS (`arm64` / `amd64`)**: `ondee-${{ steps.meta.outputs.version }}-darwin-*.tar.gz` (double-click `ondee.app` bundle with `LSUIElement=true` and zero-CGO `< 15 MB` RAM footprint, plus `ondee-launchagent.sh`).
-
-            ### Android APK
-            Signed release APKs (`ondee-${{ steps.meta.outputs.version }}-android.apk`, `< 500 KB`) are signed locally and attached separately so signing keys never leave the maintainer's machine.
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: ${{ steps.notes.outputs.title }}
+          body_path: ${{ steps.notes.outputs.body_path }}
+          generate_release_notes: ${{ steps.notes.outputs.has_curated != 'true' }}
           files: |
+            release-assets/ondee-*.exe
             release-assets/ondee-*.zip
+            release-assets/ondee-*.dmg
             release-assets/ondee-*.tar.gz
             release-assets/SHA256SUMS.txt

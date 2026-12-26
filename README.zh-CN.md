@@ -49,13 +49,13 @@ ondee/
 
 ## 安装与日常使用
 
-1. **桌面服务端**（从 GitHub Releases 下载对应平台压缩包）：
-   - **Windows (`amd64`)**：解压 `ondee-<version>-windows-amd64.zip` 后直接双击 `ondee.exe`（无控制台黑框，驻留系统托盘；再次双击会自动打开 `http://127.0.0.1:9090` 设置页）。可在托盘或网页内勾选 **Launch at Login** 开机自启；如需 CPU 温度监控，可按需运行压缩包内的 `scripts/windows/install-lhm-autostart.ps1`。
+1. **桌面服务端**（从 GitHub Releases 下载对应平台安装包或便携压缩包）：
+   - **Windows (`amd64`)**：运行 `ondee-<version>-windows-amd64-setup.exe`（免 UAC 当前用户图形安装向导），或解压便携包 `ondee-<version>-windows-amd64.zip` 后直接双击 `ondee.exe`（无控制台黑框，驻留系统托盘；再次双击自动打开 `http://127.0.0.1:9090`）。可在控制台「设置 → 基础设置」一键开启开机自启；如需 CPU 温度监控，按需运行 `scripts/windows/install-lhm-autostart.ps1`。
 
-   - **macOS (`arm64` / `amd64`)**：解压 `ondee-<version>-darwin-*.tar.gz`（零 CGO 无托盘构建，内存稳态 `< 15 MB`）。临时运行可执行 `./ondee --open`，常驻后台建议使用随包附带的 `LaunchAgent` 脚本：
+   - **macOS (`arm64` / `amd64`)**：打开 `ondee-<version>-darwin-<arch>.dmg` 并将 `ondee.app` 拖入 `Applications` 即可双击运行（`LSUIElement=true` 静默驻留、零 CGO 内存稳态 `< 15 MB`；首次若触发未公证拦截，执行 `xattr -dr com.apple.quarantine /Applications/ondee.app`）。也可下载 `.tar.gz` 并配合 `LaunchAgent` 脚本管理：
 
      ```bash
-     ./ondee-launchagent.sh install ./ondee
+     ./ondee-launchagent.sh install ./ondee.app
      ./ondee-launchagent.sh status
      ```
 
