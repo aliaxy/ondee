@@ -798,11 +798,15 @@ class StatsQuadCardView(
                     )
                     topRow.addView(
                         sub,
-                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                             leftMargin = OndeeTheme.dp(context, 4f)
+                            rightMargin = OndeeTheme.dp(context, 4f)
                         },
                     )
-                    topRow.addView(value, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                    topRow.addView(
+                        value,
+                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+                    )
                 }
                 cell.addView(
                     topRow,
@@ -855,8 +859,16 @@ class StatsQuadCardView(
                 if (cellLabels[i].text.toString() != tile.label) cellLabels[i].text = tile.label
                 if (cellValues[i].text.toString() != tile.value) cellValues[i].text = tile.value
                 val showSub = !narrow && !short && tile.sub.isNotEmpty()
-                cellSubs[i].visibility = if (showSub) VISIBLE else GONE
-                if (showSub && cellSubs[i].text.toString() != tile.sub) cellSubs[i].text = tile.sub
+                val subTxt =
+                    if (!showSub) {
+                        ""
+                    } else if (!hero && !tall && tile.sub.contains("/")) {
+                        "${tile.sub.substringBefore("/").trim()}G"
+                    } else {
+                        tile.sub
+                    }
+                cellSubs[i].visibility = if (narrow || short) GONE else VISIBLE
+                if (cellSubs[i].text.toString() != subTxt) cellSubs[i].text = subTxt
                 val semantic = OndeeTheme.parseColorOrNull(tile.color)
                 val accent = semantic ?: OndeeTheme.levelColor(tile.level)
                 cellDots[i].background = OndeeTheme.circleDrawable(accent)
